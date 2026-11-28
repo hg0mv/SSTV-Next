@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.hg0mv.SSTVNext</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>SSTV Next</name>
+  <summary>Send and receive slow-scan television pictures</summary>
+  <developer id="io.github.hg0mv">
+    <name>HG0MV</name>
+  </developer>
+  <description>
+    <p>
+      SSTV Next is a transceiver for slow-scan television (SSTV), the picture mode of
+      amateur radio. It works through the sound card and controls the radio with Hamlib.
+    </p>
+    <ul>
+      <li>All 25 common analog modes: Robot, Scottie, Martin, PD, Wraase, Pasokon, FAX480, with automatic mode detection</li>
+      <li>Digital SSTV (HamDRM), compatible with EasyPal and QSSTV</li>
+      <li>Weak-signal reception down to about 0 dB signal/noise ratio</li>
+      <li>Repeated receptions of the same picture are combined into a cleaner picture</li>
+      <li>Measured signal report for every received picture</li>
+      <li>Picture templates, FSK callsign ID, ADIF log, frequency scanner</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.hg0mv.SSTVNext.desktop</launchable>
+  <icon type="stock">sstv-next</icon>
+  <categories>
+    <category>HamRadio</category>
+  </categories>
+  <keywords>
+    <keyword>SSTV</keyword>
+    <keyword>HamDRM</keyword>
+    <keyword>amateur radio</keyword>
+  </keywords>
+  <url type="homepage">https://github.com/hg0mv/SSTV-Next</url>
+  <url type="bugtracker">https://github.com/hg0mv/SSTV-Next/issues</url>
+  <url type="donation">https://ko-fi.com/hg0mv</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Main window</caption>
+      <image>https://raw.githubusercontent.com/hg0mv/SSTV-Next/main/sstv_next_main_window.png</image>
+    </screenshot>
+  </screenshots>
+  <provides>
+    <binary>sstv_next</binary>
+    <binary>sstv_dec</binary>
+    <binary>sstv_enc</binary>
+    <binary>sstv_combine</binary>
+    <binary>drm_dec</binary>
+    <binary>drm_enc</binary>
+  </provides>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.13" date="2026-11-25">
+      <description>
+        <p>Channel selection for the sound card input, caret editing in text fields, own QSO log, clearer VOX/CAT choice, larger and brighter text.</p>
+      </description>
+    </release>
+  </releases>
+</component>

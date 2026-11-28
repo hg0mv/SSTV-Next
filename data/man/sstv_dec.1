@@ -1,0 +1,36 @@
+.TH SSTV_DEC 1 "November 2026" "SSTV Next 0.13" "Amateur radio"
+.SH NAME
+sstv_dec \- decode analog SSTV pictures from a WAV recording
+.SH SYNOPSIS
+.B sstv_dec
+.RI [ options ]
+.I recording.wav
+.SH DESCRIPTION
+.B sstv_dec
+finds every SSTV picture in a recording (by its VIS header, or by the sync pulses
+when the header was missed), corrects slant and writes the pictures as
+.IR prefix _1.ppm,
+.IR prefix _2.ppm ...
+It uses the same decoder as
+.BR sstv_next (1).
+.SH OPTIONS
+.TP
+.BI \-m " mode"
+Force a mode (reception without VIS); see
+.BR sstv_enc (1)
+for the mode names.
+.TP
+.BI \-o " prefix"
+Output file name prefix (default
+.BR sstv ).
+.TP
+.B \-r
+Raw picture: QRM speck filter off.
+.TP
+.B \-P
+PNG output with the reception data (per-line signal/noise), for
+.BR sstv_combine (1).
+.SH SEE ALSO
+.BR sstv_enc (1),
+.BR sstv_combine (1),
+.BR sstv_next (1)

@@ -15,7 +15,7 @@
 #pragma GCC diagnostic ignored "-Wunused-function"
 #pragma GCC diagnostic ignored "-Wunused-parameter"
 #endif
-#include "third_party/stb_truetype.h"     /* implementation is in tpl.c */
+#include "stb_truetype.h"     /* implementation is in tpl.c */
 #if defined(__GNUC__)
 #pragma GCC diagnostic pop
 #endif

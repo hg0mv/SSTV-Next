@@ -47,7 +47,7 @@ int main(int argc, char **argv)
 			FILE *bf = fopen(argv[++opt], "rb");
 			char t[16384]; long bl = bf ? (long)fread(t, 1, sizeof t, bf) : 0;
 			if (bf) fclose(bf);
-			unsigned tid;
+			unsigned tid = 0;
 			nfix = mot_bsr_parse(t, bl, &tid, fix, 8192);
 			fprintf(stderr, "repeat request for id %u: %d segments\n", tid, nfix);
 			if (nfix < 0) nfix = 0;
@@ -75,7 +75,7 @@ int main(int argc, char **argv)
 	char rsname[256];
 	if (rs >= 1 && rs <= 4) {             /* Reed-Solomon protected file: name.rsN */
 		const char *dot = strrchr(name, '.');
-		long ol;
+		long ol = 0;
 		uint8_t *enc = rs_file_encode(data, len, dot ? dot + 1 : "jpg", rs, &ol);
 		free(data); data = enc; len = ol;
 		snprintf(rsname, sizeof rsname, "%.*s.rs%d", dot ? (int)(dot - name) : (int)strlen(name), name, rs);

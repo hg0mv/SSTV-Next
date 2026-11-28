@@ -1,0 +1,28 @@
+.TH SSTV_COMBINE 1 "November 2026" "SSTV Next 0.13" "Amateur radio"
+.SH NAME
+sstv_combine \- merge several receptions of the same SSTV picture
+.SH SYNOPSIS
+.B sstv_combine
+.RB [ \-o
+.IR out.png ]
+.I picture.png picture.png
+.RI [ ... ]
+.SH DESCRIPTION
+.B sstv_combine
+takes several received copies of a picture, each damaged somewhere else by noise,
+fading or interference, recognises which of them show the same picture, aligns them
+and merges them row by row into one cleaner picture. The copy with the most received
+rows is the reference; copies of a different picture are left out. When the PNG files
+carry reception data (from
+.BR sstv_next (1)
+or
+.BR "sstv_dec \-P" ),
+every row is weighted by its measured signal/noise ratio.
+.SH OPTIONS
+.TP
+.BI \-o " out.png"
+Output file (default
+.BR combined.png ).
+.SH SEE ALSO
+.BR sstv_dec (1),
+.BR sstv_next (1)

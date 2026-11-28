@@ -583,7 +583,7 @@ static void tx_session(void)
         char ts[24]; strftime(ts, sizeof ts, "%Y%m%d%H%M%S", &g);
         snprintf(fname, sizeof fname, "%s-%s.jpg", ts, call);
         if (jpg && cfg.drm_rs) {                  /* Reed-Solomon protected: name.rsN */
-            long ol;
+            long ol = 0;
             unsigned char *enc = rs_file_encode(jpg, len, "jpg", cfg.drm_rs, &ol);
             free(jpg); jpg = enc; len = (int)ol;
             snprintf(fname, sizeof fname, "%s-%s.rs%d", ts, call, cfg.drm_rs);
@@ -2283,6 +2283,9 @@ int main(int argc, char **argv)
     init_palette();
     win = XCreateSimpleWindow(dpy, RootWindow(dpy, scr), 40, 40, W0, H0, 1, BlackPixel(dpy, scr), BlackPixel(dpy, scr));
     XStoreName(dpy, win, APP);
+#ifndef _WIN32
+    { XClassHint ch = { "sstv_next", "sstv_next" }; XSetClassHint(dpy, win, &ch); }   /* matches the .desktop file */
+#endif
     XSelectInput(dpy, win, ExposureMask | KeyPressMask | ButtonPressMask | ButtonReleaseMask | ButtonMotionMask | StructureNotifyMask);
     XSizeHints hints = { 0 }; hints.flags = PMinSize; hints.min_width = MIN_W; hints.min_height = MIN_H; XSetWMNormalHints(dpy, win, &hints);
     XSetIOErrorHandler(on_x_io_error);

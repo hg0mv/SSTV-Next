@@ -72,6 +72,14 @@ the received file is still saved, just not displayed.
 
 Rig control needs Hamlib (`sudo apt install libhamlib-utils`).
 
+To install the programs, the man pages and the menu entry with its icon:
+
+    sudo make install                   # into /usr/local
+    sudo make uninstall                 # removes them again
+
+`PREFIX` and `DESTDIR` work as usual (`make install PREFIX=/usr DESTDIR=/tmp/pkg`).
+Debian/Ubuntu packaging is in `packaging/debian`, see [docs/PACKAGING.md](docs/PACKAGING.md).
+
 ## Windows
 
 Windows releases are a zip file: unpack and run `sstv_next.exe` (Windows 10/11, 64-bit).

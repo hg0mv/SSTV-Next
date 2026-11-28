@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=SSTV Next
+GenericName=SSTV Transceiver
+Comment=Send and receive slow-scan television pictures (analog and HamDRM)
+Exec=sstv_next
+Icon=sstv-next
+Terminal=false
+Categories=HamRadio;AudioVideo;Network;
+Keywords=SSTV;HamDRM;EasyPal;amateur radio;ham;slow scan;Robot;Scottie;Martin;PD;
+StartupWMClass=sstv_next

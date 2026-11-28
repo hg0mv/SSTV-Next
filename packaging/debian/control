@@ -1,0 +1,45 @@
+Source: sstv-next
+Section: hamradio
+Priority: optional
+Maintainer: HG0MV <CHANGE-ME@example.org>
+Build-Depends:
+ debhelper-compat (= 13),
+ libasound2-dev,
+ libstb-dev,
+ libx11-dev,
+Standards-Version: 4.7.0
+Homepage: https://github.com/hg0mv/SSTV-Next
+Vcs-Browser: https://github.com/hg0mv/SSTV-Next
+Vcs-Git: https://github.com/hg0mv/SSTV-Next.git
+Rules-Requires-Root: no
+
+Package: sstv-next
+Architecture: any
+Depends:
+ fonts-dejavu-core | fonts-ubuntu | fonts-liberation2 | fonts-freefont-ttf,
+ ${misc:Depends},
+ ${shlibs:Depends},
+Recommends:
+ libhamlib-utils,
+ libopenjp2-7,
+Description: SSTV transceiver for analog and digital (HamDRM) slow-scan television
+ SSTV Next receives and transmits slow-scan television pictures, the picture
+ mode of amateur radio, through the sound card. It decodes all 25 common
+ analog modes (Robot, Scottie, Martin, PD, Wraase, Pasokon, FAX480) with
+ automatic mode detection, and digital SSTV (HamDRM), compatible with EasyPal
+ and QSSTV.
+ .
+ Features:
+  - weak-signal reception with narrow-band VIS and sync detection
+  - repeated receptions of the same picture combined into a cleaner one
+  - measured signal report for every picture
+  - picture template editor, FSK callsign ID, ADIF log
+  - radio control (frequency, mode, PTT) through Hamlib's rigctld,
+    or VOX without CAT
+  - frequency scanner for the SSTV calling frequencies
+ .
+ The package also contains command line tools to encode and decode SSTV and
+ HamDRM WAV files and to combine several receptions of a picture.
+ .
+ libhamlib-utils (rigctld) is needed for CAT control, libopenjp2-7 for
+ JPEG 2000 pictures in HamDRM.

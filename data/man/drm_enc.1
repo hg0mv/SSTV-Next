@@ -1,0 +1,48 @@
+.TH DRM_ENC 1 "November 2026" "SSTV Next 0.13" "Amateur radio"
+.SH NAME
+drm_enc \- encode a file into a digital SSTV (HamDRM) WAV file
+.SH SYNOPSIS
+.B drm_enc
+.RI [ options ]
+.I in.jpg out.wav
+.SH DESCRIPTION
+.B drm_enc
+sends a file (normally a JPEG or JPEG 2000 picture) in HamDRM, the digital SSTV
+mode used by EasyPal, QSSTV and WinDRM, and writes the signal into a WAV file.
+.SH OPTIONS
+.TP
+.BR \-m " A|B|E"
+Robustness mode (default B).
+.TP
+.BR \-b " 0|1"
+Bandwidth (spectrum occupancy): 0 = 2.3 kHz, 1 = 2.5 kHz (default).
+.TP
+.BR \-q " 4|16|64"
+QAM order of the data (default 16).
+.TP
+.BR \-p " 0|1"
+Protection level (default 1).
+.TP
+.BR \-i " 1|0"
+Long (1, default) or short (0) interleaving.
+.TP
+.BI \-c " CALL"
+Callsign sent in the label (default N0CALL).
+.TP
+.BI \-n " name.jpg"
+File name sent to the receiver.
+.TP
+.BI \-x " frames"
+Extra frames (the file is repeated).
+.TP
+.BR \-r " 1..4"
+Send a Reed-Solomon protected file (.rs1 ... .rs4).
+.TP
+.BI \-F " bsr.bin"
+Answer a repeat request: send only the segments it asks for.
+.TP
+.BI \-g " gain"
+Output amplitude (default 1000).
+.SH SEE ALSO
+.BR drm_dec (1),
+.BR sstv_next (1)

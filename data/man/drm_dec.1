@@ -1,0 +1,35 @@
+.TH DRM_DEC 1 "November 2026" "SSTV Next 0.13" "Amateur radio"
+.SH NAME
+drm_dec \- decode digital SSTV (HamDRM) recordings
+.SH SYNOPSIS
+.B drm_dec
+.RB [ \-v ]
+.RB [ \-o
+.IR dir ]
+.RB [ \-b
+.IR bsr.txt ]
+.RB [ \-k
+.IR clock_ppm ]
+.I in.wav
+.RI [ more.wav ... ]
+.SH DESCRIPTION
+.B drm_dec
+receives HamDRM (EasyPal, QSSTV) transmissions from WAV recordings and saves the
+received files. Segments missing from one recording are completed from the others
+given on the command line, and Reed-Solomon protected files are repaired.
+.SH OPTIONS
+.TP
+.B \-v
+Verbose: frame and segment information.
+.TP
+.BI \-o " dir"
+Output directory.
+.TP
+.BI \-b " bsr.txt"
+Write a repeat request (BSR) for the missing segments.
+.TP
+.BI \-k " ppm"
+Known sound card clock error of the recording.
+.SH SEE ALSO
+.BR drm_enc (1),
+.BR sstv_next (1)

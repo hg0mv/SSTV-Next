@@ -1,0 +1,3 @@
+Tests: roundtrip
+Depends: @
+Restrictions: allow-stderr

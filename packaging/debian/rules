@@ -1,0 +1,15 @@
+#!/usr/bin/make -f
+
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+
+%:
+	dh $@
+
+# use the stb headers of libstb-dev, not the copies in third_party/
+override_dh_auto_build:
+	dh_auto_build -- STB_INC=-I/usr/include/stb
+
+override_dh_auto_install:
+	dh_auto_install -- PREFIX=/usr
+
+# third_party/ and win/ are not used for the Linux build

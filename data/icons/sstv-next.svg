@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SSTV Next application icon (GPL-3.0-or-later, same as the program) -->
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1c2b4f"/>
+      <stop offset="1" stop-color="#26406f"/>
+    </linearGradient>
+    <clipPath id="pic"><rect x="45" y="55" width="166" height="112" rx="8"/></clipPath>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="42" fill="url(#bg)"/>
+  <rect x="42" y="52" width="172" height="118" rx="11" fill="#111a2e" stroke="#4f8ff2" stroke-width="6"/>
+  <g clip-path="url(#pic)">
+    <circle cx="170" cy="90" r="20" fill="#fbbf3c"/>
+    <polygon points="46,168 104,98 140,136 160,116 212,168" fill="#4cbf8a"/>
+  </g>
+  <rect x="54" y="196" width="148" height="7" rx="3.5" fill="#5b9cf5"/>
+  <rect x="74" y="210" width="110" height="7" rx="3.5" fill="#b07af0"/>
+  <rect x="44" y="224" width="168" height="7" rx="3.5" fill="#f2785c"/>
+</svg>

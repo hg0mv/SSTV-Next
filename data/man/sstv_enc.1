@@ -1,0 +1,35 @@
+.TH SSTV_ENC 1 "November 2026" "SSTV Next 0.13" "Amateur radio"
+.SH NAME
+sstv_enc \- encode a picture into an analog SSTV WAV file
+.SH SYNOPSIS
+.B sstv_enc
+.RI [ options ]
+.I picture.ppm output.wav
+.SH DESCRIPTION
+.B sstv_enc
+writes the SSTV signal of a PPM picture, with VIS header, into a mono WAV file.
+It can also simulate a transmitter clock error, mistuning and noise, for testing
+decoders.
+.SH OPTIONS
+.TP
+.BI \-m " mode"
+SSTV mode (default
+.BR s2 ,
+Scottie S2). Run without arguments for the list:
+r36, r72, s1, s2, s3, s4, sdx, m1, m2, m3, m4, pd50, pd90, pd120, pd160, pd180,
+pd240, pd290, sc60, sc120, sc180, p3, p5, p7, fax480.
+.TP
+.BI \-r " Hz"
+Sample rate (default 11025).
+.TP
+.BI \-p " ppm"
+Simulated transmitter clock error (slant test).
+.TP
+.BI \-f " Hz"
+Simulated mistuning.
+.TP
+.BI \-n " dB"
+White noise, signal/noise ratio in 3 kHz.
+.SH SEE ALSO
+.BR sstv_dec (1),
+.BR sstv_next (1)

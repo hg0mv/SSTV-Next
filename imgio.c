@@ -20,8 +20,8 @@
 #pragma GCC diagnostic ignored "-Wunused-parameter"
 #pragma GCC diagnostic ignored "-Wmissing-field-initializers"
 #endif
-#include "third_party/stb_image.h"
-#include "third_party/stb_image_write.h"
+#include "stb_image.h"
+#include "stb_image_write.h"
 #if defined(__GNUC__)
 #pragma GCC diagnostic pop
 #endif

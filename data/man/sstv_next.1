@@ -1,0 +1,89 @@
+.TH SSTV_NEXT 1 "November 2026" "SSTV Next 0.13" "Amateur radio"
+.SH NAME
+sstv_next \- SSTV transceiver for analog and digital (HamDRM) slow-scan television
+.SH SYNOPSIS
+.B sstv_next
+.RB [ \-r
+.IR host:port | none ]
+.RB [ \-c
+.IR CALLSIGN ]
+.RB [ \-l
+.IR log.adi ]
+.RB [ \-f
+.IR test.wav
+.RB [ \-s
+.IR speed ]]
+.RB [ \-x
+.IR tx.wav ]
+.SH DESCRIPTION
+.B sstv_next
+receives and transmits slow-scan television pictures through the sound card.
+It decodes all 25 common analog modes (Robot, Scottie, Martin, PD, Wraase, Pasokon,
+FAX480) with automatic mode detection, and digital SSTV (HamDRM, compatible with
+EasyPal and QSSTV).
+Weak signals are detected with narrow-band filters, repeated receptions of the same
+picture are combined into a cleaner one, and the signal/noise ratio of every picture
+is measured for signal reports.
+.PP
+The radio is controlled through Hamlib's
+.BR rigctld (1)
+(frequency, mode and PTT); the program starts and stops it by itself once the radio is
+set up with the
+.B Radio
+button. With PTT set to
+.B VOX / manual
+no CAT control is used. Pictures for transmission are made with the built-in template
+editor, and QSOs are written to an ADIF log.
+.SH OPTIONS
+.TP
+.BI \-r " host:port\fR|\fPnone"
+Use an already running rigctld instead of the one the program starts;
+.B none
+means no PTT control (VOX).
+.TP
+.BI \-c " CALLSIGN"
+Your callsign (saved; used as %M in the picture templates and in the FSK ID).
+.TP
+.BI \-l " file"
+ADIF log file (default
+.IR ~/sstvnext_log.adi ).
+.TP
+.BI \-f " file.wav"
+Test: play a WAV recording into the receiver instead of the sound card.
+.TP
+.BI \-s " speed"
+Test: playback speed of
+.B \-f
+(for example 10 = ten times real time).
+.TP
+.BI \-x " file.wav"
+Test: transmit into a WAV file instead of the sound card.
+.SH FILES
+.TP
+.I ~/.config/sstvnext/config
+Settings.
+.TP
+.I ~/.config/sstvnext/templates/*.tpl
+Picture templates.
+.TP
+.I ~/sstv/rx
+Received pictures (PNG, with the reception data);
+.I ~/sstv/rx/digital
+holds the files received in HamDRM.
+.TP
+.I ~/sstv/tx
+Background pictures for transmission.
+.TP
+.I ~/sstvnext_log.adi
+QSO log.
+.SH SEE ALSO
+.BR sstv_dec (1),
+.BR sstv_enc (1),
+.BR sstv_combine (1),
+.BR drm_dec (1),
+.BR drm_enc (1),
+.BR rigctld (1)
+.PP
+https://github.com/hg0mv/SSTV-Next
+.SH AUTHOR
+HG0MV

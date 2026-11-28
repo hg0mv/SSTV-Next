@@ -1,46 +1,80 @@
 CC      ?= cc
-CFLAGS  ?= -O2 -Wall -Wextra -std=c11 -D_DEFAULT_SOURCE
+CFLAGS  ?= -O2 -Wall -Wextra
 LDLIBS  = -lm
+# always needed, also when a packager sets its own CFLAGS
+BASEFLAGS = -std=c11 -D_DEFAULT_SOURCE
+# the stb headers: the copies in third_party/, or a system copy (Debian: STB_INC=-I/usr/include/stb)
+STB_INC ?= -Ithird_party
+
+# installation (make install PREFIX=/usr DESTDIR=...)
+PREFIX  ?= /usr/local
+BINDIR  ?= $(PREFIX)/bin
+DATADIR ?= $(PREFIX)/share
+MANDIR  ?= $(DATADIR)/man
+DOCDIR  ?= $(DATADIR)/doc/sstv-next
+INSTALL ?= install
+BINS    = sstv_next sstv_enc sstv_dec sstv_combine drm_enc drm_dec
 
 CORE = modes.o wav.o image.o demod.o tones.o rx.o tx.o
 DRM  = drm_common.o drm_tx.o drm_rx.o mot.o rsfile.o
 APP  = $(CORE) $(DRM) fskid.o jp2.o imgio.o combine.o live.o audio.o rig.o adif.o config.o tpl.o ui.o
 
-all: sstv_next sstv_enc sstv_dec sstv_combine drm_enc drm_dec
+all: $(BINS)
 
 # the X11 transceiver
 sstv_next: sstv_next.o $(APP)
-	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS) -lX11 -lasound -lpthread -ldl $(LDLIBS)
+	$(CC) $(BASEFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $^ -lX11 -lasound -lpthread -ldl $(LDLIBS)
 
 # command line tools (no X11/ALSA needed)
 sstv_enc: sstv_enc.o $(CORE)
-	$(CC) $(CFLAGS) -o $@ $^ $(LDLIBS)
+	$(CC) $(BASEFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $^ $(LDLIBS)
 
 sstv_dec: sstv_dec.o $(CORE) imgio.o combine.o
-	$(CC) $(CFLAGS) -o $@ $^ $(LDLIBS)
+	$(CC) $(BASEFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $^ $(LDLIBS)
 
 sstv_combine: sstv_combine.o image.o imgio.o combine.o
-	$(CC) $(CFLAGS) -o $@ $^ $(LDLIBS)
+	$(CC) $(BASEFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $^ $(LDLIBS)
 
 drm_enc: drm_enc.o $(DRM) wav.o
-	$(CC) $(CFLAGS) -o $@ $^ $(LDLIBS)
+	$(CC) $(BASEFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $^ $(LDLIBS)
 
 drm_dec: drm_dec.o $(DRM) wav.o
-	$(CC) $(CFLAGS) -o $@ $^ $(LDLIBS)
+	$(CC) $(BASEFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $^ $(LDLIBS)
 
 %.o: %.c *.h
-	$(CC) $(CFLAGS) -c $<
+	$(CC) $(BASEFLAGS) $(STB_INC) $(CPPFLAGS) $(CFLAGS) -c $<
 
 clean:
-	rm -f *.o sstv_next sstv_enc sstv_dec sstv_combine drm_enc drm_dec
+	rm -f *.o $(BINS)
 
-.PHONY: all clean
+install: all
+	$(INSTALL) -d $(DESTDIR)$(BINDIR) $(DESTDIR)$(MANDIR)/man1 $(DESTDIR)$(DATADIR)/applications \
+		$(DESTDIR)$(DATADIR)/metainfo $(DESTDIR)$(DATADIR)/icons/hicolor/scalable/apps
+	$(INSTALL) -m 755 $(BINS) $(DESTDIR)$(BINDIR)/
+	$(INSTALL) -m 644 data/man/*.1 $(DESTDIR)$(MANDIR)/man1/
+	$(INSTALL) -m 644 data/io.github.hg0mv.SSTVNext.desktop $(DESTDIR)$(DATADIR)/applications/
+	$(INSTALL) -m 644 data/io.github.hg0mv.SSTVNext.metainfo.xml $(DESTDIR)$(DATADIR)/metainfo/
+	$(INSTALL) -m 644 data/icons/sstv-next.svg $(DESTDIR)$(DATADIR)/icons/hicolor/scalable/apps/
+	for s in 48 128 256; do \
+		$(INSTALL) -d $(DESTDIR)$(DATADIR)/icons/hicolor/$${s}x$${s}/apps; \
+		$(INSTALL) -m 644 data/icons/sstv-next-$$s.png $(DESTDIR)$(DATADIR)/icons/hicolor/$${s}x$${s}/apps/sstv-next.png; \
+	done
+
+uninstall:
+	cd $(DESTDIR)$(BINDIR) && rm -f $(BINS)
+	cd $(DESTDIR)$(MANDIR)/man1 && rm -f $(BINS:=.1)
+	rm -f $(DESTDIR)$(DATADIR)/applications/io.github.hg0mv.SSTVNext.desktop \
+		$(DESTDIR)$(DATADIR)/metainfo/io.github.hg0mv.SSTVNext.metainfo.xml \
+		$(DESTDIR)$(DATADIR)/icons/hicolor/scalable/apps/sstv-next.svg \
+		$(DESTDIR)$(DATADIR)/icons/hicolor/*/apps/sstv-next.png
+
+.PHONY: all clean install uninstall
 
 # ---- Windows build (cross compile with MinGW-w64 / llvm-mingw) ----------------
 #   make win                 -> win/dist/SSTVNext/sstv_next.exe (+ command line tools)
 WINCC   ?= x86_64-w64-mingw32-gcc
 WINRES  ?= x86_64-w64-mingw32-windres
-WINFLAGS = -O2 -std=c11 -D_DEFAULT_SOURCE -include win/compat.h -Iwin/include -Iwin -I.
+WINFLAGS = -O2 -std=c11 -D_DEFAULT_SOURCE -include win/compat.h -Iwin/include -Iwin -I. -Ithird_party
 WINOBJ   = win/obj
 WINAPP   = $(addprefix $(WINOBJ)/,$(APP:.o=.w.o)) $(WINOBJ)/winx.w.o $(WINOBJ)/glob.w.o
 WINCORE  = $(addprefix $(WINOBJ)/,$(CORE:.o=.w.o))

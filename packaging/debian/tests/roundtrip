@@ -1,0 +1,16 @@
+#!/bin/sh
+# encode a test picture in Scottie S2 with noise and mistuning, decode it again
+set -e
+cd "${AUTOPKGTEST_TMP:-$(mktemp -d)}"
+{ printf 'P6\n320 256\n255\n'; head -c 245760 /dev/urandom; } > in.ppm
+sstv_enc -m s2 -n 15 -f 30 in.ppm s2.wav
+sstv_dec -o out s2.wav > dec.txt
+cat dec.txt
+test -s out_1.ppm
+sstv_combine -h > /dev/null
+head -c 3000 /dev/urandom > test.bin
+drm_enc -c N0CALL test.bin drm.wav
+mkdir drmout
+drm_dec -o drmout drm.wav
+cmp test.bin drmout/test.bin
+echo OK
