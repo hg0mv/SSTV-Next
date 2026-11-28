@@ -1,7 +1,7 @@
 Source: sstv-next
 Section: hamradio
 Priority: optional
-Maintainer: HG0MV <qsl@hg0mv.hu>
+Maintainer: Vilmos Molnar, HG0MV <qsl@hg0mv.hu>
 Build-Depends:
  debhelper-compat (= 13),
  libasound2-dev,
