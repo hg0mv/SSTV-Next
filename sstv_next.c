@@ -808,7 +808,7 @@ static void update_spectrum(void)
     }
     for (int k = 0; k <= FFT_N / 2; k++) {
         double v = 20 * log10(hypot(re[k], im[k]) / (FFT_N * 0.25) + 1e-7);
-        spec_db[k] = spec_db[k] * 0.5 + v * 0.5;               /* light smoothing */
+        spec_db[k] = spec_db[k] <= -99.9 ? v : spec_db[k] * 0.5 + v * 0.5;   /* light smoothing */
     }
 }
 
@@ -959,7 +959,27 @@ static void draw_rx_status(void)
     end_buf();
 }
 
-/* spectrum 1000..2600 Hz with the SSTV tone markers: tune the 1900 Hz leader onto its line */
+/* spectrum 1000..2600 Hz with the SSTV tone markers: tune the 1900 Hz leader onto its line.
+ * Everything is shown relative to the noise floor (the radio's AGC moves the absolute
+ * level), as a curve on top and a scrolling waterfall below, so a VIS header or a
+ * picture shows up as clear bright lines over the noise. */
+#define TUN_DB 36.0                               /* full scale: dB above the noise floor */
+static col_t wf_col(double d)
+{
+    static const struct { double d; int r, g, b; } st[] = {
+        { 0, 13, 20, 36 }, { 8, 22, 44, 96 }, { 15, 30, 120, 200 }, { 22, 60, 210, 220 },
+        { 28, 245, 212, 66 }, { 35, 255, 255, 255 } };
+    if (d <= 0) return RGB(st[0].r, st[0].g, st[0].b);
+    for (int i = 1; i < 6; i++)
+        if (d < st[i].d) {
+            double t = (d - st[i - 1].d) / (st[i].d - st[i - 1].d);
+            return RGB((int)(st[i - 1].r + t * (st[i].r - st[i - 1].r)), (int)(st[i - 1].g + t * (st[i].g - st[i - 1].g)),
+                       (int)(st[i - 1].b + t * (st[i].b - st[i - 1].b)));
+        }
+    return RGB(255, 255, 255);
+}
+static int cmp_dbl(const void *a, const void *b) { double x = *(const double *)a, y = *(const double *)b; return (x > y) - (x < y); }
+
 static void draw_tuning(void)
 {
     if (edit_mode) return;                        /* the editor's tools are there */
@@ -969,43 +989,82 @@ static void draw_tuning(void)
     int px = x + 10, pw = w - 20, py = y + 28, phh = h - 50;
     ui_rrect(px, py, pw, phh, 6, c.inset, 1);
     const double f0 = 1000, f1 = 2600;
-    /* faint 100 Hz grid */
-    for (int f = 1100; f < 2600; f += 100) {
-        int gx = px + (int)((f - f0) / (f1 - f0) * pw);
-        ui_fill_a(gx, py + 3, 1, phh - 6, RGB(255, 255, 255), f % 500 ? 0.03 : 0.06);
-    }
-    static const struct { double f; const char *n; } mk[] = { {1200,"SYNC 1200"}, {1500,"BLACK 1500"}, {1900,"VIS 1900"}, {2300,"WHITE 2300"} };
-    /* the curve */
-    static int top[2048];
-    double pk = -200, pkf = 0;
     int npw = pw - 4 < 2048 ? pw - 4 : 2048;
+    int sph = 26, wy = py + sph + 2, wh = phh - sph - 5;      /* curve on top, waterfall below */
+
+    /* noise floor: the lower quarter of the bins in the band, smoothed */
+    static double nf = 1;                         /* 1: not measured yet */
+    int have = spec_db[FFT_N / 4] > -99.9;        /* update_spectrum fills -100 until audio comes */
+    if (have) {
+        static double v[FFT_N / 2];
+        int k0 = (int)(f0 * FFT_N / AUDIO_RATE), k1 = (int)(f1 * FFT_N / AUDIO_RATE), n = 0;
+        for (int k = k0; k <= k1 && n < FFT_N / 2; k++) v[n++] = spec_db[k];
+        qsort(v, (size_t)n, sizeof v[0], cmp_dbl);
+        double q = v[n / 4];
+        if (nf > 0) nf = q;
+        else nf += (q < nf ? 0.5 : 0.15) * (q - nf);   /* follows a falling floor faster (AGC) */
+    }
+    static double rel[2048];
+    double pk = -1, pkf = 0;
     for (int i = 0; i < npw; i++) {
         double f = f0 + (f1 - f0) * i / npw, bin = f * FFT_N / AUDIO_RATE;
         int b = (int)bin; double fr = bin - b;
-        double db = spec_db[b] * (1 - fr) + spec_db[b + 1] * fr;
-        if (db > pk) { pk = db; pkf = f; }
-        int v = (int)((db + 90) / 80 * (phh - 8)); if (v < 0) v = 0; if (v > phh - 8) v = phh - 8;
-        top[i] = py + phh - 3 - v;
+        rel[i] = have ? spec_db[b] * (1 - fr) + spec_db[b + 1] * fr - nf : -50;
+        if (rel[i] > pk) { pk = rel[i]; pkf = f; }
     }
-    ui_vgrad_area(px + 2, py, npw, top, py + phh - 3, c.cyan, 0.38, 0.03);
+
+    /* waterfall: one row per 80 ms, newest on top */
+    static image *wf;
+    static double wf_t;
+    if (!wf || wf->w != npw || wf->h != wh) { image_free(wf); wf = image_new(npw, wh); memset(wf->px, 0, (size_t)npw * wh * 3); }
+    double tnow = mono_now();
+    if (have && tnow - wf_t >= 0.08) {
+        wf_t = tnow;
+        memmove(wf->px + (size_t)npw * 3, wf->px, (size_t)npw * (wh - 1) * 3);
+        for (int i = 0; i < npw; i++) {
+            col_t cc = wf_col(rel[i]);
+            wf->px[i * 3] = cc >> 16; wf->px[i * 3 + 1] = (cc >> 8) & 255; wf->px[i * 3 + 2] = cc & 255;
+        }
+        if (rx_st.state == LIVE_RX)                /* a picture is being received: mark the left edge */
+            for (int i = 0; i < 4 && i < npw; i++) { wf->px[i * 3] = 64; wf->px[i * 3 + 1] = 224; wf->px[i * 3 + 2] = 180; }
+    }
+    ui_image(wf, px + 2, wy, npw, wh);
+
+    /* the curve, dB above the noise */
+    static int top[2048];
+    for (int i = 0; i < npw; i++) {
+        int v = (int)(rel[i] / TUN_DB * (sph - 4)); if (v < 0) v = 0; if (v > sph - 4) v = sph - 4;
+        top[i] = py + sph - v;
+    }
+    ui_vgrad_area(px + 2, py + 2, npw, top, py + sph, c.cyan, 0.38, 0.03);
     for (int i = 1; i < npw; i++) ui_line(px + 2 + i - 0.5, top[i - 1] + 0.5, px + 2 + i + 0.5, top[i] + 0.5, RGB(121, 192, 255), 1);
+
+    /* tone markers across both */
+    static const struct { double f; const char *n; } mk[] = { {1200,"SYNC 1200"}, {1500,"BLACK 1500"}, {1900,"VIS 1900"}, {2300,"WHITE 2300"} };
+    int strong = pk >= 10;                        /* a clear tone over the noise */
+    int on1900 = strong && fabs(pkf - 1900) < 40;
     for (size_t i = 0; i < 4; i++) {
-        int mx = px + (int)((mk[i].f - f0) / (f1 - f0) * pw);
-        if (i == 2) ui_fill_a(mx, py + 2, 1, phh - 4, c.yellow, 0.9);
+        int mx = px + 2 + (int)((mk[i].f - f0) / (f1 - f0) * npw);
+        if (i == 2) ui_fill_a(mx, py + 2, 1, phh - 4, on1900 ? c.accent : c.yellow, 0.75);
         else ui_vline_dash(mx, py + 3, py + phh - 4, c.muted, 0.45);
         int tw = ui_text_w(F_SMALL, mk[i].n);
-        ui_text(F_SMALL, mx - tw / 2, y + h - 7, mk[i].n, i == 2 ? c.yellow : c.muted);
+        ui_text(F_SMALL, mx - tw / 2, y + h - 7, mk[i].n, i == 2 ? (on1900 ? c.accent : c.yellow) : c.muted);
     }
-    /* level meter + peak in the title row */
+
+    /* title row: strongest tone (dB above noise; offset from 1900 when it is the leader), audio level */
     double lv = audio_level();
-    int mw = 70, mx = x + w - mw - 12;
+    int mw = 60, mx = x + w - mw - 12;
     ui_rrect(mx, y + 11, mw, 8, 4, c.inset, 1);
     int lw = (int)(mw * fmin(1.0, lv * 2.5));
     if (lw > 3) ui_rrect_grad(mx, y + 11, lw, 8, 4, lv > 0.32 ? c.red : RGB(64, 224, 180), lv > 0.32 ? RGB(200, 60, 50) : RGB(35, 170, 140));
+    int tx = mx - 8 - ui_text_w(F_SMALL, "audio");
+    ui_text(F_SMALL, tx, y + 20, "audio", c.muted);
     char t[80];
-    if (pk > -70) snprintf(t, sizeof t, "peak %.0f Hz   level %.0f%%", pkf, lv * 100);
-    else snprintf(t, sizeof t, "level %.0f%%", lv * 100);
-    ui_text(F_SMALL, mx - 10 - ui_text_w(F_SMALL, t), y + 20, t, c.muted);
+    if (on1900) snprintf(t, sizeof t, "1900 Hz %+.0f Hz   +%.0f dB", pkf - 1900, pk);
+    else if (strong) snprintf(t, sizeof t, "%.0f Hz   +%.0f dB", pkf, pk);
+    else snprintf(t, sizeof t, "no signal");
+    int tw2 = ui_text_w(F_SMALL, t);
+    ui_text(F_SMALL, tx - 16 - tw2, y + 20, t, on1900 ? c.accent : strong ? c.text : c.muted);
     end_buf();
 }
 

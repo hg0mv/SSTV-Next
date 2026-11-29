@@ -141,7 +141,11 @@ Windows release, OpenJPEG `openjp2.dll` with `vcruntime140.dll`) are copied from
     of the picture from the header frame and decides the mode from the sync pulses of the
     first ~6 seconds ("VIS damaged by QRM ..."). A correct-looking VIS is also checked
     against the sync pulses, and if two bits flipped, the right mode is used.
-  - **Tuning**: tune the 1900 Hz leader of the VIS header onto the yellow line.
+  - **Tuning**: spectrum (top) and waterfall (below) of 1000-2600 Hz, both relative to the
+    noise floor, so a signal stands out whatever the radio's AGC does. Tune the 1900 Hz
+    leader of the VIS header onto the yellow line: when it is there the line turns blue and
+    the title shows its offset and strength (for example `1900 Hz -12 Hz  +24 dB`). A green
+    mark on the left edge of the waterfall shows where a picture was being received.
   - **Scan** (needs CAT): the radio goes round the selected frequencies (right click on
     the button: 3.730 3.735 7.165 7.171 14.230 14.233 18.160 21.340 24.975 28.680 MHz),
     in DATA mode (Hamlib PKTLSB below 10 MHz, PKTUSB above; on the FT-891 D-L / D-U),
