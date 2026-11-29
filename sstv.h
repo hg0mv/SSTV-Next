@@ -50,6 +50,7 @@ int    sstv_sync_count(const sstv_mode *m);              /* sync pulses per line
 int    sstv_mode_count(void);
 const sstv_mode *sstv_mode_at(int i);
 int    sstv_is_ycc(const sstv_mode *m);
+int    sstv_is_bw(const sstv_mode *m);                   /* luminance only (Robot B/W, FAX480) */
 
 /* YCrCb (full range, as used by PD modes) <-> RGB */
 void   sstv_ycc_to_rgb(double y, double cr, double cb, unsigned char rgb[3]);

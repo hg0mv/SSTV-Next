@@ -96,7 +96,7 @@ Ubuntu's Debian import freeze).
           Description     : SSTV transceiver for analog and digital (HamDRM) slow-scan television
 
         SSTV Next receives and transmits slow-scan television pictures through the
-        sound card: all 25 common analog modes with automatic detection and digital
+        sound card: all 27 common analog modes with automatic detection and digital
         SSTV (HamDRM, compatible with EasyPal and QSSTV). Weak-signal reception,
         combining of repeated pictures, signal reports, template editor, ADIF log,
         rig control through Hamlib's rigctld.

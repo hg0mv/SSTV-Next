@@ -105,6 +105,7 @@ static double own_clock(void)
 static void clock_learn(const live_status *st)
 {
     if (!st->mode || st->lines < sstv_nlines(st->mode) / 2 || st->syncs < st->lines * 6 / 10) return;
+    if (sstv_nlines(st->mode) * sstv_line_ms(st->mode) < 30000) return;   /* 8 s B/W: too short to measure well */
     if (!isnan(st->snr) && st->snr < 6) return;
     if (fabs(st->clock_ppm) > 8000) return;
     if (cfg.nclk == 16) { memmove(cfg.clk, cfg.clk + 1, 15 * sizeof(double)); cfg.nclk--; }
@@ -520,6 +521,12 @@ static void tx_render(void)
         int len = 0, q = 0;
         free(img_jpeg_fit(im, drm_kbs[cfg.drm_kb] * 1024, &len, &q));
         tx_jpeg_len = len; tx_jpeg_q = q;
+    } else if (sstv_is_bw(tx_mode())) {          /* B/W mode: the preview shows what goes out */
+        for (long i = 0; i < (long)im->w * im->h; i++) {
+            unsigned char *p = im->px + i * 3;
+            unsigned char g = (unsigned char)(0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2] + 0.5);
+            p[0] = p[1] = p[2] = g;
+        }
     }
     pthread_mutex_lock(&tx_img_mutex); image_free(tx_img); tx_img = im; pthread_mutex_unlock(&tx_img_mutex);
 }
@@ -858,7 +865,7 @@ static void draw_picture(void)
         for (int i = 0; i < 3; i++) ui_rrect(cx - 30, cy - 18 + i * 13, 60, 7, 3, bars[i], 0.85);
         const char *m1 = "Waiting for an SSTV picture";
         ui_text(F_TITLE, cx - ui_text_w(F_TITLE, m1) / 2, cy + 66, m1, c.text);
-        const char *m2 = "Automatic detection - all 25 analog modes and digital SSTV (HamDRM)";
+        const char *m2 = "Automatic detection - all 27 analog modes and digital SSTV (HamDRM)";
         ui_text(F_SMALL, cx - ui_text_w(F_SMALL, m2) / 2, cy + 88, m2, c.muted);
     }
     /* badges in the top margin */

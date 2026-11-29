@@ -10,12 +10,14 @@
   waterfall's edge shows where a picture was being received.
 - **Tune button**: a steady 1500 Hz tone for 10 s at picture level, for the antenna tuner
   and for setting the drive (ALC) and power. Tune again (Stop) or Esc ends it.
+- **Fast black-and-white modes**: Robot 8 B/W (8 s) and Robot 12 B/W (12 s), 160x120,
+  sending and receiving, with VIS (2 and 6) or recognised from the sync pulses; timings as
+  in MMSSTV and QSSTV. The transmit preview turns grey in these modes.
 - **Linux packages**: `make install` / `make uninstall`, man pages for all six programs,
   menu entry with icon, AppStream metadata; Debian packaging in `packaging/debian`;
   Ubuntu 24.04 PPA `ppa:hg0mv74/sstv-next`.
 
 ### Planned
-- Fast black-and-white modes (Robot 8 B/W first, then 12, 24, 36 B/W).
 - Automatic FTP upload of every received picture to your own website.
 
 ## 0.13 (2026-11-25)

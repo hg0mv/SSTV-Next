@@ -47,6 +47,9 @@
                         SYNC(9.0), TONE(3.0, 1500.0), SCANR(CH_Y, 88.0, 1), \
                         TONE(4.5, 2300.0), TONE(1.5, 1900.0), SCAN(CH_CB, 44.0) }
 
+/* Robot B/W (8 s, 12 s): sync, porch, luminance; 160 x 120 (timings as MMSSTV / QSSTV) */
+#define ROBOTBW(t) 3, { SYNC(6.0), TONE(2.0, 1500.0), SCAN(CH_Y, t) }
+
 /* FAX480: black and white */
 #define FAX480     2, { SYNC(5.12), SCAN(CH_Y, 262.144) }
 
@@ -76,6 +79,8 @@ static const sstv_mode modes[] = {
     { "Pasokon P3",  "p3",   113, 640, 496, 1, 0.0, PASOKON(5.208, 1.042, 133.333) },
     { "Pasokon P5",  "p5",   114, 640, 496, 1, 0.0, PASOKON(7.813, 1.563, 200.000) },
     { "Pasokon P7",  "p7",   115, 640, 496, 1, 0.0, PASOKON(10.417, 2.083, 266.667) },
+    { "Robot 8 B/W", "bw8",     2, 160, 120, 1, 0.0, ROBOTBW(58.89709) },
+    { "Robot 12 B/W","bw12",    6, 160, 120, 1, 0.0, ROBOTBW(92.0)     },
     { "FAX480",      "fax480", 85, 512, 480, 1, 0.0, FAX480          },
 };
 #define NMODES (int)(sizeof modes / sizeof modes[0])
@@ -141,6 +146,14 @@ int sstv_is_ycc(const sstv_mode *m)
     for (int i = 0; i < m->nseg; i++)
         if (m->seg[i].type == SEG_SCAN && m->seg[i].ch >= CH_Y) return 1;
     return 0;
+}
+
+int sstv_is_bw(const sstv_mode *m)
+{
+    int y = 0;
+    for (int i = 0; i < m->nseg; i++)
+        if (m->seg[i].type == SEG_SCAN) { if (m->seg[i].ch != CH_Y) return 0; y = 1; }
+    return y;
 }
 
 static unsigned char clamp8(double v)
