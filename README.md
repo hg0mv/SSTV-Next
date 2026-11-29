@@ -196,6 +196,9 @@ Windows release, OpenJPEG `openjp2.dll` with `vcruntime140.dll`) are copied from
   **Mode**: click for the next mode, right click / wheel for the previous one. **Templ**
   selects the template put on the picture. **Send / F1** starts, **Esc** stops. PTT handling
   and the safety cut-offs are the same as in DigiPan Next.
+  **Tune** sends a steady 1500 Hz tone for 10 s at the same level as a picture, for the
+  antenna tuner and for setting the drive (ALC) and power; click it again (**Stop**) or
+  press Esc to end it earlier.
 - **Template editor** (Templ → **Edit**), similar to MMSSTV templates:
   - Objects: **text** (TrueType fonts, outline, shadow), **rectangle**, **ellipse**,
     **line**, **picture**. Clicking a received picture in the gallery inserts it (for a reply

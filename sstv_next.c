@@ -205,7 +205,9 @@ typedef struct { unsigned tid; char name[64]; unsigned char *data; int len; drm_
 #define NSENT 6
 static DrmSent drm_sent[NSENT];
 static int drm_nsent;
-static int tx_kind;                                /* 0 picture, 1 repeat request (bsr.bin), 2 fix */
+static int tx_kind;                                /* 0 picture, 1 repeat request (bsr.bin), 2 fix, 3 tune tone */
+#define TUNE_HZ 1500.0          /* tune tone: black level, the middle of the SSTV band */
+#define TUNE_S  10.0            /* s; Tune or Esc stops it earlier */
 static char tx_bsr_text[4096]; static int tx_bsr_len;
 static int fix_idx = -1, fix_n; static int fix_list[4096]; static char fix_from[10];
 static unsigned seen_bsr, seen_heard;
@@ -550,10 +552,11 @@ static void tx_session(void)
     atomic_store(&tx_state, 1);
     tx_set_msg("TX: preparing...");
     int kind = tx_kind;
-    int drm = tx_is_drm() || kind != 0;
+    int drm = (tx_is_drm() || kind != 0) && kind != 3;
     const sstv_mode *m = tx_mode();
     char mname[32];
-    if (kind == 1) snprintf(mname, sizeof mname, "repeat request");
+    if (kind == 3) snprintf(mname, sizeof mname, "tune tone %.0f Hz", TUNE_HZ);
+    else if (kind == 1) snprintf(mname, sizeof mname, "repeat request");
     else if (kind == 2) snprintf(mname, sizeof mname, "fix (%d segments)", fix_n);
     else if (drm) snprintf(mname, sizeof mname, "DRM %c %d-QAM", "ABE"[cfg.drm_rob], 4 << (2 * cfg.drm_qam));
     else snprintf(mname, sizeof mname, "%s", m->name);
@@ -566,7 +569,14 @@ static void tx_session(void)
     }
     long n = 0;
     float *x = NULL;
-    if (kind == 1) {                              /* ask for the missing segments */
+    if (kind == 3) {                              /* steady tone, same level as a picture: ATU, ALC, power */
+        n = (long)(TUNE_S * AUDIO_RATE);
+        x = malloc(sizeof(float) * (size_t)n);
+        if (x) for (long i = 0; i < n; i++) {
+            double r = fmin(1.0, fmin(i, n - 1 - i) / (0.005 * AUDIO_RATE));   /* 5 ms ramps, no clicks */
+            x[i] = (float)(0.5 * r * sin(2 * M_PI * TUNE_HZ * i / AUDIO_RATE));
+        }
+    } else if (kind == 1) {                       /* ask for the missing segments */
         drm_params p = tx_drm_params();
         tx_set_msg("TX: coding the repeat request...");
         x = drm_tx_render(&p, (const unsigned char *)tx_bsr_text, tx_bsr_len, "bsr.bin", NULL, 0, AUDIO_RATE, &n, NULL);
@@ -636,7 +646,7 @@ static void tx_session(void)
     double t0 = mono_now(), limit = (double)n / AUDIO_RATE + TX_LIMIT_EXTRA;
     int error = 0, stopped = 0;
     for (long off = 0; off < n; off += 1024) {
-        if (atomic_load(&tx_abort)) { tx_set_msg("TX: aborted"); stopped = 1; break; }
+        if (atomic_load(&tx_abort)) { tx_set_msg(kind == 3 ? "TX: tune tone stopped" : "TX: aborted"); stopped = 1; break; }
         if (mono_now() - t0 > limit) { tx_set_msg("TX: time limit reached"); stopped = 1; break; }
         int k = n - off < 1024 ? (int)(n - off) : 1024;
         if (audio_out_write(ao, x + off, k) != 0) { tx_set_msg("TX: audio error"); error = 1; break; }
@@ -648,6 +658,7 @@ static void tx_session(void)
     int ok = 0;
     for (int k = 0; k < 6 && !ok; k++) { if (rig_ptt(0) == 0) ok = 1; else msleep_ms(200); }
     if (!ok) tx_set_msg("TX: PTT OFF FAILED - CHECK THE RADIO!");
+    else if (kind == 3) tx_set_msg(stopped ? "TX: tune tone stopped" : "TX: tune tone end");
     else if (!error && !stopped) {
         snprintf(m1, sizeof m1, "TX: %s sent%s", mname, tx_wav[0] ? " (to WAV file)" : "");
         tx_set_msg(m1);
@@ -1135,6 +1146,7 @@ static void draw_tx_panel(void)
         char b[32]; snprintf(b, sizeof b, "Fix %d", fix_n);
         button(cx + 130, y + 148, 80, 28, b, 1);
     } else button(cx + 130, y + 148, 80, 28, "Rescan", 0);
+    if (cw - 216 >= 56) button(cx + 216, y + 148, cw - 216, 28, on && tx_kind == 3 ? "Stop" : "Tune", on && tx_kind == 3);
     if (!tx_is_drm() && !on) {
         ui_text(F_SMALL, cx, y + 205, "ID", c.muted);
         button(cx + 44, y + 187, 120, 26, cfg.fskid ? "FSK ID on" : "FSK ID off", cfg.fskid);
@@ -2261,6 +2273,11 @@ static int right_click(int x, int y, int btn)
             if (hitp) { config_save(); if (size) tx_prepare(0); return 1; }
         }
         if (btn != 1) return 1;
+        if (cw - 216 >= 56 && hit(x, y, cx + 216, TXP_Y + 148, cw - 216, 28)) {   /* tune tone on / off */
+            if (tx_active()) { if (tx_kind == 3) atomic_store(&tx_abort, 1); else tx_set_msg("Wait for the end of the transmission (or abort)"); }
+            else { tx_kind = 3; tx_set_msg(""); atomic_store(&tx_req, 1); }
+            return 1;
+        }
         if (tx_active() && !hit(x, y, cx, TXP_Y + 144, 120, 36)) { tx_set_msg("Wait for the end of the transmission (or abort)"); return 1; }
         int nw = cw - 44 - 26 - 26 - 70 - 12;
         if (hit(x, y, cx, TXP_Y + 28, 34, 28) && tx_nfiles) { tx_idx = (tx_idx + tx_nfiles - 1) % tx_nfiles; tx_prepare(1); }
