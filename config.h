@@ -28,6 +28,9 @@ typedef struct {
     double clk[16]; int nclk;
     int  txclk;                                /* correct our transmission by it */
     unsigned scan_on;                          /* scanner: bit i = frequency i of the list in use */
+    /* FTP upload of every received picture (the password is in this file: it is made 0600) */
+    int  ftp_on, ftp_port, ftp_latest;
+    char ftp_host[128], ftp_user[64], ftp_pass[64], ftp_dir[200];
 } app_config;
 
 extern app_config cfg;

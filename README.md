@@ -137,6 +137,15 @@ Windows release, OpenJPEG `openjp2.dll` with `vcruntime140.dll`) are copied from
   - **RX mode**: "Auto (all modes)" by default; a fixed mode can be chosen (click: next,
     right click / wheel: previous).
   - **Save now**: closes and saves the picture being received.
+  - **Upload (FTP)**: the small *Upload off / FTP on* button in the RECEIVED header opens
+    the settings. With it on, every received picture (analog and digital, also partial
+    and combined ones) is uploaded in the background to your own web space: server, port,
+    user, password and folder (created when missing). With *latest.png* the newest picture
+    is also stored as `latest.png` (through a temporary name, so a web page never shows a
+    half-written file) - an `<img src="latest.png">` on your page always shows the last
+    picture. **Test** logs in and checks the folder. When the server cannot be reached the
+    pictures wait and are sent later (up to 64). Plain FTP (no TLS); the password is kept
+    in the settings file, which is readable only by you.
   - **QRM filter**: replaces the coloured specks caused by voice QRM (SSB) from the
     neighbouring lines; thin lines and text are left alone. On by default.
   - **QRM on the header**: if voice partly covers the VIS, the program still finds the start

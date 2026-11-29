@@ -25,6 +25,7 @@
 #include <ctype.h>
 #include "sstv.h"
 #include "image.h"
+#include "ftp.h"
 #include "imgio.h"
 #include "tx.h"
 #include "live.h"
@@ -184,6 +185,8 @@ static int rig_dlg = 0, rig_focus = 1, rig_scroll = 0, cli_rig = 0;
 static int *rig_vis = NULL, rig_nvis = 0;
 static char rig_filter[48] = "";
 static char his_call[24] = "", lg_rs[8] = "595", lg_rr[8] = "595", lg_freq[16] = "";
+static int ftp_dlg = 0, ftp_focus = 0;
+static char ftp_port_s[8];
 static int log_focus = -1, log_dlg = 0, log_sel = 0, log_scroll = 0, log_confirm = 0, log_dupe_hard = 0, freq_auto = 0;
 static time_t qso_start = 0;
 static char log_msg[120] = "", log_dupe[96] = "";
@@ -1206,7 +1209,20 @@ static void draw_gallery(void)
     { char n[16]; snprintf(n, sizeof n, "%d", ngal);
       int tx0 = x + 21 + ui_text_w(F_SMALLB, edit_mode ? "RECEIVED - click to paste" : "RECEIVED") + 8;
       int cw2 = chip(tx0, y + 7, n, c.text, c.panel2);
-      ui_text_fit(F_SMALL, tx0 + cw2 + 10, y + 20, short_path(cfg.rx_dir), c.muted, x + w - (tx0 + cw2 + 22)); }
+      ui_text_fit(F_SMALL, tx0 + cw2 + 10, y + 20, short_path(cfg.rx_dir), c.muted, x + w - (tx0 + cw2 + 22) - 104);
+      /* FTP upload: state and the way to its settings */
+      char st[200]; int pend = 0, code = ftp_status(st, sizeof st, &pend);
+      int on = cfg.ftp_on && cfg.ftp_host[0];
+      char lb[24];
+      if (!on) snprintf(lb, sizeof lb, "Upload off");
+      else if (code < 0) snprintf(lb, sizeof lb, "FTP error");
+      else if (pend > 0) snprintf(lb, sizeof lb, "FTP %d...", pend);
+      else snprintf(lb, sizeof lb, "FTP on");
+      int bx = x + w - 100;
+      ui_rrect(bx, y + 5, 90, 20, 6, c.panel2, 1);
+      col_t dc = !on ? c.muted : code < 0 ? c.red : pend > 0 || code > 0 ? c.yellow : c.green;
+      ui_circle(bx + 11, y + 15, 3.5, dc, 1);
+      ui_text_fit(F_SMALL, bx + 20, y + 20, lb, on ? c.text : c.muted, 66); }
     int cols = gal_cols(), rows = gal_rows();
     for (int r = 0; r < rows; r++)
         for (int k = 0; k < cols; k++) {
@@ -1447,6 +1463,97 @@ static void rig_dlg_key(KeySym ks, const char *kb, int kl)
     }
     size_t mx; char *f = rig_field(&mx);
     if (line_edit(f, mx, ks, kb, kl, rig_focus == 0 ? filt_call : filt_ascii) && rig_focus == 1) { rig_scroll = 0; rig_refilter(); }
+}
+
+/* ------------------------------------------------------------- FTP dialog */
+#define FTPDLG_H 318
+static void ftp_apply(void)
+{
+    ftp_cfg f; memset(&f, 0, sizeof f);
+    snprintf(f.host, sizeof f.host, "%s", cfg.ftp_host);
+    f.port = cfg.ftp_port;
+    snprintf(f.user, sizeof f.user, "%s", cfg.ftp_user);
+    snprintf(f.pass, sizeof f.pass, "%s", cfg.ftp_pass);
+    snprintf(f.dir, sizeof f.dir, "%s", cfg.ftp_dir);
+    f.latest = cfg.ftp_latest;
+    ftp_config(&f, cfg.ftp_on && cfg.ftp_host[0]);
+}
+static void ftp_take_port(void) { int p = atoi(ftp_port_s); cfg.ftp_port = p > 0 && p < 65536 ? p : 21; }
+static void ftp_dlg_open(void) { snprintf(ftp_port_s, sizeof ftp_port_s, "%d", cfg.ftp_port); ftp_focus = cfg.ftp_host[0] ? 4 : 0; ftp_dlg = 1; }
+static void ftp_dlg_close(void) { ftp_take_port(); config_save(); ftp_apply(); ftp_dlg = 0; }
+static char *ftp_field(int i, size_t *max)
+{
+    switch (i) {
+    case 0: *max = 120; return cfg.ftp_host;
+    case 1: *max = 6; return ftp_port_s;
+    case 2: *max = 60; return cfg.ftp_user;
+    case 3: *max = 60; return cfg.ftp_pass;
+    default: *max = 190; return cfg.ftp_dir;
+    }
+}
+/* the password field: stars, the caret where it is in the real text */
+static void field_box_mask(int x, int y, int w, int h, const char *s, int focus)
+{
+    char m[80]; size_t n = strlen(s); if (n >= sizeof m) n = sizeof m - 1;
+    memset(m, '*', n); m[n] = 0;
+    if (focus) ui_rrect_line(x - 2, y - 2, w + 5, h + 5, 7, c.accent, 0.35);
+    ui_rrect(x, y, w + 1, h + 1, 5, c.inset, 1);
+    ui_rrect_line(x, y, w + 1, h + 1, 5, focus ? c.accent : c.grid, 1);
+    size_t cur = focus ? caret_get(s) : n; if (cur > n) cur = n;
+    size_t st = field_start(F_REG, m, cur, w - 16);
+    ui_text_fit(F_REG, x + 7, y + h / 2 + 5, m + st, c.text, w - 14);
+    if (focus) fill(x + 8 + sub_w(F_REG, m, st, cur), y + 6, 1, h - 11, c.accent);
+}
+static void draw_ftp_dialog(void)
+{
+    if (!ftp_dlg) return;
+    int dx = (width - DLG_W) / 2, dy = DLG_Y;
+    dialog_frame(dx, dy, DLG_W, FTPDLG_H, "Picture upload (FTP)", "Tab: next field    Esc: close");
+    ui_text(F_SMALL, dx + 20, dy + 63, "Upload", c.muted);
+    button(dx + 90, dy + 44, 80, 28, "Off", !cfg.ftp_on); button(dx + 176, dy + 44, 250, 28, "On - every received picture", cfg.ftp_on);
+    ui_text(F_SMALL, dx + 20, dy + 107, "Server", c.muted); field_box(dx + 90, dy + 88, 330, 28, cfg.ftp_host, ftp_focus == 0);
+    ui_text(F_SMALL, dx + 440, dy + 107, "Port", c.muted); field_box(dx + 480, dy + 88, 80, 28, ftp_port_s, ftp_focus == 1);
+    ui_text(F_SMALL, dx + 20, dy + 147, "User", c.muted); field_box(dx + 90, dy + 128, 200, 28, cfg.ftp_user, ftp_focus == 2);
+    ui_text(F_SMALL, dx + 310, dy + 147, "Password", c.muted); field_box_mask(dx + 380, dy + 128, 180, 28, cfg.ftp_pass, ftp_focus == 3);
+    ui_text(F_SMALL, dx + 20, dy + 187, "Folder", c.muted); field_box(dx + 90, dy + 168, 470, 28, cfg.ftp_dir, ftp_focus == 4);
+    button(dx + 90, dy + 208, 170, 28, cfg.ftp_latest ? "latest.png: on" : "latest.png: off", cfg.ftp_latest);
+    ui_text_fit(F_SMALL, dx + 272, dy + 227, "the newest picture also as latest.png (for a web page)", c.muted, DLG_W - 292);
+    char st[200]; int pend = 0;
+    int code = ftp_status(st, sizeof st, &pend);
+    if (!st[0]) snprintf(st, sizeof st, "%s", cfg.ftp_on ? "Waiting for a picture" : "Uploading is off - the folder is created when missing");
+    col_t sc = code < 0 ? c.red : code > 0 ? c.yellow : strstr(st, "ready") || strstr(st, "uploaded") ? c.green : c.muted;
+    ui_circle(dx + 24, dy + 258, 4, sc, 1);
+    ui_text_fit(F_SMALL, dx + 34, dy + 263, st, sc, DLG_W - 54);
+    button(dx + 20, dy + 276, 100, 28, "Save", 1); button(dx + 130, dy + 276, 100, 28, "Test", 0); button(dx + 240, dy + 276, 80, 28, "Close", 0);
+    ui_text_fit(F_SMALL, dx + 340, dy + 295, "Plain FTP; the password is kept in the settings file", c.muted, DLG_W - 360);
+}
+static void ftp_dlg_click(int bx, int by, int btn)
+{
+    if (btn != 1) return;
+    int dx0 = (width - DLG_W) / 2, rx = bx - dx0, ry = by - DLG_Y;
+    static const int fx[5] = { 90, 480, 90, 380, 90 }, fy[5] = { 88, 88, 128, 128, 168 }, fw[5] = { 330, 80, 200, 180, 470 };
+    for (int i = 0; i < 5; i++) if (hit(rx, ry, fx[i], fy[i], fw[i], 28)) {
+        size_t mx; char *f = ftp_field(i, &mx);
+        if (ftp_focus == i && i != 3) field_click(F_REG, dx0 + fx[i], fw[i], f, bx);
+        else caret_buf = NULL;
+        ftp_focus = i; return;
+    }
+    if (hit(rx, ry, 90, 44, 80, 28)) { cfg.ftp_on = 0; ftp_take_port(); config_save(); ftp_apply(); }
+    else if (hit(rx, ry, 176, 44, 250, 28)) { cfg.ftp_on = 1; ftp_take_port(); config_save(); ftp_apply(); }
+    else if (hit(rx, ry, 90, 208, 170, 28)) cfg.ftp_latest = !cfg.ftp_latest;
+    else if (hit(rx, ry, 20, 276, 100, 28)) { ftp_take_port(); config_save(); ftp_apply(); }
+    else if (hit(rx, ry, 130, 276, 100, 28)) { ftp_take_port(); config_save(); ftp_apply(); ftp_test(); }
+    else if (hit(rx, ry, 240, 276, 80, 28)) ftp_dlg_close();
+}
+static int filt_host(char *ch) { return *ch > 32 && *ch <= 126; }
+static void ftp_dlg_key(KeySym ks, const char *kb, int kl)
+{
+    if (ks == XK_Escape) { ftp_dlg_close(); return; }
+    if (ks == XK_Tab) { ftp_focus = (ftp_focus + 1) % 5; caret_buf = NULL; return; }
+    if (ks == XK_ISO_Left_Tab) { ftp_focus = (ftp_focus + 4) % 5; caret_buf = NULL; return; }
+    if (ks == XK_Return || ks == XK_KP_Enter) { ftp_take_port(); config_save(); ftp_apply(); return; }
+    size_t mx; char *f = ftp_field(ftp_focus, &mx);
+    line_edit(f, mx, ks, kb, kl, ftp_focus == 1 ? filt_digit : ftp_focus == 3 || ftp_focus == 4 ? filt_ascii : filt_host);
 }
 
 /* ------------------------------------------------------------- log dialog */
@@ -1762,11 +1869,12 @@ static void draw(void)
     draw_gallery();
     draw_log_bar();
     draw_status_bar();
-    if (rig_dlg || log_dlg) ui_dim(0, 0, width, height, 0.55);
+    if (rig_dlg || log_dlg || ftp_dlg) ui_dim(0, 0, width, height, 0.55);
     draw_audio_menu_overlay();
     draw_scan_menu();
     draw_rig_dialog();
     draw_log_dialog();
+    draw_ftp_dialog();
     ui_present(0, 0, width, height);
     flush_ui();
 }
@@ -2298,6 +2406,7 @@ static int right_click(int x, int y, int btn)
         else if (hit(x, y, cx + 130, TXP_Y + 148, 80, 28)) { tx_scan(); tx_prepare(1); }
         return 1;
     }
+    if (btn == 1 && !edit_mode && hit(x, y, X + RW() - 100, GAL_Y + 5, 90, 20)) { ftp_dlg_open(); draw(); return 1; }
     if (y >= GAL_Y && y < log_bar_y() - 12 && x >= X) {
         if (btn == 4) { if (gal_scroll > 0) gal_scroll--; return 1; }
         if (btn == 5) { if ((gal_scroll + gal_rows()) * gal_cols() < ngal) gal_scroll++; return 1; }
@@ -2391,6 +2500,7 @@ int main(int argc, char **argv)
     }
     mkdir_p(cfg.rx_dir); mkdir_p(cfg.tx_dir);
     lv = live_new(AUDIO_RATE, cfg.rx_dir);
+    ftp_start(); ftp_apply();                     /* uploads of received pictures, when set */
     if (lv) live_set_clock(lv, own_clock());
     live_set_nr(lv, cfg.nr);
     apply_rx_force();
@@ -2428,6 +2538,7 @@ int main(int argc, char **argv)
                 int kl = XLookupString(&e.xkey, kb, (int)sizeof kb, &ks, NULL);
                 if (rig_dlg) { rig_dlg_key(ks, kb, kl); draw(); continue; }
                 if (log_dlg) { log_dlg_key(ks); draw(); continue; }
+                if (ftp_dlg) { ftp_dlg_key(ks, kb, kl); draw(); continue; }
                 if (log_focus >= 0) { log_key(ks, kb, kl); draw_log_bar(); flush_ui(); continue; }
                 if (edit_mode) { ed_key(ks, kb, kl); draw_editor_tools(); draw_editor_canvas(); draw_rx_status(); flush_ui(); continue; }
                 int txon = tx_active();
@@ -2446,6 +2557,7 @@ int main(int argc, char **argv)
                 int bx = e.xbutton.x, by = e.xbutton.y, btn = (int)e.xbutton.button;
                 if (rig_dlg) { rig_dlg_click(bx, by, btn); draw(); continue; }
                 if (log_dlg) { log_dlg_click(bx, by, btn); draw(); continue; }
+                if (ftp_dlg) { ftp_dlg_click(bx, by, btn); draw(); continue; }
                 if (scan_menu) {                          /* frequency list of the scanner */
                     int i = (by - 78 - 28) / 25;
                     if (btn == 1 && bx >= 900 && bx < 1090 && by >= 106 && i >= 0 && i < NSCAN) {
@@ -2517,7 +2629,7 @@ int main(int argc, char **argv)
             last_rep.valid = 1; last_rep.snr = st.snr; last_rep.offset = st.offset;
             last_rep.ppm = isnan(own_clock()) ? st.clock_ppm : st.clock_ppm - own_clock();
             last_rep.syncs = st.syncs; last_rep.lines = st.lines_total; last_rep.call[0] = 0;
-            if (!view_img) { tx_render(); if (!(rig_dlg || log_dlg || audio_menu || scan_menu) && !edit_mode) draw_tx_panel(); }   /* %S %O %K %Q in the reply */
+            if (!view_img) { tx_render(); if (!(rig_dlg || log_dlg || ftp_dlg || audio_menu || scan_menu) && !edit_mode) draw_tx_panel(); }   /* %S %O %K %Q in the reply */
         }
         int stchg = memcmp(&st, &rx_st, sizeof st) != 0;
         int drmchg = st.drm_sync != rx_st.drm_sync || strcmp(st.drm_call, rx_st.drm_call) || strcmp(st.drm_info, rx_st.drm_info);
@@ -2525,8 +2637,8 @@ int main(int argc, char **argv)
         if (st.state == LIVE_RX && st.mode) snprintf(last_mode_name, sizeof last_mode_name, "%s", st.mode->name);
         else if (st.drm_sync) snprintf(last_mode_name, sizeof last_mode_name, "DRM");
         if (newpic) { image_free(rx_img); rx_img = ni; }
-        int covered = rig_dlg || log_dlg || audio_menu || scan_menu;     /* a dialog or menu lies over the panels */
-        if (scan_tick(&st) && !rig_dlg && !log_dlg) { draw_scan_button(); draw_rx_msg(); if (scan_menu) draw_scan_menu(); }
+        int covered = rig_dlg || log_dlg || ftp_dlg || audio_menu || scan_menu;     /* a dialog or menu lies over the panels */
+        if (scan_tick(&st) && !rig_dlg && !log_dlg && !ftp_dlg) { draw_scan_button(); draw_rx_msg(); if (scan_menu) draw_scan_menu(); }
         if (started && view_img) { close_view(); if (!covered) draw(); }
         else if (!covered) {
             if ((newpic || drmchg) && !view_img && !edit_mode) draw_picture();
@@ -2559,18 +2671,27 @@ int main(int argc, char **argv)
             if (!covered && !edit_mode) draw_tx_panel();
         }
         char saved[300]; int got = 0;
-        while (live_take_saved(lv, saved, sizeof saved)) { gal_add(saved, 1); gal_scroll = 0; got = 1; }
+        while (live_take_saved(lv, saved, sizeof saved)) { gal_add(saved, 1); gal_scroll = 0; got = 1; ftp_queue(saved); }
         if (got && !covered) draw_gallery();
+        {   /* FTP upload state changed: the gallery header (or the open dialog) shows it */
+            static char last_ftp[220];
+            char fs[200], key[220]; int pend = 0, code = ftp_status(fs, sizeof fs, &pend);
+            snprintf(key, sizeof key, "%d|%d|%s", code, pend, fs);
+            if (strcmp(key, last_ftp)) {
+                snprintf(last_ftp, sizeof last_ftp, "%s", key);
+                if (ftp_dlg) draw(); else if (!covered) { draw_gallery(); flush_ui(); }
+            }
+        }
 
         {   /* %T in the template: new minute, new preview */
             static int last_min = -1;
             time_t now = time(NULL); int mn = (int)(now / 60);
-            if (mn != last_min) { if (last_min >= 0 && !drag) { tx_render(); if (!rig_dlg && !log_dlg && !audio_menu && !scan_menu) { if (edit_mode) draw_editor_canvas(); else draw_tx_panel(); } } last_min = mn; }
+            if (mn != last_min) { if (last_min >= 0 && !drag) { tx_render(); if (!rig_dlg && !log_dlg && !ftp_dlg && !audio_menu && !scan_menu) { if (edit_mode) draw_editor_canvas(); else draw_tx_panel(); } } last_min = mn; }
         }
         if (++ticks % 5 == 0) {
-            if (!audio_menu && !scan_menu && !rig_dlg && !log_dlg) { update_spectrum(); draw_tuning(); draw_log_bar(); draw_status_bar(); }
+            if (!audio_menu && !scan_menu && !rig_dlg && !log_dlg && !ftp_dlg) { update_spectrum(); draw_tuning(); draw_log_bar(); draw_status_bar(); }
             int txnow = tx_active();
-            if ((txnow || was_tx) && !audio_menu && !scan_menu && !rig_dlg && !log_dlg && !edit_mode) { draw_tx_panel(); if (txnow != was_tx) draw_rx_msg(); }
+            if ((txnow || was_tx) && !audio_menu && !scan_menu && !rig_dlg && !log_dlg && !ftp_dlg && !edit_mode) { draw_tx_panel(); if (txnow != was_tx) draw_rx_msg(); }
             was_tx = txnow;
             flush_ui();
         }
