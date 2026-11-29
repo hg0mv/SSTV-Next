@@ -46,6 +46,19 @@ on-air reports are welcome.
   signal report).
 - **Rig control** via Hamlib rigctld (CAT frequency, PTT), own ADIF log.
 
+## Installing on Ubuntu
+
+Ubuntu 24.04 (noble): from the PPA, with automatic updates:
+
+    sudo add-apt-repository ppa:hg0mv74/sstv-next
+    sudo apt update
+    sudo apt install sstv-next
+
+This installs the program with its menu entry, the command line tools and the man pages,
+together with Hamlib's `rigctld` for CAT control. SSTV Next then starts from the
+application menu, or with `sstv_next` in a terminal. Remove it with
+`sudo apt remove sstv-next`.
+
 ## Building on Linux
 
 Needs `libx11-dev`, `libasound2-dev` (Debian/Ubuntu package names), gcc and make.
