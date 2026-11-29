@@ -130,8 +130,10 @@ Windows release, OpenJPEG `openjp2.dll` with `vcruntime140.dll`) are copied from
   (weak signal, QSB, switched on in the middle of a picture), from the timing of the sync
   pulses after about 10 lines, with the mistuning measured from the sync pulses as well.
   The picture is drawn line by line, the slant is corrected on the fly, and the result is
-  saved as PNG (`~/sstv/rx`). If the signal is lost for 8 seconds, or a new VIS arrives
-  (another station starts), the partial picture is saved marked `_part`.
+  saved as PNG (`~/sstv/rx`). If the signal is lost for 8 seconds (a fade), the picture
+  waits until its expected end: when the same mode comes back in step, it continues in the
+  same picture (the faded lines stay as a band of noise). If it does not come back, or a new
+  VIS arrives (another station starts), the partial picture is saved marked `_part`.
   - **RX mode**: "Auto (all modes)" by default; a fixed mode can be chosen (click: next,
     right click / wheel: previous).
   - **Save now**: closes and saves the picture being received.

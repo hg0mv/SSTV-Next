@@ -78,6 +78,19 @@ struct live {
     unsigned bsr_tid; int bsr_list[4096]; int bsr_n; char bsr_from[10];   /* omx */
     double  t0, off;
     time_t  started;
+    /* a picture cut by a fade-out ("signal lost") waits here until its expected end: when the
+       same mode comes back in step with it, the picture continues instead of a new one */
+    struct {
+        int on;
+        const sstv_mode *m;
+        double t0, off, start, bb;       /* decoder start, line 0 position, samples per line */
+        double end;                      /* where the picture would end */
+        int vis, got;
+        time_t started;
+        image *img;                      /* what arrived before the fade, saved if nothing comes */
+        char meta[1600];
+        live_status st;
+    } rs;
 
     /* shared with the UI (omx) */
     pthread_mutex_t omx;
@@ -134,6 +147,7 @@ static void buf_trim(live *l, long k)
     l->last_auto -= k; if (l->last_auto < 0) l->last_auto = 0;
     l->last_work -= k; if (l->last_work < 0) l->last_work = 0;
     l->t0 -= (double)k;
+    if (l->rs.on) { l->rs.t0 -= (double)k; l->rs.start -= (double)k; l->rs.end -= (double)k; }
 }
 
 static void tone_row(live *l, float x)
@@ -336,6 +350,8 @@ static void start_rx(live *l, const sstv_mode *m, double t0, double off, int vis
     set_msg(l, msg);
 }
 
+static void rs_drop(live *l, int save);
+
 /* finish the image being received: final decode, save, back to idle */
 static void finish_rx(live *l, int reason)    /* 0 complete, 1 signal lost, 2 stopped */
 {
@@ -361,7 +377,19 @@ static void finish_rx(live *l, int reason)    /* 0 complete, 1 signal lost, 2 st
     publish(l, img, &st);
     char meta[1600];
     make_meta(l, &st, &info, meta, sizeof meta);
-    if (got >= sstv_nlines(m) / 5) save_image(l, keep, m, partial, meta);
+    if (reason == 1 && partial && got >= 3) {         /* may come back: keep it until its expected end */
+        rs_drop(l, 1);
+        l->rs.on = 1; l->rs.m = m; l->rs.t0 = l->t0; l->rs.off = l->off;
+        l->rs.start = start; l->rs.bb = bb; l->rs.end = start + sstv_nlines(m) * bb;
+        l->rs.vis = st.vis; l->rs.got = got; l->rs.started = l->started;
+        l->rs.img = keep; keep = NULL;
+        snprintf(l->rs.meta, sizeof l->rs.meta, "%s", meta);
+        l->rs.st = st;
+        char msg[120];
+        snprintf(msg, sizeof msg, "Signal lost at line %d - waiting for it to come back", got);
+        set_msg(l, msg);
+    }
+    else if (got >= sstv_nlines(m) / 5) save_image(l, keep, m, partial, meta);
     else set_msg(l, reason == 2 ? "Stopped - too little received, not saved" : "Signal lost - too little received, not saved");
     /* look for the next image right after what was used */
     long next = reason == 0 ? (long)info.end : (long)(start + got * bb);
@@ -372,16 +400,54 @@ static void finish_rx(live *l, int reason)    /* 0 complete, 1 signal lost, 2 st
     image_free(keep);
 }
 
+/* the cut picture did not come back (or something else started): save what arrived */
+static void rs_drop(live *l, int save)
+{
+    if (!l->rs.on) return;
+    l->rs.on = 0;
+    if (save && l->rs.got >= sstv_nlines(l->rs.m) / 5) {
+        time_t s = l->started;
+        l->started = l->rs.started;                  /* the file is named after the picture's start */
+        save_image(l, l->rs.img, l->rs.m, 1, l->rs.meta);
+        l->started = s;
+    }
+    image_free(l->rs.img); l->rs.img = NULL;
+}
+
+/* a picture recognised from its sync pulses: is it the cut one coming back in step? */
+static int rs_resume(live *l, const sstv_mode *m, double t0)
+{
+    if (!l->rs.on || m != l->rs.m) return 0;
+    double k = (t0 - l->rs.start) / l->rs.bb;
+    long ki = lround(k);
+    if (ki < 1 || ki >= sstv_nlines(m) || fabs(k - ki) * l->rs.bb > 0.006 * l->fs) return 0;
+    l->t0 = l->rs.t0; l->off = l->rs.off;
+    l->search_from = (long)t0;
+    l->vchk = 0;
+    l->started = l->rs.started;
+    l->last_work = 0;
+    live_status st = l->rs.st;
+    st.state = LIVE_RX;
+    image *img = l->rs.img; l->rs.img = NULL; l->rs.on = 0;
+    publish(l, img, &st);
+    char msg[120];
+    snprintf(msg, sizeof msg, "Signal back - %s continues at line %ld", m->name, ki);
+    set_msg(l, msg);
+    return 1;
+}
+
 static void work_idle(live *l)
 {
     sstv_fbuf b; fbuf_of(l, &b);
     const sstv_mode *force;
     pthread_mutex_lock(&l->omx); force = l->force; pthread_mutex_unlock(&l->omx);
 
+    if (l->rs.on && l->n > l->rs.end + 2 * l->rs.bb) rs_drop(l, 1);   /* the cut picture did not come back */
     sstv_vis v;
     if (sstv_vis_find(&b, l->search_from, &v)) {
         if (v.complete) {                                /* a VIS always wins over the forced mode */
             l->pending = 0;
+            rs_drop(l, 1);
             start_rx(l, sstv_mode_by_vis(v.code), v.img_start, v.offset, v.code);
             l->vis = v; l->vchk = 1;                      /* two flipped bits pass the parity */
             return;
@@ -389,7 +455,7 @@ static void work_idle(live *l)
         /* header damaged by QRM: the picture start is known, the mode comes from the syncs */
         const sstv_mode *m;
         int r = sstv_vis_resolve(&b, &v, 0, &m);
-        if (r == 1) { l->pending = 0; start_rx(l, m, v.img_start, v.offset, -2); return; }
+        if (r == 1) { l->pending = 0; rs_drop(l, 1); start_rx(l, m, v.img_start, v.offset, -2); return; }
         if (r == 0) {
             if (!l->pending) set_msg(l, "VIS damaged by QRM - checking the sync pulses...");
             l->pending = 1;
@@ -413,7 +479,7 @@ static void work_idle(live *l)
         if (from < 0) from = 0;
         double t0;
         if (l->n - from > 3 * Ln && sstv_sync_find(&b, force, from, 0, &t0)) {
-            start_rx(l, force, t0, NAN, -1);
+            if (!rs_resume(l, force, t0)) { rs_drop(l, 1); start_rx(l, force, t0, NAN, -1); }
             return;
         }
     }
@@ -425,11 +491,18 @@ static void work_idle(live *l)
         if (from < l->sync_from) from = l->sync_from;
         if (from < 0) from = 0;
         const sstv_mode *m; double t0;
-        if (sstv_auto_find(&b, from, 0, &m, &t0)) { start_rx(l, m, t0, NAN, -1); return; }
+        if (sstv_auto_find(&b, from, 0, &m, &t0)) {
+            if (!rs_resume(l, m, t0)) { rs_drop(l, 1); start_rx(l, m, t0, NAN, -1); }
+            return;
+        }
     }
 
     /* keep the buffer short while nothing is coming (the automatic search looks back 15 s) */
-    if (l->n > (long)(60 * l->fs)) buf_trim(l, l->n - (long)(20 * l->fs));
+    if (l->n > (long)(60 * l->fs)) {
+        long k = l->n - (long)(20 * l->fs);
+        if (l->rs.on && k > (long)l->rs.t0 - (long)l->fs) k = (long)l->rs.t0 - (long)l->fs;   /* the cut picture stays */
+        buf_trim(l, k);
+    }
 }
 
 static void work_rx(live *l)
@@ -644,6 +717,7 @@ static void *engine(void *arg)
             /* transmitting (or new stream): do not decode our own signal */
             live_status st; pthread_mutex_lock(&l->omx); st = l->st; pthread_mutex_unlock(&l->omx);
             if (st.state == LIVE_RX) finish_rx(l, 2);
+            rs_drop(l, 1);
             buf_trim(l, l->n);
             l->search_from = l->sync_from = 0;
             fmdemod_free(l->dm); l->dm = fmdemod_new(l->fs);
@@ -712,6 +786,7 @@ void live_free(live *l)
     if (!l) return;
     atomic_store(&l->run, 0);
     pthread_join(l->th, NULL);
+    rs_drop(l, 1);                                   /* a picture still waiting for its signal */
     fmdemod_free(l->dm);
     ts_free(l->ts);
     free(l->T);

@@ -13,6 +13,8 @@
 - **Fast black-and-white modes**: Robot 8 B/W (8 s) and Robot 12 B/W (12 s), 160x120,
   sending and receiving, with VIS (2 and 6) or recognised from the sync pulses; timings as
   in MMSSTV and QSSTV. The transmit preview turns grey in these modes.
+- **Fades no longer split a picture**: when the signal is lost for 8 s and the same mode
+  comes back in step, the picture continues instead of starting a new, half one.
 - **Linux packages**: `make install` / `make uninstall`, man pages for all six programs,
   menu entry with icon, AppStream metadata; Debian packaging in `packaging/debian`;
   Ubuntu 24.04 PPA `ppa:hg0mv74/sstv-next`.
