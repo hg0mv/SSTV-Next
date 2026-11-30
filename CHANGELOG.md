@@ -18,6 +18,8 @@
 - **FTP upload**: every received picture is uploaded in the background to your own web
   space (folder created when missing, optional `latest.png` for a web page, retries when
   the server is down). Settings from the *Upload* button in the RECEIVED header.
+- **Faster screen updates**: a key press or click redraws only the dialog or panel that
+  changed, not the whole window.
 - **Linux packages**: `make install` / `make uninstall`, man pages for all six programs,
   menu entry with icon, AppStream metadata; Debian packaging in `packaging/debian`;
   Ubuntu 24.04 PPA `ppa:hg0mv74/sstv-next`.
