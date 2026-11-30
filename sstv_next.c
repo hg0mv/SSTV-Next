@@ -1379,9 +1379,12 @@ static void rig_do_apply(void)
     config_save();
 }
 /* dialog frame: shadow, surface, title + hint */
+/* the open dialog's frame: a key or click inside redraws only the dialog, not the whole window */
+static int dlg_x, dlg_y, dlg_w, dlg_h, dlg_partial;
 static void dialog_frame(int x, int y, int w, int h, const char *title, const char *hint)
 {
-    ui_shadow(x, y, w, h, 12, 26, 0.55);
+    dlg_x = x; dlg_y = y; dlg_w = w; dlg_h = h;
+    if (!dlg_partial) ui_shadow(x, y, w, h, 12, 26, 0.55);   /* the shadow is already there */
     ui_rrect(x, y, w, h, 12, RGB(28, 33, 41), 1);
     ui_rrect_line(x, y, w, h, 12, RGB(60, 70, 84), 1);
     ui_text(F_TITLE, x + 20, y + 27, title, c.text);
@@ -1557,6 +1560,7 @@ static void ftp_dlg_key(KeySym ks, const char *kb, int kl)
 }
 
 /* ------------------------------------------------------------- log dialog */
+static void draw_log_dialog(void);
 #define DLG_LH 420
 #define LROWS 12
 static void draw_log_dialog(void)
@@ -1876,6 +1880,18 @@ static void draw(void)
     draw_log_dialog();
     draw_ftp_dialog();
     ui_present(0, 0, width, height);
+    flush_ui();
+}
+/* redraw only the open dialog (inside its rounded edge, so nothing is blended twice) */
+static void redraw_dialog(void)
+{
+    if (!(rig_dlg || log_dlg || ftp_dlg) || dlg_w <= 0) { draw(); return; }
+    dlg_partial = 1;
+    ui_clip(dlg_x + 5, dlg_y + 5, dlg_w - 10, dlg_h - 10);
+    if (rig_dlg) draw_rig_dialog(); else if (log_dlg) draw_log_dialog(); else draw_ftp_dialog();
+    ui_noclip();
+    dlg_partial = 0;
+    ui_present(dlg_x + 5, dlg_y + 5, dlg_w - 10, dlg_h - 10);
     flush_ui();
 }
 /* ------------------------------------------------------------------ input */
@@ -2355,6 +2371,7 @@ static void ed_key(KeySym ks, const char *kb, int kl)
 }
 
 /* clicks in the right column; returns 1 if handled */
+/* 0: not here, 1: redraw everything, 2: only the TX panel changed, 3: only the gallery */
 static int right_click(int x, int y, int btn)
 {
     int X = RX0(), cx = X + 264 + 22, cw = RW() - 264 - 32;
@@ -2362,17 +2379,17 @@ static int right_click(int x, int y, int btn)
         if (hit(x, y, cx + 44, TXP_Y + 66, 120, 28) && btn >= 3 && btn <= 5 && !tx_active()) {   /* back: right click / wheel up */
             int d = btn == 5 ? 1 : -1;
             tx_mode_set(tx_mode_i + d); config_save(); tx_prepare(0);
-            return 1;
+            return 2;
         }
         if (!tx_is_drm() && !tx_active() && btn == 1 && hit(x, y, cx + 44, TXP_Y + 187, 120, 26)) {
-            cfg.fskid = !cfg.fskid; config_save(); draw_tx_panel(); return 1;
+            cfg.fskid = !cfg.fskid; config_save(); return 2;
         }
         {   /* own clock correction on/off (right click: forget the measurements) */
             int bx = cx + 172, bw = tx_is_drm() ? 0 : cw - 172;   /* analog: next to FSK ID (the DRM row is full) */
             if (!tx_active() && bw >= 90 && (btn == 1 || btn == 3) && hit(x, y, bx, TXP_Y + 187, bw, 26)) {
                 if (btn == 3) { cfg.nclk = 0; cfg.txclk = 0; live_set_clock(lv, NAN); }
                 else if (!isnan(own_clock())) cfg.txclk = !cfg.txclk;
-                config_save(); draw_tx_panel(); return 1;
+                config_save(); return 2;
             }
         }
         if (tx_is_drm() && !tx_active() && btn >= 1 && btn <= 5 && btn != 2 && y >= TXP_Y + 185) {
@@ -2385,38 +2402,38 @@ static int right_click(int x, int y, int btn)
             else if (hit(x, y, cx + 132, TXP_Y + 217, 84, 26)) { cfg.drm_kb = (cfg.drm_kb + NDRMKB + d) % NDRMKB; size = 1; }
             else if (hit(x, y, cx + 220, TXP_Y + 217, 58, 26)) cfg.drm_rs = (cfg.drm_rs + 5 + d) % 5;
             else hitp = 0;
-            if (hitp) { config_save(); if (size) tx_prepare(0); return 1; }
+            if (hitp) { config_save(); if (size) tx_prepare(0); return 2; }
         }
-        if (btn != 1) return 1;
+        if (btn != 1) return 2;
         if (cw - 216 >= 56 && hit(x, y, cx + 216, TXP_Y + 148, cw - 216, 28)) {   /* tune tone on / off */
             if (tx_active()) { if (tx_kind == 3) atomic_store(&tx_abort, 1); else tx_set_msg("Wait for the end of the transmission (or abort)"); }
             else { tx_kind = 3; tx_set_msg(""); atomic_store(&tx_req, 1); }
-            return 1;
+            return 2;
         }
-        if (tx_active() && !hit(x, y, cx, TXP_Y + 144, 120, 36)) { tx_set_msg("Wait for the end of the transmission (or abort)"); return 1; }
+        if (tx_active() && !hit(x, y, cx, TXP_Y + 144, 120, 36)) { tx_set_msg("Wait for the end of the transmission (or abort)"); return 2; }
         int nw = cw - 44 - 26 - 26 - 70 - 12;
         if (hit(x, y, cx, TXP_Y + 28, 34, 28) && tx_nfiles) { tx_idx = (tx_idx + tx_nfiles - 1) % tx_nfiles; tx_prepare(1); }
         else if (hit(x, y, cx + 40, TXP_Y + 28, 34, 28) && tx_nfiles) { tx_idx = (tx_idx + 1) % tx_nfiles; tx_prepare(1); }
         else if (hit(x, y, cx + 44, TXP_Y + 66, 120, 28)) { tx_mode_set(tx_mode_i + 1); config_save(); tx_prepare(0); }
         else if (hit(x, y, cx + 44, TXP_Y + 104, 26, 28)) tpl_step(-1);
         else if (hit(x, y, cx + 78 + nw, TXP_Y + 104, 26, 28)) tpl_step(1);
-        else if (hit(x, y, cx + cw - 64, TXP_Y + 104, 64, 28)) edit_open();
-        else if (hit(x, y, cx, TXP_Y + 144, 120, 36)) tx_toggle();
+        else if (hit(x, y, cx + cw - 64, TXP_Y + 104, 64, 28)) { edit_open(); return 1; }
+        else if (hit(x, y, cx, TXP_Y + 144, 120, 36)) { tx_toggle(); return 1; }
         else if (hit(x, y, cx + 130, TXP_Y + 148, 80, 28) && fix_idx >= 0) { tx_kind = 2; tx_set_msg(""); atomic_store(&tx_req, 1); }
         else if (hit(x, y, cx + 130, TXP_Y + 148, 80, 28)) { tx_scan(); tx_prepare(1); }
-        return 1;
+        return 2;
     }
-    if (btn == 1 && !edit_mode && hit(x, y, X + RW() - 100, GAL_Y + 5, 90, 20)) { ftp_dlg_open(); draw(); return 1; }
+    if (btn == 1 && !edit_mode && hit(x, y, X + RW() - 100, GAL_Y + 5, 90, 20)) { ftp_dlg_open(); return 1; }
     if (y >= GAL_Y && y < log_bar_y() - 12 && x >= X) {
-        if (btn == 4) { if (gal_scroll > 0) gal_scroll--; return 1; }
-        if (btn == 5) { if ((gal_scroll + gal_rows()) * gal_cols() < ngal) gal_scroll++; return 1; }
-        if (btn != 1) return 1;
+        if (btn == 4) { if (gal_scroll > 0) gal_scroll--; return 3; }
+        if (btn == 5) { if ((gal_scroll + gal_rows()) * gal_cols() < ngal) gal_scroll++; return 3; }
+        if (btn != 1) return 3;
         int k = (x - X - 8) / (TW + 8), r = (y - GAL_Y - 26) / (TH + 8);
         if (k >= 0 && k < gal_cols() && r >= 0 && y >= GAL_Y + 26) {
             int i = gal_scroll * gal_cols() + r * gal_cols() + k;
-            if (i < ngal) { if (edit_mode) ed_add_picture(gal[i].path); else open_view(gal[i].path); }
+            if (i < ngal) { if (edit_mode) ed_add_picture(gal[i].path); else open_view(gal[i].path); return 1; }
         }
-        return 1;
+        return 3;
     }
     return 0;
 }
@@ -2536,9 +2553,9 @@ int main(int argc, char **argv)
             else if (e.type == KeyPress) {
                 char kb[16]; KeySym ks = NoSymbol;
                 int kl = XLookupString(&e.xkey, kb, (int)sizeof kb, &ks, NULL);
-                if (rig_dlg) { rig_dlg_key(ks, kb, kl); draw(); continue; }
-                if (log_dlg) { log_dlg_key(ks); draw(); continue; }
-                if (ftp_dlg) { ftp_dlg_key(ks, kb, kl); draw(); continue; }
+                if (rig_dlg) { rig_dlg_key(ks, kb, kl); if (rig_dlg) redraw_dialog(); else draw(); continue; }
+                if (log_dlg) { log_dlg_key(ks); if (log_dlg) redraw_dialog(); else draw(); continue; }
+                if (ftp_dlg) { ftp_dlg_key(ks, kb, kl); if (ftp_dlg) redraw_dialog(); else draw(); continue; }
                 if (log_focus >= 0) { log_key(ks, kb, kl); draw_log_bar(); flush_ui(); continue; }
                 if (edit_mode) { ed_key(ks, kb, kl); draw_editor_tools(); draw_editor_canvas(); draw_rx_status(); flush_ui(); continue; }
                 int txon = tx_active();
@@ -2555,9 +2572,9 @@ int main(int argc, char **argv)
             else if (e.type == ButtonRelease) { if (edit_mode) ed_release(); }
             else if (e.type == ButtonPress) {
                 int bx = e.xbutton.x, by = e.xbutton.y, btn = (int)e.xbutton.button;
-                if (rig_dlg) { rig_dlg_click(bx, by, btn); draw(); continue; }
-                if (log_dlg) { log_dlg_click(bx, by, btn); draw(); continue; }
-                if (ftp_dlg) { ftp_dlg_click(bx, by, btn); draw(); continue; }
+                if (rig_dlg) { rig_dlg_click(bx, by, btn); if (rig_dlg) redraw_dialog(); else draw(); continue; }
+                if (log_dlg) { log_dlg_click(bx, by, btn); if (log_dlg) redraw_dialog(); else draw(); continue; }
+                if (ftp_dlg) { ftp_dlg_click(bx, by, btn); if (ftp_dlg) redraw_dialog(); else draw(); continue; }
                 if (scan_menu) {                          /* frequency list of the scanner */
                     int i = (by - 78 - 28) / 25;
                     if (btn == 1 && bx >= 900 && bx < 1090 && by >= 106 && i >= 0 && i < NSCAN) {
@@ -2595,7 +2612,12 @@ int main(int argc, char **argv)
                 }
                 if (log_bar_click(bx, by, btn)) { if (log_dlg) draw(); else { draw_log_bar(); draw_tx_panel(); flush_ui(); } continue; }
                 if (edit_mode && ed_click(bx, by, btn)) { if (!edit_mode) draw(); continue; }
-                if (right_click(bx, by, btn)) { draw(); continue; }
+                {
+                    int rc = right_click(bx, by, btn);
+                    if (rc == 2) { draw_tx_panel(); flush_ui(); continue; }
+                    if (rc == 3) { draw_gallery(); flush_ui(); continue; }
+                    if (rc) { draw(); continue; }
+                }
                 if (hit(bx, by, 440, 43, 140, 32) && btn >= 3 && btn <= 5) {          /* RX mode back / wheel */
                     int d = btn == 5 ? 1 : -1, n = NMODEIDS + 1;                      /* -1 = auto */
                     rx_force = (rx_force + 1 + d + n) % n - 1;
@@ -2679,7 +2701,7 @@ int main(int argc, char **argv)
             snprintf(key, sizeof key, "%d|%d|%s", code, pend, fs);
             if (strcmp(key, last_ftp)) {
                 snprintf(last_ftp, sizeof last_ftp, "%s", key);
-                if (ftp_dlg) draw(); else if (!covered) { draw_gallery(); flush_ui(); }
+                if (ftp_dlg) redraw_dialog(); else if (!covered) { draw_gallery(); flush_ui(); }
             }
         }
 
