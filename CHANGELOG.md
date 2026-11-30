@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1 (planned)
+
+- 3D pictures: an anaglyph (red-cyan) picture made from a left and a right photo for
+  sending; best in the RGB modes (Martin, Scottie).
+
 ## 1.0 (in preparation - the first stable release)
 
 ### New
