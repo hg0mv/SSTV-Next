@@ -85,6 +85,7 @@ typedef union {
 #define XK_KP_End        0xff9c
 #define XK_KP_Delete     0xff9f
 #define XK_F1            0xffbe
+#define XK_F2            0xffbf
 #define XK_ISO_Left_Tab  0xfe20
 #define XK_q             0x0071
 

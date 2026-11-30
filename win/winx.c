@@ -96,6 +96,7 @@ static KeySym special_key(WPARAM vk, LPARAM lp)
 	case VK_HOME: return XK_Home;
 	case VK_END: return XK_End;
 	case VK_F1: return XK_F1;
+	case VK_F2: return XK_F2;
 	default: return NoSymbol;
 	}
 }

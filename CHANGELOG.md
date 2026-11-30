@@ -18,6 +18,9 @@
 - **FTP upload**: every received picture is uploaded in the background to your own web
   space (folder created when missing, optional `latest.png` for a web page, retries when
   the server is down). Settings from the *Upload* button in the RECEIVED header.
+- **Reply** button (F2): the answer to a received picture is prepared in one step -
+  callsign from its FSK ID / DRM label, RSV report from its SNR, the Report template, the
+  same mode - and waits for the operator to check it and press Send.
 - **Mistuning without VIS**: measured from the spectrum of the sync pulses instead of the
   mean frequency, which noise pulled towards the middle of the band (at 0 dB it was off by
   50-200 Hz and the picture came out too dark; now typically within 10 Hz).

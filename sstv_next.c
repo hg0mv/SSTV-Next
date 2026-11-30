@@ -82,7 +82,7 @@ static image *rx_img = NULL;          /* last live picture */
 static unsigned rx_gen = 0;
 static live_status rx_st;
 static image *view_img = NULL;        /* a saved picture opened from the gallery */
-static char view_name[200] = "";
+static char view_name[200] = "", view_path[300] = "";
 static char view_meta[2048] = "";      /* its reception data (PNG text), "" if none */
 /* signal report for the reply (%S %O %K %Q): the last analog picture received */
 typedef struct { int valid; double snr, offset, ppm; int syncs, lines; char call[16]; } Report;
@@ -927,6 +927,7 @@ static void draw_rx_status(void)
             if (img_meta_get(view_meta, "lines", v, sizeof v)) x += kv(x, ty, "lines", v, c.text);
             if (img_meta_get(view_meta, "combined", v, sizeof v)) x += kv(x, ty, "combined", v, c.accent);
         } else ui_text(F_SMALL, LX + 4, y + 22, "Saved picture - receiving goes on in the background", c.muted);
+        if (!tx_active()) button(LX + LPW - 170, y + 4, 82, 28, "Reply", 0);
         button(LX + LPW - 80, y + 4, 80, 28, "Live", 1);
     } else {
         const live_status *s = &rx_st;
@@ -971,7 +972,8 @@ static void draw_rx_status(void)
                 x += kv(x, ty, isnan(own) ? "slant" : "clock", v, c.text);
             }
             snprintf(v, sizeof v, "%+.0f Hz", s->offset);              x += kv(x, ty, "offset", v, fabs(s->offset) > 50 ? c.yellow : c.text);
-            if (s->state != LIVE_RX && x < LX + LPW - ui_text_w(F_SMALL, "last picture") - 4) ui_text(F_SMALL, LX + LPW - ui_text_w(F_SMALL, "last picture") - 4, ty, "last picture", c.muted);
+            if (s->state != LIVE_RX && ngal > 0 && !tx_active() && x < LX + LPW - 86) button(LX + LPW - 82, y + 10, 82, 26, "Reply", 0);
+            else if (s->state != LIVE_RX && x < LX + LPW - ui_text_w(F_SMALL, "last picture") - 4) ui_text(F_SMALL, LX + LPW - ui_text_w(F_SMALL, "last picture") - 4, ty, "last picture", c.muted);
         } else {
             ui_circle(x + 5, ty - 4, 4, c.accent2, 0.9);
             ui_text(F_SMALL, x + 16, ty, "Idle - listening on all modes", c.muted);
@@ -1901,10 +1903,58 @@ static void open_view(const char *path)
     if (!im) return;
     image_free(view_img); view_img = im;
     const char *b = strrchr(path, '/'); snprintf(view_name, sizeof view_name, "%s", b ? b + 1 : path);
+    snprintf(view_path, sizeof view_path, "%s", path);
     img_png_meta(path, view_meta, sizeof view_meta);
     tx_render();                                  /* the report macros follow the viewed picture */
 }
-static void close_view(void) { image_free(view_img); view_img = NULL; view_name[0] = 0; view_meta[0] = 0; tx_render(); }
+static void close_view(void) { image_free(view_img); view_img = NULL; view_name[0] = view_path[0] = 0; view_meta[0] = 0; tx_render(); }
+
+/* RSV report from the measured signal/noise (2.5 kHz): readability, strength, video */
+static void rsv_from_snr(double snr, char *o, size_t n)
+{
+    int r = snr >= 10 ? 5 : snr >= 3 ? 4 : snr >= -2 ? 3 : 2;
+    int sv = snr >= 25 ? 9 : snr >= 18 ? 8 : snr >= 12 ? 7 : snr >= 7 ? 6 : snr >= 3 ? 5 : snr >= 0 ? 4 : 3;
+    int v = snr >= 20 ? 5 : snr >= 12 ? 4 : snr >= 6 ? 3 : snr >= 1 ? 2 : 1;
+    snprintf(o, n, "%d%d%d", r, sv, v);
+}
+
+/* Reply: get the answer to a received picture ready - the operator checks it and sends.
+   Callsign from the picture (FSK ID / DRM label), report from its measured SNR, the
+   Report template, and the mode it came in. Nothing is transmitted here. */
+static void tpl_select(const char *name);
+static void tpl_refresh_list(void);
+static void reply_prepare(const char *path)
+{
+    if (!path || !path[0] || tx_active()) return;
+    if (!view_img || strcmp(view_path, path)) { open_view(path); if (!view_img) return; }
+    char v[64];
+    if (img_meta_get(view_meta, "call", v, sizeof v) && v[0]) snprintf(his_call, sizeof his_call, "%.23s", v);
+    if (img_meta_get(view_meta, "snr", v, sizeof v)) rsv_from_snr(atof(v), lg_rs, sizeof lg_rs);
+    /* the mode it came in: analog from the picture's data, digital ones are in rx/digital */
+    if (strstr(path, "/digital/")) tx_mode_set(NMODEIDS);
+    else if (img_meta_get(view_meta, "mode", v, sizeof v))
+        for (int i = 0; i < NMODEIDS; i++) if (!strcmp(MODE_ID(i), v)) { tx_mode_set(i); break; }
+    /* a template with the report: "Report", else one with "reply" in its name */
+    tpl_refresh_list();
+    int pick = -1;
+    for (int i = 0; i < tpl_count && pick < 0; i++) if (!strcasecmp(tpl_names[i], "Report")) pick = i;
+    for (int i = 0; i < tpl_count && pick < 0; i++) {
+        char lo[48]; int k = 0;
+        for (; tpl_names[i][k] && k < 47; k++) lo[k] = (char)tolower((unsigned char)tpl_names[i][k]);
+        lo[k] = 0;
+        if (strstr(lo, "reply")) pick = i;
+    }
+    if (pick >= 0) tpl_select(tpl_names[pick]);
+    if (his_call[0] && !qso_start) qso_start = time(NULL);
+    if (freq_auto || !lg_freq[0]) log_poll_freq();
+    log_check_dupe();
+    config_save();
+    tx_prepare(0);
+    if (his_call[0]) tx_set_msg("Reply ready - check it, then Send (F1)");
+    else { tx_set_msg("Reply ready - type the callsign (no ID received), then Send"); log_focus = 0; caret_buf = NULL; }
+}
+/* the picture a Reply answers: the one being viewed, else the newest received */
+static const char *reply_source(void) { return view_img && view_path[0] ? view_path : ngal > 0 ? gal[0].path : NULL; }
 
 static int log_bar_click(int x, int y, int btn)
 {
@@ -2561,6 +2611,7 @@ int main(int argc, char **argv)
                 int txon = tx_active();
                 if (ks == XK_Escape) { if (txon) { atomic_store(&tx_abort, 1); draw(); } else if (view_img) { close_view(); draw(); } else quit = 1; }
                 else if (ks == XK_F1) { tx_toggle(); draw(); }
+                else if (ks == XK_F2 && !txon) { reply_prepare(reply_source()); draw(); }
                 else if (!txon && ks == XK_Left && tx_nfiles) { tx_idx = (tx_idx + tx_nfiles - 1) % tx_nfiles; tx_prepare(1); draw_tx_panel(); }
                 else if (!txon && ks == XK_Right && tx_nfiles) { tx_idx = (tx_idx + 1) % tx_nfiles; tx_prepare(1); draw_tx_panel(); }
                 else if (!txon && ks == XK_q) quit = 1;
@@ -2634,6 +2685,10 @@ int main(int argc, char **argv)
                 else if (hit(bx, by, 700, 43, 90, 32)) { rig_dlg_open(); draw(); }
                 else if (hit(bx, by, 800, 43, 90, 32)) { cfg.nr = !cfg.nr; live_set_nr(lv, cfg.nr); config_save(); draw(); }
                 else if (view_img && hit(bx, by, LX + LPW - 80, LY + lp_h() + 8, 80, 28)) { close_view(); draw(); }
+                else if (!edit_mode && !tx_active() && ((view_img && hit(bx, by, LX + LPW - 170, LY + lp_h() + 8, 82, 28)) ||
+                         (!view_img && rx_st.state != LIVE_RX && ngal > 0 && hit(bx, by, LX + LPW - 82, LY + lp_h() + 14, 82, 26)))) {
+                    reply_prepare(reply_source()); draw();
+                }
                 else if (!view_img && !edit_mode && rx_st.drm_can_bsr && !tx_active() &&
                          hit(bx, by, LX + LPW - 112, LY + lp_h() + 14, 112, 26)) {
                     tx_bsr_len = live_bsr_request(lv, tx_bsr_text, sizeof tx_bsr_text);

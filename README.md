@@ -137,6 +137,12 @@ Windows release, OpenJPEG `openjp2.dll` with `vcruntime140.dll`) are copied from
   - **RX mode**: "Auto (all modes)" by default; a fixed mode can be chosen (click: next,
     right click / wheel: previous).
   - **Save now**: closes and saves the picture being received.
+  - **Reply** (or **F2**): gets the answer to the picture being viewed - or, when none is
+    open, to the last one received - ready to send: the callsign from the picture (FSK ID
+    or DRM label; if it has none, the Call field waits for it), an RSV report from its
+    measured SNR, the *Report* template and the mode it came in. Nothing is sent: check
+    the preview and press **Send**. The RSV: R 5 from 10 dB, S from 3 (below 0 dB) to 9
+    (25 dB), V 5 from 20 dB.
   - **Upload (FTP)**: the small *Upload off / FTP on* button in the RECEIVED header opens
     the settings. With it on, every received picture (analog and digital, also partial
     and combined ones) is uploaded in the background to your own web space: server, port,
