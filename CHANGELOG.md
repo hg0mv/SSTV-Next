@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.14 (in development)
+## 1.0 (in preparation - the first stable release)
 
 ### New
 - **Tuning panel reworked**: spectrum and a scrolling waterfall (about 3.5 s), both drawn
