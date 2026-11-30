@@ -460,6 +460,40 @@ static double sync_purity(const sstv_fbuf *b, long p, int len, double off)
     return e > 1e-20 ? (cr * cr + ci * ci) / (len * e) : -1;
 }
 
+/* mistuning from the spectrum of the sync pulses: the power at 1200 Hz + f, summed over
+ * the pulses (starting at p[i], len samples each), peaks at the true offset. Unlike the
+ * mean of the discriminator's frequency it is not pulled towards the middle of the band
+ * by noise. NAN: no baseband or no clear peak. */
+static double sync_spectrum_offset(const sstv_fbuf *b, const double *p, int n, int len)
+{
+    if (!b->y || n < 8 || len < 8) return NAN;
+    enum { NF = 141 };                              /* -350 .. +350 Hz in 5 Hz steps */
+    double P[NF];
+    for (int k = 0; k < NF; k++) {
+        double f = -350 + 5.0 * k, w = -2 * M_PI * (SSTV_F_SYNC + f - FM_CENTER) / b->fs;
+        double sr = cos(w), si = sin(w), acc = 0;
+        for (int i = 0; i < n; i++) {
+            long q = (long)lround(p[i]);
+            if (q < 0 || q + len > b->n) continue;
+            double cr = 0, ci = 0, er = 1, ei = 0;
+            const float *y = b->y + 2 * q;
+            for (int j = 0; j < len; j++) {
+                double yr = y[2 * j], yi = y[2 * j + 1];
+                cr += yr * er - yi * ei;
+                ci += yr * ei + yi * er;
+                double t = er * sr - ei * si; ei = er * si + ei * sr; er = t;
+            }
+            acc += cr * cr + ci * ci;
+        }
+        P[k] = acc;
+    }
+    int m = 0; double mean = 0;
+    for (int k = 0; k < NF; k++) { if (P[k] > P[m]) m = k; mean += P[k] / NF; }
+    if (m == 0 || m == NF - 1 || P[m] < 2 * mean) return NAN;     /* edge or no clear tone */
+    double d = P[m - 1] - 2 * P[m] + P[m + 1], frac = d < 0 ? 0.5 * (P[m - 1] - P[m + 1]) / d : 0;
+    return -350 + 5.0 * (m + frac);
+}
+
 static int cmp_d(const void *x, const void *y)
 {
     double a = *(const double *)x, b = *(const double *)y;
@@ -550,6 +584,7 @@ int sstv_sync_find(const sstv_fbuf *b, const sstv_mode *m, long from, double off
         double v;
         long pk = syncbox_peak(&sb, p, p + W / 2, &v);
         *t0 = pk - (m->pre_sync_ms + sstv_seg_start_ms(m, si)) * ms;
+        while (*t0 < 0) *t0 += Ln;                /* before the recording: a whole line later */
         found = 1;
         break;
     }
@@ -774,7 +809,9 @@ int sstv_auto_find(const sstv_fbuf *b, long from, double off, const sstv_mode **
         }
         *mode = m;
         *t0 = ls - m->pre_sync_ms * ms;
-        if (*t0 < 0) *t0 = 0;
+        /* before the start of the recording (the first pulse found was right at its start):
+           begin a whole line later - setting it to 0 put the line grid out of step */
+        while (*t0 < 0) *t0 += sstv_line_ms(m) * ms;
         ok = 1;
     }
     free(p);
@@ -936,14 +973,23 @@ image *sstv_decode_ex(const sstv_fbuf *b, const sstv_mode *m, double t0, double 
         last_sync = ls;
     }
     if (measure_off && np >= 8) {
-        /* mean frequency in the middle of every sync pulse that fits the line model */
+        /* from the spectrum of the sync pulses that fit the line model; without the
+         * baseband: the mean frequency in their middle (pulled towards the band centre
+         * in heavy noise) */
+        double *ps = malloc((size_t)np * sizeof(double));
+        int nps = 0, len = (int)lround(0.8 * W), cap = (int)lround(0.015 * b->fs);
+        if (len > cap) len = cap;
         double acc = 0; int cnt = 0;
         for (int i = 0; i < np; i++) {
             if (fabs(T[i] - (a + bb * K[i])) > 1.5 * ms) continue;
+            ps[nps++] = a + bb * K[i] + 0.1 * W;
             double v = mean_rng(b, T[i] + 0.2 * W, T[i] + 0.8 * W);
             if (!isnan(v)) { acc += v; cnt++; }
         }
-        if (cnt >= 8) off = acc / cnt - SSTV_F_SYNC;
+        double so = sync_spectrum_offset(b, ps, nps, len);
+        free(ps);
+        if (!isnan(so)) off = so;
+        else if (cnt >= 8) off = acc / cnt - SSTV_F_SYNC;
     }
     /* signal/noise: how pure the 1200 Hz tone is in the middle of the fitted sync pulses */
     double snr = NAN;
