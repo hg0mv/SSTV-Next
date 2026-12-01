@@ -155,6 +155,21 @@ Windows release, OpenJPEG `openjp2.dll` with `vcruntime140.dll`) are copied from
     empty, else a `public_html/...` is created inside it, out of the web's sight. When the server cannot be reached the
     pictures wait and are sent later (up to 64). Plain FTP (no TLS); the password is kept
     in the settings file, which is readable only by you.
+  - **Contest calendar**: the bottom of the RECEIVED panel lists the running and coming
+    SSTV contests and events (times in UTC, "NOW - 18 h left", "in 4 d"); a click on a
+    name opens its rules page. The list is downloaded in the background from
+    `contests_url` in the settings (default `https://hg0mv.hu/sstv/contests.txt`, every
+    12 hours; Linux uses libcurl when installed) and kept for offline use; without it the
+    built-in list of the traditional contests is shown, marked *(unverified)*. Your own
+    events go into `~/.config/sstvnext/contests.txt` (Windows: next to the settings), one
+    per line, times in UTC:
+    ```
+    2027-01-10 10:00 | 2027-01-12 18:00 | ARISS SSTV event | https://www.ariss.org/ | 145.800 FM
+    @ 3 WE 03 12:00 24h | DARC SSTV Contest | https://www.darc.de/ | 80-10 m
+    ```
+    `@ N DAY MM HH:MM DUR` repeats every year: the Nth (1-5, L = last) MON..SUN of month
+    MM, `WE` = the weekend (its Saturday); `@ MM-DD HH:MM DUR` is a fixed date. DUR is
+    hours (`24h`) or days (`31d`). A note starting with `?` marks the event unverified.
   - **QRM filter**: replaces the coloured specks caused by voice QRM (SSB) from the
     neighbouring lines; thin lines and text are left alone. On by default.
   - **QRM on the header**: if voice partly covers the VIS, the program still finds the start
@@ -343,6 +358,8 @@ the full-height variant is shown then. The MMSSTV-specific modes (MP, MR, ML, ex
 | `jp2.c` | JPEG 2000 loading with the system OpenJPEG library |
 | `audio.c`, `rig.c`, `adif.c` | sound card, rigctld, ADIF log (from DigiPan Next) |
 | `config.c` | settings (`~/.config/sstvnext/config`) |
+| `ftp.c` | background FTP upload of received pictures |
+| `contests.c` | SSTV contest calendar: list format, web download, built-in list |
 | `ui.c` | drawing layer: framebuffer, anti-aliased shapes, TrueType text |
 | `sstv_next.c` | the user interface |
 | `version.h` | the version number |

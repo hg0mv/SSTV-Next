@@ -1,0 +1,26 @@
+# SSTV Next - SSTV contest and event calendar
+# Put this file at https://hg0mv.hu/sstv/contests.txt; the program downloads it every 12 hours.
+# Once it has this list, it is shown instead of the program's built-in list.
+#
+# One event per line, fields separated by '|', ALL TIMES IN UTC, '#' starts a comment:
+#   start            | end              | name             | rules URL               | note
+#   2027-01-10 10:00 | 2027-01-12 18:00 | ARISS SSTV event | https://www.ariss.org/  | 145.800 FM
+#
+# Lines repeating every year start with '@':
+#   @ N DAY MM HH:MM[-1d] DUR | name | url | note
+#       the Nth (1-5, L = last) MON..SUN of month MM; WE = the weekend (its Saturday);
+#       -1d: starts the day before (e.g. 00:00 Moscow time = 21:00 UTC the day before)
+#   @ MM-DD HH:MM DUR | name | url | note      the same date every year
+#   DUR: hours (24h) or days (31d)
+# A note starting with '?' shows the event as "(unverified)" - remove the '?' once the
+# date and time are checked against the current rules.
+
+# --- traditional SSTV contests (from the SSTV Handbook; check the current rules!) ---
+@ 3 WE 03 12:00 24h     | DARC SSTV Contest     | https://www.darc.de/ | ? 80-10 m, RSV + nr
+@ 2 SAT 04 21:00-1d 24h | Russian SSTV Contest  |                      | ? CQ RUSTEST, RSV + zone + nr
+@ 1 WE 05 00:00 48h     | Danish SSTV Contest   |                      | ? 80-2 m
+@ 08-01 00:00 31d       | JASTA SSTV Activity   |                      | ? all August, RSV + nr
+@ 1 SAT 12 12:00 24h    | Ukrainian SSTV Contest |                     | ? CQ UKR Contest, 80-10 m
+
+# --- one-off events: add them when announced, e.g. ---
+# 2027-02-01 09:00 | 2027-02-03 18:00 | ARISS SSTV event | https://www.ariss.org/ | 145.800 FM, PD120

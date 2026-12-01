@@ -8,6 +8,12 @@
 ## 1.0 (in preparation - the first stable release)
 
 ### New
+- **SSTV contest calendar** at the bottom of the RECEIVED panel: running and coming SSTV
+  contests and events in UTC, with "NOW - x h left" / "in x d"; a click opens the rules page.
+  The list comes from https://hg0mv.hu/sstv/contests.txt (downloaded in the background every
+  12 h, cached for offline use; setting `contests_url`), with a built-in list of the
+  traditional contests (marked unverified) as fallback; your own events go into
+  `~/.config/sstvnext/contests.txt`.
 - **Tuning panel reworked**: spectrum and a scrolling waterfall (about 3.5 s), both drawn
   relative to the noise floor, so a VIS header or a picture stands out whatever the
   radio's AGC does. When the strongest tone sits on 1900 Hz the marker turns blue and the

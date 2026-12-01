@@ -26,6 +26,7 @@
 #include "sstv.h"
 #include "image.h"
 #include "ftp.h"
+#include "contests.h"
 #include "imgio.h"
 #include "tx.h"
 #include "live.h"
@@ -1201,7 +1202,60 @@ static void draw_tx_panel(void)
 }
 
 static int gal_cols(void) { int n = (RW() - 12) / (TW + 8); return n < 1 ? 1 : n; }
-static int gal_rows(void) { int n = (log_bar_y() - 12 - GAL_Y - 28) / (TH + 8); return n < 1 ? 1 : n; }
+/* the contest calendar at the bottom of the RECEIVED panel: what one row of pictures leaves, at most 104 px */
+static int cal_h(void)
+{
+    if (edit_mode) return 0;
+    int avail = log_bar_y() - 12 - GAL_Y - 26 - (TH + 8) - 4;
+    return avail >= 62 ? (avail > 104 ? 104 : avail) : 0;
+}
+static int gal_rows(void) { int n = (log_bar_y() - 12 - GAL_Y - 28 - cal_h()) / (TH + 8); return n < 1 ? 1 : n; }
+
+#define CAL_MAX 4
+static char cal_url[CAL_MAX][200];
+static int cal_ly[CAL_MAX], cal_n;
+static void short_span(long s, char *o, size_t n)
+{
+    if (s < 3600) snprintf(o, n, "%ld min", s / 60 + 1);
+    else if (s < 2 * 86400) snprintf(o, n, "%ld h", (s + 1800) / 3600);
+    else snprintf(o, n, "%ld d", (s + 43200) / 86400);
+}
+static void draw_calendar(int x, int y, int w, int h)
+{
+    cal_n = 0;
+    if (h < 40) return;
+    ui_fill_a(x + 10, y + 2, w - 20, 1, c.grid, 1);
+    ui_text(F_SMALLB, x + 12, y + 18, "SSTV CONTESTS & EVENTS", c.muted);
+    ui_text(F_SMALL, x + w - 12 - ui_text_w(F_SMALL, "UTC"), y + 18, "UTC", c.muted);
+    contest ev[CAL_MAX];
+    int lines = (h - 26) / 20; if (lines > CAL_MAX) lines = CAL_MAX;
+    time_t now = time(NULL);
+    int n = contests_upcoming(now, ev, lines);
+    if (!n) { ui_text_fit(F_SMALL, x + 12, y + 40, "No events known - your own: ~/.config/sstvnext/contests.txt", c.muted, w - 24); return; }
+    for (int i = 0; i < n; i++) {
+        int ly = y + 38 + i * 20, run = ev[i].start <= now;
+        char d[40], left[48];
+        struct tm t; gmtime_r(&ev[i].start, &t);
+        if (run) {
+            int cw = chip(x + 12, ly - 13, "NOW", RGB(255, 255, 255), c.red);
+            snprintf(d, sizeof d, "%s", ""); (void)cw;
+            char sp[32]; short_span((long)(ev[i].end - now), sp, sizeof sp); snprintf(left, sizeof left, "%s left", sp);
+        } else {
+            strftime(d, sizeof d, "%a %d %b %H:%M", &t);
+            ui_text(F_SMALL, x + 12, ly, d, c.text);
+            char sp[32]; short_span((long)(ev[i].start - now), sp, sizeof sp); snprintf(left, sizeof left, "in %s", sp);
+        }
+        int nx = x + 128, rw = ui_text_w(F_SMALL, left);
+        ui_text(F_SMALL, x + w - 12 - rw, ly, left, run ? c.red : c.muted);
+        int room = x + w - 24 - rw - nx;
+        int nw = ui_text_fit(F_SMALLB, nx, ly, ev[i].name, ev[i].url[0] ? c.cyan : c.text, room);
+        int ax = nx + nw + 8;
+        if (ev[i].unverified && ax < x + w - 40 - rw) ax += ui_text(F_SMALL, ax, ly, "(unverified)", c.yellow) + 8;
+        if (ev[i].note[0] && ax < x + w - 40 - rw) ui_text_fit(F_SMALL, ax, ly, ev[i].note, c.muted, x + w - 24 - rw - ax);
+        snprintf(cal_url[i], sizeof cal_url[i], "%s", ev[i].url);
+        cal_ly[i] = ly; cal_n = i + 1;
+    }
+}
 static void draw_gallery(void)
 {
     int x = RX0(), y = GAL_Y, w = RW(), h = log_bar_y() - 12 - GAL_Y;
@@ -1244,6 +1298,7 @@ static void draw_gallery(void)
             else ui_rrect_line(tx, ty, TW, TH, 6, RGB(255, 255, 255), 0.08);
         }
     if (!ngal) ui_text(F_SMALL, x + 14, y + 50, "Nothing received yet - pictures appear here and are saved automatically.", c.muted);
+    if (cal_h()) draw_calendar(x, y + h - cal_h(), w, cal_h());
     end_buf();
 }
 
@@ -2474,12 +2529,17 @@ static int right_click(int x, int y, int btn)
         return 2;
     }
     if (btn == 1 && !edit_mode && hit(x, y, X + RW() - 100, GAL_Y + 5, 90, 20)) { ftp_dlg_open(); return 1; }
+    if (btn == 1 && cal_h() && y >= log_bar_y() - 12 - cal_h() && y < log_bar_y() - 12 && x >= X) {
+        for (int i = 0; i < cal_n; i++)                  /* a contest line: its rules page */
+            if (y >= cal_ly[i] - 15 && y < cal_ly[i] + 5 && cal_url[i][0]) { open_url(cal_url[i]); return 3; }
+        return 3;
+    }
     if (y >= GAL_Y && y < log_bar_y() - 12 && x >= X) {
         if (btn == 4) { if (gal_scroll > 0) gal_scroll--; return 3; }
         if (btn == 5) { if ((gal_scroll + gal_rows()) * gal_cols() < ngal) gal_scroll++; return 3; }
         if (btn != 1) return 3;
         int k = (x - X - 8) / (TW + 8), r = (y - GAL_Y - 26) / (TH + 8);
-        if (k >= 0 && k < gal_cols() && r >= 0 && y >= GAL_Y + 26) {
+        if (k >= 0 && k < gal_cols() && r >= 0 && r < gal_rows() && y >= GAL_Y + 26) {
             int i = gal_scroll * gal_cols() + r * gal_cols() + k;
             if (i < ngal) { if (edit_mode) ed_add_picture(gal[i].path); else open_view(gal[i].path); return 1; }
         }
@@ -2568,6 +2628,9 @@ int main(int argc, char **argv)
     mkdir_p(cfg.rx_dir); mkdir_p(cfg.tx_dir);
     lv = live_new(AUDIO_RATE, cfg.rx_dir);
     ftp_start(); ftp_apply();                     /* uploads of received pictures, when set */
+    { const char *h = getenv("HOME"); char cd[300];
+      snprintf(cd, sizeof cd, "%.250s/.config/sstvnext", h && *h ? h : "/tmp");
+      contests_init(cd, cfg.contests_url); }      /* SSTV contest calendar */
     if (lv) live_set_clock(lv, own_clock());
     live_set_nr(lv, cfg.nr);
     apply_rx_force();
@@ -2753,6 +2816,12 @@ int main(int argc, char **argv)
             if (!strstr(saved, "_part.")) ftp_queue(saved);   /* only complete pictures go to the web */
         }
         if (got && !covered) draw_gallery();
+        {   /* the calendar: a new list arrived, or a minute passed (the "in 3 h" texts) */
+            static time_t cal_min;
+            time_t nowm = time(NULL) / 60;
+            if ((contests_changed() || nowm != cal_min) && !covered && !got) { cal_min = nowm; draw_gallery(); flush_ui(); }
+            else if (nowm != cal_min && !covered) cal_min = nowm;
+        }
         {   /* FTP upload state changed: the gallery header (or the open dialog) shows it */
             static char last_ftp[220];
             char fs[200], key[220]; int pend = 0, code = ftp_status(fs, sizeof fs, &pend);

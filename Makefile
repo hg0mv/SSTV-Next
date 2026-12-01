@@ -17,7 +17,7 @@ BINS    = sstv_next sstv_enc sstv_dec sstv_combine drm_enc drm_dec
 
 CORE = modes.o wav.o image.o demod.o tones.o rx.o tx.o
 DRM  = drm_common.o drm_tx.o drm_rx.o mot.o rsfile.o
-APP  = $(CORE) $(DRM) fskid.o jp2.o imgio.o combine.o live.o audio.o rig.o adif.o config.o tpl.o ui.o ftp.o
+APP  = $(CORE) $(DRM) fskid.o jp2.o imgio.o combine.o live.o audio.o rig.o adif.o config.o tpl.o ui.o ftp.o contests.o
 
 all: $(BINS)
 
@@ -80,7 +80,7 @@ WINAPP   = $(addprefix $(WINOBJ)/,$(APP:.o=.w.o)) $(WINOBJ)/winx.w.o $(WINOBJ)/g
 WINCORE  = $(addprefix $(WINOBJ)/,$(CORE:.o=.w.o))
 WINDRM   = $(addprefix $(WINOBJ)/,$(DRM:.o=.w.o)) $(WINOBJ)/wav.w.o
 WINDIST  = win/dist/SSTVNext
-WINLIBS  = -static -lwinmm -lgdi32 -luser32 -lws2_32 -ladvapi32 -lshell32 -lpthread -lm
+WINLIBS  = -static -lwinmm -lgdi32 -luser32 -lws2_32 -lwinhttp -ladvapi32 -lshell32 -lpthread -lm
 
 win: $(WINDIST)/sstv_next.exe $(WINDIST)/sstv_dec.exe $(WINDIST)/sstv_enc.exe $(WINDIST)/sstv_combine.exe $(WINDIST)/drm_dec.exe $(WINDIST)/drm_enc.exe
 	@mkdir -p $(WINDIST)/fonts

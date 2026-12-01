@@ -54,6 +54,7 @@ static int load_file(const char *path, int ours)
         else if (!strcmp(k, "ftp_user")) snprintf(cfg.ftp_user, sizeof cfg.ftp_user, "%.60s", v);
         else if (!strcmp(k, "ftp_pass")) snprintf(cfg.ftp_pass, sizeof cfg.ftp_pass, "%.60s", v);
         else if (!strcmp(k, "ftp_dir")) snprintf(cfg.ftp_dir, sizeof cfg.ftp_dir, "%.190s", v);
+        else if (!strcmp(k, "contests_url")) snprintf(cfg.contests_url, sizeof cfg.contests_url, "%.190s", v);
         else if (!strcmp(k, "clk")) {
             cfg.nclk = 0;
             for (const char *p = v; *p && cfg.nclk < 16; ) {
@@ -82,6 +83,7 @@ void config_load(void)
     cfg.fskid = 1;
     cfg.scan_on = 0x2B6;      /* 3.735 7.165 14.230 14.233 21.340 28.680 */
     cfg.ftp_port = 21; cfg.ftp_latest = 1;
+    snprintf(cfg.contests_url, sizeof cfg.contests_url, "https://hg0mv.hu/sstv/contests.txt");
     cfg.drm_rob = 1; cfg.drm_qam = 1; cfg.drm_prot = 1; cfg.drm_so = 1; cfg.drm_size = 0; cfg.drm_kb = 3;
     char p[400];
     cfg_path(p, sizeof p, "sstvnext", 0);
@@ -112,5 +114,6 @@ void config_save(void)
     fprintf(f, "drm=%d,%d,%d,%d,%d,%d,%d\n", cfg.drm_rob, cfg.drm_qam, cfg.drm_prot, cfg.drm_so, cfg.drm_size, cfg.drm_kb, cfg.drm_rs);
     fprintf(f, "ftp_on=%d\nftp_host=%s\nftp_port=%d\nftp_user=%s\nftp_pass=%s\nftp_dir=%s\nftp_latest=%d\n",
             cfg.ftp_on, cfg.ftp_host, cfg.ftp_port, cfg.ftp_user, cfg.ftp_pass, cfg.ftp_dir, cfg.ftp_latest);
+    fprintf(f, "contests_url=%s\n", cfg.contests_url);
     fclose(f);
 }

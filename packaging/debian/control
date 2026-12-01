@@ -20,6 +20,7 @@ Depends:
  ${misc:Depends},
  ${shlibs:Depends},
 Recommends:
+ libcurl4 | libcurl3-gnutls,
  libhamlib-utils,
  libopenjp2-7,
 Description: SSTV transceiver for analog and digital (HamDRM) slow-scan television

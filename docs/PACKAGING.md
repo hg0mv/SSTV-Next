@@ -16,8 +16,8 @@ What the package installs (`make install PREFIX=/usr`):
 
 The Debian build uses the stb headers of `libstb-dev` (`STB_INC=-I/usr/include/stb`)
 instead of the copies in `third_party/`. Fonts come from the font packages (Depends),
-rigctld from `libhamlib-utils` and JPEG 2000 support from `libopenjp2-7` (Recommends;
-the library is loaded at run time).
+rigctld from `libhamlib-utils` and JPEG 2000 support from `libopenjp2-7` and the contest-list download
+from `libcurl4` (Recommends; both libraries are loaded at run time).
 
 `packaging/debian/tests` is an autopkgtest: a picture is encoded in Scottie S2 with noise
 and mistuning and decoded again, and a file goes through HamDRM and back.
