@@ -24,7 +24,7 @@ void ftp_stop(void);
 void ftp_config(const ftp_cfg *c, int on);  /* takes effect for the next upload */
 void ftp_queue(const char *path);           /* ignored when uploading is off */
 void ftp_test(void);                        /* log in and check the folder, result in the status */
-/* last result for the UI: returns 0 ok / idle, 1 working, -1 error; the text says what happened */
+/* last result for the UI: returns 0 ok / idle, 1 working, 2 warning, -1 error; the text says what happened */
 int  ftp_status(char *text, size_t n, int *pending);
 
 #endif

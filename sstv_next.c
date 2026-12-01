@@ -1526,7 +1526,7 @@ static void draw_ftp_dialog(void)
     char st[200]; int pend = 0;
     int code = ftp_status(st, sizeof st, &pend);
     if (!st[0]) snprintf(st, sizeof st, "%s", cfg.ftp_on ? "Waiting for a picture" : "Uploading is off - the folder is created when missing");
-    col_t sc = code < 0 ? c.red : code > 0 ? c.yellow : strstr(st, "ready") || strstr(st, "uploaded") ? c.green : c.muted;
+    col_t sc = code < 0 ? c.red : code > 0 ? c.yellow : strstr(st, "go to") || strstr(st, "uploaded") ? c.green : c.muted;
     ui_circle(dx + 24, dy + 258, 4, sc, 1);
     ui_text_fit(F_SMALL, dx + 34, dy + 263, st, sc, DLG_W - 54);
     button(dx + 20, dy + 276, 100, 28, "Save", 1); button(dx + 130, dy + 276, 100, 28, "Test", 0); button(dx + 240, dy + 276, 80, 28, "Close", 0);

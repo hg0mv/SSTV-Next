@@ -149,7 +149,10 @@ Windows release, OpenJPEG `openjp2.dll` with `vcruntime140.dll`) are copied from
     user, password and folder (created when missing). With *latest.png* the newest picture
     is also stored as `latest.png` (through a temporary name, so a web page never shows a
     half-written file) - an `<img src="latest.png">` on your page always shows the last
-    picture. **Test** logs in and checks the folder. When the server cannot be reached the
+    picture. **Test** logs in and shows the folder the pictures really go to on the
+    server; if it had to create the folder, it says so in yellow. An FTP account made for
+    one folder (e.g. `sstv@yourdomain`) usually starts right in it: then leave *Folder*
+    empty, else a `public_html/...` is created inside it, out of the web's sight. When the server cannot be reached the
     pictures wait and are sent later (up to 64). Plain FTP (no TLS); the password is kept
     in the settings file, which is readable only by you.
   - **QRM filter**: replaces the coloured specks caused by voice QRM (SSB) from the

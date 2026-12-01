@@ -41,7 +41,7 @@ static char q[QMAX][300];
 static int qtry[QMAX];
 static unsigned qh, qt;                  /* head (next free), tail (oldest) */
 static char st_text[200] = "";
-static int st_code;                      /* 0 ok/idle, 1 working, -1 error */
+static int st_code;                      /* 0 ok/idle, 1 working, 2 warning, -1 error */
 static time_t retry_at;
 static int fails;
 
@@ -117,6 +117,8 @@ typedef struct {
     sock_t s;
     char buf[2048]; int len;
     char last[256];                      /* last reply line, for the status */
+    char home[200], pwd[200];            /* folder after login, and the upload folder (PWD) */
+    int made;                            /* a folder had to be created */
     struct sockaddr_storage peer; socklen_t plen;
 } conn;
 
@@ -165,6 +167,15 @@ static int cmd(conn *c, const char *fmt, ...)
     return reply(c);
 }
 
+/* the folder in a 257 reply: 257 "/path" ... */
+static void pwd_of(conn *c, char *out, size_t n)
+{
+    out[0] = 0;
+    if (cmd(c, "PWD") != 257) return;
+    const char *a = strchr(c->last, '"'), *b = a ? strrchr(a + 1, '"') : NULL;
+    if (a && b && b > a + 1) snprintf(out, n, "%.*s", (int)(b - a - 1), a + 1);
+}
+
 static int ftp_open(conn *c, const ftp_cfg *f)
 {
     memset(c, 0, sizeof *c);
@@ -186,22 +197,33 @@ static int ftp_open(conn *c, const ftp_cfg *f)
     if (r == 331 || r == 332) r = cmd(c, "PASS %s", f->pass);
     if (r != 230 && r != 202) return -1;
     if (cmd(c, "TYPE I") != 200) return -1;
+    pwd_of(c, c->home, sizeof c->home);
     if (f->dir[0]) {                                                /* the folder, created when missing */
-        if (cmd(c, "CWD %s", f->dir) == 250) return 0;
+        if (cmd(c, "CWD %s", f->dir) == 250) { pwd_of(c, c->pwd, sizeof c->pwd); return 0; }
         char d[200]; snprintf(d, sizeof d, "%s", f->dir);
         char *p = d;
         if (*p == '/') { if (cmd(c, "CWD /") != 250) return -1; while (*p == '/') p++; }
         while (*p) {
             char *e = strchr(p, '/'); if (e) *e = 0;
             if (*p && cmd(c, "CWD %s", p) != 250) {
-                cmd(c, "MKD %s", p);
+                if (cmd(c, "MKD %s", p) == 257) c->made = 1;
                 if (cmd(c, "CWD %s", p) != 250) return -1;
             }
             if (!e) break;
             p = e + 1;
         }
     }
+    pwd_of(c, c->pwd, sizeof c->pwd);
     return 0;
+}
+
+/* the Test result: where the pictures really go on the server */
+static void test_status(const conn *c, const ftp_cfg *f)
+{
+    const char *where = c->pwd[0] ? c->pwd : f->dir[0] ? f->dir : c->home[0] ? c->home : "(login folder)";
+    if (c->made)
+        status(2, "FTP: created %s (login folder %s) - your web folder?", where, c->home[0] ? c->home : "?");
+    else status(0, "FTP: logged in - pictures go to %s", where);
 }
 
 static void ftp_close(conn *c)
@@ -276,7 +298,7 @@ static void session(const ftp_cfg *f, int test)
         pthread_mutex_lock(&mx); fails++; retry_at = time(NULL) + (fails > 4 ? 300 : 30 << (fails - 1)); pthread_mutex_unlock(&mx);
         return;
     }
-    if (test) status(0, "FTP: logged in, folder %s ready", f->dir[0] ? f->dir : "(login folder)");
+    if (test) test_status(&c, f);
     int sent = 0;
     for (;;) {
         char path[300]; int idx;
@@ -332,7 +354,7 @@ static void *worker(void *unused)
             if (!go) {                                              /* test only: do not upload the queue */
                 conn c;
                 status(1, "FTP: connecting to %s...", f.host);
-                if (ftp_open(&c, &f) == 0) status(0, "FTP: logged in, folder %s ready", f.dir[0] ? f.dir : "(login folder)");
+                if (ftp_open(&c, &f) == 0) test_status(&c, &f);
                 else status(-1, "FTP: %s", c.last);
                 if (c.s != BADSOCK) ftp_close(&c);
             } else session(&f, test);
