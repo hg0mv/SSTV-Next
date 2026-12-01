@@ -144,8 +144,8 @@ Windows release, OpenJPEG `openjp2.dll` with `vcruntime140.dll`) are copied from
     the preview and press **Send**. The RSV: R 5 from 10 dB, S from 3 (below 0 dB) to 9
     (25 dB), V 5 from 20 dB.
   - **Upload (FTP)**: the small *Upload off / FTP on* button in the RECEIVED header opens
-    the settings. With it on, every received picture (analog and digital, also partial
-    and combined ones) is uploaded in the background to your own web space: server, port,
+    the settings. With it on, every complete received picture (analog and digital, also
+    combined ones; partial `_part` pictures stay on the computer only) is uploaded in the background to your own web space: server, port,
     user, password and folder (created when missing). With *latest.png* the newest picture
     is also stored as `latest.png` (through a temporary name, so a web page never shows a
     half-written file) - an `<img src="latest.png">` on your page always shows the last

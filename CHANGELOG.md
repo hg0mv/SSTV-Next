@@ -20,7 +20,7 @@
   in MMSSTV and QSSTV. The transmit preview turns grey in these modes.
 - **Fades no longer split a picture**: when the signal is lost for 8 s and the same mode
   comes back in step, the picture continues instead of starting a new, half one.
-- **FTP upload**: every received picture is uploaded in the background to your own web
+- **FTP upload**: every complete received picture (not the partial ones) is uploaded in the background to your own web
   space (folder created when missing, optional `latest.png` for a web page, retries when
   the server is down). Settings from the *Upload* button in the RECEIVED header.
 - **Reply** button (F2): the answer to a received picture is prepared in one step -

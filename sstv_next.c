@@ -2748,7 +2748,10 @@ int main(int argc, char **argv)
             if (!covered && !edit_mode) draw_tx_panel();
         }
         char saved[300]; int got = 0;
-        while (live_take_saved(lv, saved, sizeof saved)) { gal_add(saved, 1); gal_scroll = 0; got = 1; ftp_queue(saved); }
+        while (live_take_saved(lv, saved, sizeof saved)) {
+            gal_add(saved, 1); gal_scroll = 0; got = 1;
+            if (!strstr(saved, "_part.")) ftp_queue(saved);   /* only complete pictures go to the web */
+        }
         if (got && !covered) draw_gallery();
         {   /* FTP upload state changed: the gallery header (or the open dialog) shows it */
             static char last_ftp[220];
