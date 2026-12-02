@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0 (in preparation - the first stable release)
+## 1.0 (test build, not yet released - the first stable release)
 
 ### New
 - **3D pictures (red-cyan anaglyph)**: the **3D** button in the corner of the transmit
