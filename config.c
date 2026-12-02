@@ -46,6 +46,7 @@ static int load_file(const char *path, int ours)
         else if (!strcmp(k, "fskid")) cfg.fskid = atoi(v);
         else if (!strcmp(k, "tpl_report")) cfg.tpl_report = atoi(v);
         else if (!strcmp(k, "txclk")) cfg.txclk = atoi(v);
+        else if (!strcmp(k, "tx3d")) { cfg.tx3d = atoi(v); if (cfg.tx3d < 0 || cfg.tx3d > 3) cfg.tx3d = 0; }
         else if (!strcmp(k, "scan_on")) cfg.scan_on = (unsigned)strtoul(v, NULL, 0);
         else if (!strcmp(k, "ftp_on")) cfg.ftp_on = atoi(v) ? 1 : 0;
         else if (!strcmp(k, "ftp_port")) { cfg.ftp_port = atoi(v); if (cfg.ftp_port <= 0 || cfg.ftp_port > 65535) cfg.ftp_port = 21; }
@@ -108,6 +109,7 @@ void config_save(void)
     fprintf(f, "fskid=%d\n", cfg.fskid);
     fprintf(f, "tpl_report=%d\n", cfg.tpl_report);
     fprintf(f, "scan_on=0x%x\n", cfg.scan_on);
+    fprintf(f, "tx3d=%d\n", cfg.tx3d);
     fprintf(f, "txclk=%d\nclk=", cfg.txclk);
     for (int i = 0; i < cfg.nclk; i++) fprintf(f, "%s%.0f", i ? "," : "", cfg.clk[i]);
     fprintf(f, "\n");

@@ -1,6 +1,7 @@
-# 3D anaglyph pictures (planned for 1.0)
+# 3D anaglyph pictures
 
-Red-cyan anaglyph pictures for transmission; work starts after EA2AFL's feedback on the B/W modes.
+In 1.0: the one-photo conversion (`anaglyph.c`, the **3D** button on the transmit preview).
+Still open: two photos (left + right) and floating template text.
 
 ## Planned features (TX panel, a "3D" switch)
 1. **Two photos**: left + right picture (e.g. a phone moved 6-7 cm sideways), a slider for the depth

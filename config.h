@@ -26,6 +26,7 @@ typedef struct {
     /* own sound card clock: the slant measured on good received pictures (decoder's ppm);
        the median is our card's error, every station seems to have it */
     double clk[16]; int nclk;
+    int  tx3d;                                 /* 3D anaglyph from the TX photo: 0 off, 1..3 depth */
     int  txclk;                                /* correct our transmission by it */
     unsigned scan_on;                          /* scanner: bit i = frequency i of the list in use */
     /* FTP upload of every received picture (the password is in this file: it is made 0600) */

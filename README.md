@@ -44,6 +44,8 @@ on-air reports are welcome.
 - **Template editor** (similar to MMSSTV): text, shapes and pictures with macros
   (`%M` my call, `%C` his call, `%R` RST, `%T` time, `%D` date, `%F` frequency, `%Q` the
   signal report).
+- **3D pictures**: one ordinary photo is turned into a red-cyan anaglyph for sending - the
+  depth is estimated from the picture (sharp subject in front of the blurred background).
 - **Rig control** via Hamlib rigctld (CAT frequency, PTT), own ADIF log.
 
 ## Installing on Ubuntu
@@ -234,6 +236,17 @@ Windows release, OpenJPEG `openjp2.dll` with `vcruntime140.dll`) are copied from
   **Tune** sends a steady 1500 Hz tone for 10 s at the same level as a picture, for the
   antenna tuner and for setting the drive (ALC) and power; click it again (**Stop**) or
   press Esc to end it earlier.
+- **3D** (the button in the corner of the transmit preview): the background photo is turned
+  into a red-cyan anaglyph - look at it with red-cyan glasses, red filter on the left eye.
+  Click for the next depth (**3D 1** weak, **3D 2**, **3D 3** strong, off), right click /
+  wheel for the previous one. The depth is estimated from the one photo: the sharp subject
+  is cut out of the blurred background and put into the screen plane, the bottom of the
+  picture comes forward, the background goes behind. Works best with a sharp subject in
+  front of a blurred background (birds, flowers, portraits). Template texts stay flat in the
+  screen plane. Best in the RGB modes (Scottie, Martin): the red and cyan pictures stay
+  exactly aligned, the depth is still visible at about 10 dB SNR; PD and Robot 36 work too.
+  Not in the B/W modes. In digital mode the JPEG keeps the full colour resolution (4:4:4)
+  while 3D is on, so the red-cyan offset is not smeared.
 - **Template editor** (Templ → **Edit**), similar to MMSSTV templates:
   - Objects: **text** (TrueType fonts, outline, shadow), **rectangle**, **ellipse**,
     **line**, **picture**. Clicking a received picture in the gallery inserts it (for a reply
@@ -360,6 +373,7 @@ the full-height variant is shown then. The MMSSTV-specific modes (MP, MR, ML, ex
 | `config.c` | settings (`~/.config/sstvnext/config`) |
 | `ftp.c` | background FTP upload of received pictures |
 | `contests.c` | SSTV contest calendar: list format, web download, built-in list |
+| `anaglyph.c` | 3D: depth estimated from one photo, stereo views, red-cyan anaglyph |
 | `ui.c` | drawing layer: framebuffer, anti-aliased shapes, TrueType text |
 | `sstv_next.c` | the user interface |
 | `version.h` | the version number |

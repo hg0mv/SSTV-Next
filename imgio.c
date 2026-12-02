@@ -12,6 +12,7 @@
 #define STBI_ONLY_BMP
 #define STBI_ONLY_PNM
 #define STBI_ONLY_GIF
+static int stbiw_jpg_444;    /* full colour resolution in JPEG (read by stb_image_write) */
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #if defined(__GNUC__)
 #pragma GCC diagnostic push
@@ -196,6 +197,8 @@ static void mem_put(void *ctx, void *data, int size)
     memcpy(m->b + m->n, data, size);
     m->n += size;
 }
+
+void img_jpeg_444(int on) { stbiw_jpg_444 = on; }
 
 unsigned char *img_jpeg(const image *img, int quality, int *len)
 {

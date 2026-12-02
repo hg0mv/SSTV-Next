@@ -27,6 +27,7 @@
 #include "image.h"
 #include "ftp.h"
 #include "contests.h"
+#include "anaglyph.h"
 #include "imgio.h"
 #include "tx.h"
 #include "live.h"
@@ -545,6 +546,11 @@ static void tx_prepare(int reload)
     }
     image_free(tx_bg);
     tx_bg = img_fit(tx_src, tx_w(), tx_h());
+    if (cfg.tx3d && tx_bg && (tx_is_drm() || !sstv_is_bw(tx_mode()))) {   /* red-cyan 3D from the photo (templates stay in the screen plane) */
+        image *a = anaglyph_make(tx_bg, cfg.tx3d);
+        if (a) { image_free(tx_bg); tx_bg = a; }
+    }
+    img_jpeg_444(cfg.tx3d != 0);
     tx_render();
 }
 
@@ -1113,6 +1119,11 @@ static void draw_tx_panel(void)
     }
     pthread_mutex_unlock(&tx_img_mutex);
     ui_rrect_line(x + 10, y + 28, bw, bh, 6, on ? c.red : c.grid, 1);
+    if (!on) {     /* 3D anaglyph switch in the preview's corner */
+        char b[8];
+        if (cfg.tx3d) snprintf(b, sizeof b, "3D %d", cfg.tx3d); else snprintf(b, sizeof b, "3D");
+        button(x + 10 + bw - 52, y + 32, 48, 22, b, cfg.tx3d != 0);
+    }
     /* controls */
     int cx = x + bw + 22, cw = w - bw - 32;
     button(cx, y + 28, 34, 28, "<", 0); button(cx + 40, y + 28, 34, 28, ">", 0);
@@ -2485,6 +2496,13 @@ static int right_click(int x, int y, int btn)
             int d = btn == 5 ? 1 : -1;
             tx_mode_set(tx_mode_i + d); config_save(); tx_prepare(0);
             return 2;
+        }
+        if (!tx_active() && btn >= 1 && btn <= 5 && btn != 2 && hit(x, y, X + 10 + 264 - 52, TXP_Y + 32, 48, 22)) {
+            int d = (btn == 3 || btn == 4) ? -1 : 1;    /* 3D: off, 1, 2, 3 (right click / wheel: back) */
+            cfg.tx3d = (cfg.tx3d + 4 + d) % 4;
+            if (cfg.tx3d && sstv_is_bw(tx_mode()) && !tx_is_drm()) tx_set_msg("3D needs a colour mode");
+            else tx_set_msg("");
+            config_save(); tx_prepare(0); return 2;
         }
         if (!tx_is_drm() && !tx_active() && btn == 1 && hit(x, y, cx + 44, TXP_Y + 187, 120, 26)) {
             cfg.fskid = !cfg.fskid; config_save(); return 2;

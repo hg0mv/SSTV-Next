@@ -14,7 +14,8 @@ int    img_meta_get(const char *meta, const char *key, char *out, size_t n);
 /* crop the centre to the w:h aspect, then resize to w x h */
 image *img_fit(const image *src, int w, int h);
 int    mkdir_p(const char *path);
-unsigned char *img_jpeg(const image *img, int quality, int *len);              /* malloc'd JPEG file */
+unsigned char *img_jpeg(const image *img, int quality, int *len);
+void   img_jpeg_444(int on);   /* no chroma subsampling (red-cyan 3D pictures keep their offset) */              /* malloc'd JPEG file */
 unsigned char *img_jpeg_fit(const image *img, int max_bytes, int *len, int *quality);
 
 #endif

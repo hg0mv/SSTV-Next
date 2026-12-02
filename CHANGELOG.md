@@ -1,13 +1,15 @@
 # Changelog
 
-## 1.1 (planned)
-
-- 3D pictures: an anaglyph (red-cyan) picture made from a left and a right photo for
-  sending; best in the RGB modes (Martin, Scottie).
-
 ## 1.0 (in preparation - the first stable release)
 
 ### New
+- **3D pictures (red-cyan anaglyph)**: the **3D** button in the corner of the transmit
+  preview turns the background photo into an anaglyph with three depth levels. The depth is
+  estimated from the one photo (sharp subject cut out of the blurred background, guided-filter
+  edges, rounded body, the bottom of the picture forward), the two views are rendered from it
+  and combined as a half-colour anaglyph (less rivalry than full colour). Tested through
+  Scottie, PD and Robot 36 with noise; digital pictures are sent without chroma subsampling
+  while 3D is on.
 - **SSTV contest calendar** at the bottom of the RECEIVED panel: running and coming SSTV
   contests and events in UTC, with "NOW - x h left" / "in x d"; a click opens the rules page.
   The list comes from https://hg0mv.hu/sstv/contests.txt (downloaded in the background every
