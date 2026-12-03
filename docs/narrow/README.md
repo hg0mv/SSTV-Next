@@ -1,21 +1,21 @@
-# Narrow digital picture mode (< 500 Hz) - feasibility study, Dec 2026
+# NDS-500 - Narrow Digital SSTV in 500 Hz (draft 0.1, Dec 2026)
 
-Goal: a picture mode that fits the 500 Hz limit of the 30 m band (IARU R1: 10.130-10.150 MHz,
-narrow band modes, 500 Hz).
+A proposed digital picture mode that fits a 500 Hz channel (IARU R1 30 m narrow-band segment):
+11-carrier OFDM (445 Hz at 99 %, 475 Hz at -26 dB), K=7 convolutional code, 7.92 s blocks each
+with its own sync, Cauchy Reed-Solomon erasure code across blocks, repeat requests with fresh
+parity blocks. The full specification for discussion is published as a document by HG0MV.
 
-Simulated design (`sim.py`, complex baseband, 8 kHz): OFDM with 11 carriers, 41.67 Hz spacing
-(Tu 24 ms + 6 ms guard) = 458 Hz; scattered pilots (1 in 4); convolutional code K=7 with soft
-Viterbi; interleaving over the whole picture. Perfect time and frequency sync assumed (a real
-receiver loses perhaps 1-2 dB). SNR in 2500 Hz, as SSTV and WSJT quote it.
+Simulation and reference code (Python 3, numpy):
 
-Lowest SNR with an error-free 3 kB picture (4 runs each):
+| File | What |
+| --- | --- |
+| `nds.py` | common parameters, windowed OFDM modulator, Watterson channel |
+| `preamble.py` | sync symbols, detector, detection / false alarm simulation |
+| `blocks.py` | one block end to end: transmit chain with clipping, channel, pilot estimate, Viterbi |
+| `sim.py` | convolutional code and soft Viterbi (also the first, simplified study) |
+| `filelayer.py` | GF(2^8), Cauchy RS erasure code, CRCs, LFSR, file header; prints the test vectors |
+| `spec_papr2.py`, `papr_final.py` | spectrum, peak-to-average ratio, clipping |
+| `results/` | raw simulation output (JSON lines); `blk_all.json`, `file_curves.json` summaries |
 
-| Mode        | Net rate | 3 kB picture | AWGN  | CCIR moderate (1 ms, 0.5 Hz) | CCIR poor (2 ms, 1 Hz) |
-|-------------|---------:|-------------:|------:|------:|------:|
-| QPSK 1/2    | 275 bps  | 90 s         | -2 dB | +1 dB | +2 dB |
-| QPSK 2/3    | 366 bps  | 67 s         | -1 dB | +3 dB | +4 dB |
-| 16-QAM 1/2  | 549 bps  | 45 s         | +3 dB | +7 dB | +7 dB |
-| 16-QAM 2/3  | 729 bps  | 34 s         | +6 dB | +13 dB | +11 dB |
-
-A 3 kB JPEG 2000 picture (320x256) is already well watchable; 1.5 kB is soft but recognisable.
-The Reed-Solomon file layer and BSR of the HamDRM part can be reused on top.
+Run `python3 filelayer.py` for the test vectors, `python3 blocks.py R moderate 0,1,2 80 6`
+for block success rates (level, channel, SNR list, blocks, clipping dB or `none`).
