@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1 (planned)
+
+- **Narrow SSTV modes** as in MMSSTV (MP73-N, MP110-N, MP140-N, MC110-N, MC140-N, MC180-N),
+  for bands with a narrow bandwidth such as 30 m (10.132 MHz USB is used for them).
+
 ## 1.0 (in preparation - the first stable release)
 
 ### New
