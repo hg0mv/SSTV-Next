@@ -160,7 +160,9 @@ Windows release, OpenJPEG `openjp2.dll` with `vcruntime140.dll`) are copied from
     SSTV contests and events (times in UTC, "NOW - 18 h left", "in 4 d"); a click on a
     name opens its rules page. The list is downloaded in the background from
     `contests_url` in the settings (default `https://hg0mv.hu/sstv/contests.txt`, every
-    12 hours; Linux uses libcurl when installed) and kept for offline use; without it the
+    12 hours; Linux uses libcurl when installed) and kept for offline use. The
+    **web list: on / off** switch in the calendar's header stops the download (no
+    connection is made then; the last downloaded list stays). Without a web list the
     built-in list of the traditional contests is shown, marked *(unverified)*. Your own
     events go into `~/.config/sstvnext/contests.txt` (Windows: next to the settings), one
     per line, times in UTC:
@@ -333,6 +335,25 @@ standard, with a signal bit-identical to QSSTV's).
     ./drm_enc -r 2 pic.jpg drm.wav                    # with Reed-Solomon protection (pic.rs2)
     ./drm_dec -b bsr.txt drm.wav                      # repeat request for the missing segments
     ./drm_enc -F bsr.txt pic.jpg fix.wav              # answer to a repeat request
+
+## Privacy
+
+SSTV Next collects nothing about you and has no telemetry. What it stores and sends:
+
+- **On your computer only:** received and sent pictures (file names: time and mode), the
+  QSO log (`~/sstvnext_log.adi`: callsign, time, band, mode, reports, comment) and the
+  settings. The settings file is readable only by you, as it may hold the FTP password.
+- **Contest list** (on by default, **web list: off** in the calendar stops it): every 12
+  hours a plain download of `https://hg0mv.hu/sstv/contests.txt`. The request carries no
+  callsign, setting or identifier, only the program name ("SSTV-Next"); like any web
+  request, the server sees your IP address.
+- **Picture upload** (off by default): when you switch it on, complete received pictures
+  go to the FTP server you set up, and from there to your web page. A received picture
+  may show other people's callsigns, names or photos: if you publish them on the web,
+  you are responsible for that page (in the EU, the GDPR applies to it), so add a privacy
+  notice and remove a picture when its sender asks. Plain FTP is not encrypted.
+- **Rig control** talks only to rigctld on this computer (127.0.0.1). The Support button
+  and the contest links only open your web browser.
 
 ## Supported analog modes
 

@@ -1225,6 +1225,7 @@ static int gal_rows(void) { int n = (log_bar_y() - 12 - GAL_Y - 28 - cal_h()) / 
 #define CAL_MAX 4
 static char cal_url[CAL_MAX][200];
 static int cal_ly[CAL_MAX], cal_n;
+static int cal_sw_x, cal_sw_y, cal_sw_w;      /* the online/offline switch in the header */
 static void short_span(long s, char *o, size_t n)
 {
     if (s < 3600) snprintf(o, n, "%ld min", s / 60 + 1);
@@ -1237,7 +1238,14 @@ static void draw_calendar(int x, int y, int w, int h)
     if (h < 40) return;
     ui_fill_a(x + 10, y + 2, w - 20, 1, c.grid, 1);
     ui_text(F_SMALLB, x + 12, y + 18, "SSTV CONTESTS & EVENTS", c.muted);
-    ui_text(F_SMALL, x + w - 12 - ui_text_w(F_SMALL, "UTC"), y + 18, "UTC", c.muted);
+    int ux = x + w - 12 - ui_text_w(F_SMALL, "UTC");
+    ui_text(F_SMALL, ux, y + 18, "UTC", c.muted);
+    {   /* list download from the web: on / off (off: the program makes no connection for it) */
+        const char *sw = cfg.contests_online ? "web list: on" : "web list: off";
+        cal_sw_w = ui_text_w(F_SMALL, sw) + 14; cal_sw_x = ux - 12 - cal_sw_w; cal_sw_y = y + 4;
+        ui_rrect_line(cal_sw_x, cal_sw_y, cal_sw_w, 19, 5, cfg.contests_online ? c.cyan : c.grid, 1);
+        ui_text(F_SMALL, cal_sw_x + 7, y + 18, sw, cfg.contests_online ? c.cyan : c.muted);
+    }
     contest ev[CAL_MAX];
     int lines = (h - 26) / 20; if (lines > CAL_MAX) lines = CAL_MAX;
     time_t now = time(NULL);
@@ -2548,6 +2556,11 @@ static int right_click(int x, int y, int btn)
     }
     if (btn == 1 && !edit_mode && hit(x, y, X + RW() - 100, GAL_Y + 5, 90, 20)) { ftp_dlg_open(); return 1; }
     if (btn == 1 && cal_h() && y >= log_bar_y() - 12 - cal_h() && y < log_bar_y() - 12 && x >= X) {
+        if (hit(x, y, cal_sw_x, cal_sw_y, cal_sw_w, 19)) {        /* web list on / off */
+            cfg.contests_online = !cfg.contests_online;
+            contests_online(cfg.contests_online); config_save();
+            return 3;
+        }
         for (int i = 0; i < cal_n; i++)                  /* a contest line: its rules page */
             if (y >= cal_ly[i] - 15 && y < cal_ly[i] + 5 && cal_url[i][0]) { open_url(cal_url[i]); return 3; }
         return 3;
@@ -2648,7 +2661,7 @@ int main(int argc, char **argv)
     ftp_start(); ftp_apply();                     /* uploads of received pictures, when set */
     { const char *h = getenv("HOME"); char cd[300];
       snprintf(cd, sizeof cd, "%.250s/.config/sstvnext", h && *h ? h : "/tmp");
-      contests_init(cd, cfg.contests_url); }      /* SSTV contest calendar */
+      contests_init(cd, cfg.contests_url, cfg.contests_online); }      /* SSTV contest calendar */
     if (lv) live_set_clock(lv, own_clock());
     live_set_nr(lv, cfg.nr);
     apply_rx_force();
