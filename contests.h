@@ -29,8 +29,10 @@ typedef struct {
     int    unverified;
 } contest;
 
-/* cfgdir: ~/.config/sstvnext; url: the web list ("" = no download) */
-void contests_init(const char *cfgdir, const char *url);
+/* cfgdir: ~/.config/sstvnext; url: the web list ("" = no download); on: downloads allowed */
+void contests_init(const char *cfgdir, const char *url, int on);
+/* allow or stop the download (off: no network connection at all; the cached list stays) */
+void contests_online(int on);
 /* running and coming events (not yet ended), running first, then by start; returns the count */
 int  contests_upcoming(time_t now, contest *out, int max);
 /* 1 once after the list changed (a download arrived) */

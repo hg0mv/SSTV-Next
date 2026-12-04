@@ -2,12 +2,16 @@
 
 ## 1.1 (planned)
 
+- **FTPS** (FTP over TLS) for the picture upload, so the password and pictures are encrypted.
 - **Narrow SSTV modes** as in MMSSTV (MP73-N, MP110-N, MP140-N, MC110-N, MC140-N, MC180-N),
   for bands with a narrow bandwidth such as 30 m (10.132 MHz USB is used for them).
 
 ## 1.0 (in preparation - the first stable release)
 
 ### New
+- **Privacy**: the contest list download can be switched off with the **web list: on/off**
+  switch in the calendar (no connection is made then); README section on what the program
+  stores and sends (nothing beyond the contest list download and the uploads you set up).
 - **3D pictures (red-cyan anaglyph)**: the **3D** button in the corner of the transmit
   preview turns the background photo into an anaglyph with three depth levels. The depth is
   estimated from the one photo (sharp subject cut out of the blurred background, guided-filter

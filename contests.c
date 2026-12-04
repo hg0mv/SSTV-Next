@@ -32,6 +32,7 @@ static pthread_mutex_t mx = PTHREAD_MUTEX_INITIALIZER;
 static contest ev[MAXEV];
 static int nev;
 static atomic_int changed;
+static atomic_int online = 1, kick;           /* downloads allowed; download now */
 static char dir[300], web_url[300];
 
 /* ------------------------------------------------------------ dates */
@@ -289,7 +290,8 @@ static void *updater(void *u)
 {
     (void)u;
     for (;;) {
-        buf b = { malloc(MAXTEXT + 1), 0 };
+        atomic_store(&kick, 0);
+        buf b = { atomic_load(&online) ? malloc(MAXTEXT + 1) : NULL, 0 };   /* offline: no connection at all */
         if (b.b && download(web_url, &b) == 0) {
             b.b[b.n] = 0;
             if (looks_like_list(b.b)) {
@@ -313,13 +315,21 @@ static void *updater(void *u)
             sleep(1);
 #endif
             if (i % 3600 == 3599) { reload(); atomic_store(&changed, 1); }
+            if (atomic_load(&kick)) break;               /* switched on: fetch now */
         }
     }
     return NULL;
 }
 
-void contests_init(const char *cfgdir, const char *url)
+void contests_online(int on)
 {
+    int was = atomic_exchange(&online, on ? 1 : 0);
+    if (on && !was) atomic_store(&kick, 1);
+}
+
+void contests_init(const char *cfgdir, const char *url, int on)
+{
+    atomic_store(&online, on ? 1 : 0);
     snprintf(dir, sizeof dir, "%s", cfgdir);
     snprintf(web_url, sizeof web_url, "%s", url ? url : "");
     reload();
