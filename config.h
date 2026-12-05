@@ -33,6 +33,7 @@ typedef struct {
     int  ftp_on, ftp_port, ftp_latest;
     char ftp_host[128], ftp_user[64], ftp_pass[64], ftp_dir[200];
     char contests_url[200];
+    int  cam;                                  /* webcam: which one (index among those found) */
     int  contests_online;                      /* download the contest list (default on) */                    /* the SSTV contest list on the web ("" = no download) */
 } app_config;
 

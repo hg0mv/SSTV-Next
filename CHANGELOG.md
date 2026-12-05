@@ -2,6 +2,10 @@
 
 ## 1.1 (planned)
 
+- **Webcam pictures**: **Cam** (F3) in the transmit panel shows the camera's live picture
+  in the preview with the template; **Snap** keeps one, **Send** while live sends the newest
+  picture; right click: next camera. Linux V4L2 (MJPEG or YUYV), Windows Media Foundation
+  (loaded at run time, so the program still starts without it). No new libraries.
 - **FTPS** (FTP over TLS) for the picture upload, so the password and pictures are encrypted.
 - **Narrow SSTV modes** as in MMSSTV (MP73-N, MP110-N, MP140-N, MC110-N, MC140-N, MC180-N),
   for bands with a narrow bandwidth such as 30 m (10.132 MHz USB is used for them).

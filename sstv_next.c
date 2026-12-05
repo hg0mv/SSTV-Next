@@ -42,6 +42,7 @@
 #include "rsfile.h"
 #include "fskid.h"
 #include "version.h"
+#include "camera.h"
 #ifdef _WIN32
 #include <shellapi.h>
 #else
@@ -160,6 +161,9 @@ static int ngal = 0, gal_scroll = 0;
 static char tx_files[512][300];
 static int tx_nfiles = 0, tx_idx = 0, tx_mode_i = 1;
 static image *tx_src = NULL;          /* file as loaded */
+static int cam_mode = 0;              /* webcam: 0 off (a file), 1 live, 2 snapshot taken */
+static unsigned cam_gen = 0;          /* last frame taken over (0: none yet) */
+static char cam_name[200] = "", cam_when[16] = "";
 static image *tx_bg = NULL;           /* background at mode size */
 static image *tx_img = NULL;          /* background + template: what goes out */
 static pthread_mutex_t tx_img_mutex = PTHREAD_MUTEX_INITIALIZER;
@@ -540,6 +544,7 @@ static void tx_render(void)
 static void tx_prepare(int reload)
 {
     if (reload) {
+        if (cam_mode) { cam_stop(); cam_mode = 0; cam_name[0] = 0; tx_set_msg(""); }   /* back to the files */
         image_free(tx_src); tx_src = NULL;
         if (tx_nfiles > 0) tx_src = img_load(tx_files[tx_idx]);
         if (!tx_src) tx_src = test_card();
@@ -552,6 +557,57 @@ static void tx_prepare(int reload)
     }
     img_jpeg_444(cfg.tx3d != 0);
     tx_render();
+}
+
+/* ---- webcam: the live picture goes into the preview (with the template); Snap keeps one.
+   Send while live sends the newest frame. */
+static void cam_live(int idx)
+{
+    if (idx < 0) idx = 0;
+    if (idx != cfg.cam) { cfg.cam = idx; config_save(); }
+    cam_start(idx); cam_mode = 1; cam_gen = 0; cam_name[0] = 0;
+    tx_set_msg("Camera: starting...");
+}
+
+static void cam_snap(void)
+{
+    if (cam_mode != 1) return;
+    image *f = cam_frame(&cam_gen);
+    if (f) { image_free(tx_src); tx_src = f; }
+    cam_stop();
+    if (!cam_gen) { cam_mode = 0; tx_prepare(1); tx_set_msg("Camera: no picture yet"); return; }
+    cam_mode = 2;
+    time_t t = time(NULL); struct tm tm; localtime_r(&t, &tm);
+    strftime(cam_when, sizeof cam_when, "%H:%M:%S", &tm);
+    tx_prepare(0);
+    tx_set_msg("Camera picture kept - Send (F1), Cam (F3): live again");
+}
+
+/* called all the time; 1: the TX panel has to be drawn again */
+static int cam_poll(void)
+{
+    if (cam_mode != 1) return 0;
+    char nm[200]; int ci = 0, cn = 0, s = cam_state(nm, sizeof nm, &ci, &cn), chg = 0;
+    if (s == CAM_ERROR) {
+        char m[240]; snprintf(m, sizeof m, "Camera: %s", nm);
+        cam_stop(); cam_name[0] = 0;
+        if (cam_gen) { cam_mode = 2; snprintf(cam_when, sizeof cam_when, "last"); }   /* keep the last picture */
+        else { cam_mode = 0; tx_prepare(1); }
+        tx_set_msg(m);
+        return 1;
+    }
+    if (s != CAM_LIVE) return 0;
+    if (strcmp(nm, cam_name)) {
+        snprintf(cam_name, sizeof cam_name, "%s", nm);
+        if (cn > 1) { char m[240]; snprintf(m, sizeof m, "Camera %d of %d - right click on Snap: next camera", ci + 1, cn); tx_set_msg(m); }
+        else tx_set_msg("");
+        if (ci != cfg.cam) { cfg.cam = ci; config_save(); }
+        chg = 1;
+    }
+    if (tx_active() || edit_mode) return chg;        /* the picture on air / being edited stays */
+    image *f = cam_frame(&cam_gen);
+    if (f) { image_free(tx_src); tx_src = f; tx_prepare(0); chg = 1; }
+    return chg;
 }
 
 static const char *tx_device(void)
@@ -695,7 +751,10 @@ static void *tx_worker(void *unused)
 static void tx_toggle(void)
 {
     if (tx_active()) atomic_store(&tx_abort, 1);          /* a picture cannot be finished early: abort */
-    else { tx_render(); tx_set_msg(""); tx_kind = 0; atomic_store(&tx_req, 1); }   /* fresh macros (%T ...) */
+    else {
+        if (cam_mode == 1) { cam_snap(); if (cam_mode != 2) return; }   /* live camera: this frame goes */
+        tx_render(); tx_set_msg(""); tx_kind = 0; atomic_store(&tx_req, 1);   /* fresh macros (%T ...) */
+    }
 }
 static void tx_shutdown(void)
 {
@@ -1128,12 +1187,21 @@ static void draw_tx_panel(void)
     int cx = x + bw + 22, cw = w - bw - 32;
     button(cx, y + 28, 34, 28, "<", 0); button(cx + 40, y + 28, 34, 28, ">", 0);
     char fn[160];
-    if (tx_nfiles) {
+    int camw = cw - 84 >= 150 ? 58 : 0;                  /* webcam button at the end of the row */
+    if (camw) button(cx + cw - camw, y + 28, camw, 28, cam_mode == 1 ? "Snap" : "Cam", cam_mode == 1);
+    int fw = cw - 84 - (camw ? camw + 6 : 0);
+    if (cam_mode == 1) {
+        int nw = chip(cx + 84, y + 33, "LIVE", RGB(255, 255, 255), c.red);
+        ui_text_fit(F_REG, cx + 92 + nw, y + 47, cam_name[0] ? cam_name : "camera starting...", cam_name[0] ? c.text : c.muted, fw - 8 - nw);
+    } else if (cam_mode == 2) {
+        int nw = ui_text(F_SMALLB, cx + 84, y + 46, "Camera", c.muted);
+        ui_text_fit(F_REG, cx + 92 + nw, y + 47, cam_when, c.text, fw - 8 - nw);
+    } else if (tx_nfiles) {
         const char *b = strrchr(tx_files[tx_idx], '/');
         snprintf(fn, sizeof fn, "%d/%d", tx_idx + 1, tx_nfiles);
         int nw = ui_text(F_SMALLB, cx + 84, y + 46, fn, c.muted);
-        ui_text_fit(F_REG, cx + 92 + nw, y + 47, b ? b + 1 : tx_files[tx_idx], c.text, cw - 100 - nw);
-    } else ui_text_fit(F_SMALL, cx + 84, y + 46, "test card - put pictures in the folder", c.muted, cw - 88);
+        ui_text_fit(F_REG, cx + 92 + nw, y + 47, b ? b + 1 : tx_files[tx_idx], c.text, fw - 16 - nw);
+    } else ui_text_fit(F_SMALL, cx + 84, y + 46, "test card - put pictures in the folder", c.muted, fw - 4);
     ui_text(F_SMALL, cx, y + 85, "Mode", c.muted);
     button(cx + 44, y + 66, 120, 28, tx_name(), tx_is_drm());
     char dur[32];
@@ -2535,6 +2603,10 @@ static int right_click(int x, int y, int btn)
             else hitp = 0;
             if (hitp) { config_save(); if (size) tx_prepare(0); return 2; }
         }
+        int camw = cw - 84 >= 150 ? 58 : 0;
+        if (camw && btn == 3 && !tx_active() && hit(x, y, cx + cw - camw, TXP_Y + 28, camw, 28)) {   /* next camera */
+            cam_live(cam_mode == 1 ? cfg.cam + 1 : cfg.cam); return 2;
+        }
         if (btn != 1) return 2;
         if (cw - 216 >= 56 && hit(x, y, cx + 216, TXP_Y + 148, cw - 216, 28)) {   /* tune tone on / off */
             if (tx_active()) { if (tx_kind == 3) atomic_store(&tx_abort, 1); else tx_set_msg("Wait for the end of the transmission (or abort)"); }
@@ -2543,7 +2615,9 @@ static int right_click(int x, int y, int btn)
         }
         if (tx_active() && !hit(x, y, cx, TXP_Y + 144, 120, 36)) { tx_set_msg("Wait for the end of the transmission (or abort)"); return 2; }
         int nw = cw - 44 - 26 - 26 - 70 - 12;
-        if (hit(x, y, cx, TXP_Y + 28, 34, 28) && tx_nfiles) { tx_idx = (tx_idx + tx_nfiles - 1) % tx_nfiles; tx_prepare(1); }
+        if (camw && hit(x, y, cx + cw - camw, TXP_Y + 28, camw, 28)) { if (cam_mode == 1) cam_snap(); else cam_live(cfg.cam); }
+        else if (cam_mode && !tx_nfiles && (hit(x, y, cx, TXP_Y + 28, 34, 28) || hit(x, y, cx + 40, TXP_Y + 28, 34, 28))) tx_prepare(1);
+        else if (hit(x, y, cx, TXP_Y + 28, 34, 28) && tx_nfiles) { tx_idx = (tx_idx + tx_nfiles - 1) % tx_nfiles; tx_prepare(1); }
         else if (hit(x, y, cx + 40, TXP_Y + 28, 34, 28) && tx_nfiles) { tx_idx = (tx_idx + 1) % tx_nfiles; tx_prepare(1); }
         else if (hit(x, y, cx + 44, TXP_Y + 66, 120, 28)) { tx_mode_set(tx_mode_i + 1); config_save(); tx_prepare(0); }
         else if (hit(x, y, cx + 44, TXP_Y + 104, 26, 28)) tpl_step(-1);
@@ -2708,6 +2782,7 @@ int main(int argc, char **argv)
                 else if (ks == XK_F2 && !txon) { reply_prepare(reply_source()); draw(); }
                 else if (!txon && ks == XK_Left && tx_nfiles) { tx_idx = (tx_idx + tx_nfiles - 1) % tx_nfiles; tx_prepare(1); draw_tx_panel(); }
                 else if (!txon && ks == XK_Right && tx_nfiles) { tx_idx = (tx_idx + 1) % tx_nfiles; tx_prepare(1); draw_tx_panel(); }
+                else if (!txon && ks == XK_F3) { if (cam_mode == 1) cam_snap(); else cam_live(cfg.cam); draw_tx_panel(); }
                 else if (!txon && ks == XK_q) quit = 1;
             }
             else if (e.type == MotionNotify) {
@@ -2868,6 +2943,7 @@ int main(int argc, char **argv)
             time_t now = time(NULL); int mn = (int)(now / 60);
             if (mn != last_min) { if (last_min >= 0 && !drag) { tx_render(); if (!rig_dlg && !log_dlg && !ftp_dlg && !audio_menu && !scan_menu) { if (edit_mode) draw_editor_canvas(); else draw_tx_panel(); } } last_min = mn; }
         }
+        if (cam_poll() && !covered && !edit_mode) { draw_tx_panel(); flush_ui(); }   /* webcam picture */
         if (++ticks % 5 == 0) {
             if (!audio_menu && !scan_menu && !rig_dlg && !log_dlg && !ftp_dlg) { update_spectrum(); draw_tuning(); draw_log_bar(); draw_status_bar(); }
             int txnow = tx_active();
@@ -2878,6 +2954,7 @@ int main(int argc, char **argv)
         nanosleep(&pause, NULL);
     }
     tx_shutdown();                                   /* releases the PTT first */
+    cam_stop();
     audio_stop();
     live_free(lv);
     config_save();
