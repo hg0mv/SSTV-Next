@@ -1,6 +1,6 @@
 # SSTV Next
 
-A standalone SSTV transceiver for Linux and Windows: all 27 common analog modes plus
+A standalone SSTV transceiver for Linux and Windows: all 29 common analog modes plus
 digital SSTV (HamDRM, compatible with EasyPal and QSSTV), with rig control through Hamlib,
 a template editor and an ADIF log.
 
@@ -14,7 +14,7 @@ on-air reports are welcome.
 
 ## Features
 
-- **Analog SSTV, 27 modes**: Robot (colour and fast B/W 8 s, 12 s), Scottie, Martin, PD, Wraase, Pasokon, FAX480.
+- **Analog SSTV, 29 modes**: Robot (colour, and B/W 8 s, 12 s, 24 s, 36 s), Scottie, Martin, PD, Wraase, Pasokon, FAX480.
   Automatic mode detection from the VIS header, or from the sync pulses when the VIS was
   missed. Robust against QRM on the header, slant correction, QRM speck filter.
 - **Weak-signal reception**: the VIS header and the sync pulses are also detected with
@@ -299,7 +299,7 @@ standard, with a signal bit-identical to QSSTV's).
   (multipath) are handled. The received file is saved as it was sent in `~/sstv/rx/digital`, and the
   picture as PNG in the gallery. If the signal goes and some segments are missing, the part
   received is saved marked `_part`.
-- **Transmission**: after the 27 analog modes, the **Mode** button offers **Digital DRM**,
+- **Transmission**: after the 29 analog modes, the **Mode** button offers **Digital DRM**,
   with two extra rows:
   - `DRM`: robustness mode (**A** for good signals, **B** general, **E** weak / fading
     signals), modulation (**4/16/64-QAM**), protection (**High**/**Norm**), bandwidth
@@ -360,7 +360,7 @@ SSTV Next collects nothing about you and has no telemetry. What it stores and se
 
 | family | modes |
 |--------|-------|
-| Robot | Robot 36, Robot 72; black and white: Robot 8 B/W (8 s), Robot 12 B/W (12 s), 160x120 |
+| Robot | Robot 36, Robot 72; black and white: Robot 8 B/W (8 s), Robot 12 B/W (12 s), 160x120; Robot 24 B/W (24 s), Robot 36 B/W (36 s), 320x240 |
 | Scottie | S1, S2, S3, S4, DX |
 | Martin | M1, M2, M3, M4 |
 | PD | PD50, PD90, PD120, PD160, PD180, PD240, PD290 |

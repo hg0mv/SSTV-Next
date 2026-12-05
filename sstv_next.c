@@ -875,7 +875,7 @@ static void draw_picture(void)
         for (int i = 0; i < 3; i++) ui_rrect(cx - 30, cy - 18 + i * 13, 60, 7, 3, bars[i], 0.85);
         const char *m1 = "Waiting for an SSTV picture";
         ui_text(F_TITLE, cx - ui_text_w(F_TITLE, m1) / 2, cy + 66, m1, c.text);
-        const char *m2 = "Automatic detection - all 27 analog modes and digital SSTV (HamDRM)";
+        const char *m2 = "Automatic detection - all 29 analog modes and digital SSTV (HamDRM)";
         ui_text(F_SMALL, cx - ui_text_w(F_SMALL, m2) / 2, cy + 88, m2, c.muted);
     }
     /* badges in the top margin */
