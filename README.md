@@ -1,6 +1,7 @@
 # SSTV Next
 
-A standalone SSTV transceiver for Linux and Windows: all 29 common analog modes plus
+A standalone SSTV transceiver for Linux and Windows: all 29 common analog modes and the
+6 MMSSTV narrow modes, plus
 digital SSTV (HamDRM, compatible with EasyPal and QSSTV), with rig control through Hamlib,
 a template editor and an ADIF log.
 
@@ -15,6 +16,11 @@ on-air reports are welcome.
 ## Features
 
 - **Analog SSTV, 29 modes**: Robot (colour, and B/W 8 s, 12 s, 24 s, 36 s), Scottie, Martin, PD, Wraase, Pasokon, FAX480.
+- **Narrow SSTV (MMSSTV compatible)**: MP73-N, MP110-N, MP140-N, MC110-N, MC140-N, MC180-N.
+  The whole signal stays between 1900 and 2300 Hz (sync 1900 Hz, picture 2044-2300 Hz), so
+  it fits a 500 Hz filter - for narrow bands such as 30 m. They have their own (FSK) header
+  instead of the VIS, which is sent and recognised, and are received with a separate,
+  narrower discriminator.
   Automatic mode detection from the VIS header, or from the sync pulses when the VIS was
   missed. Robust against QRM on the header, slant correction, QRM speck filter.
 - **Weak-signal reception**: the VIS header and the sync pulses are also detected with
@@ -299,7 +305,7 @@ standard, with a signal bit-identical to QSSTV's).
   (multipath) are handled. The received file is saved as it was sent in `~/sstv/rx/digital`, and the
   picture as PNG in the gallery. If the signal goes and some segments are missing, the part
   received is saved marked `_part`.
-- **Transmission**: after the 29 analog modes, the **Mode** button offers **Digital DRM**,
+- **Transmission**: after the analog modes (the narrow ones last), the **Mode** button offers **Digital DRM**,
   with two extra rows:
   - `DRM`: robustness mode (**A** for good signals, **B** general, **E** weak / fading
     signals), modulation (**4/16/64-QAM**), protection (**High**/**Norm**), bandwidth
@@ -367,10 +373,19 @@ SSTV Next collects nothing about you and has no telemetry. What it stores and se
 | Wraase | SC2-60, SC2-120, SC2-180 |
 | Pasokon | P3, P5, P7 |
 | other | FAX480 (black and white) |
+| MMSSTV narrow | MP73-N, MP110-N, MP140-N (YCrCb, 320x256), MC110-N, MC140-N, MC180-N (RGB, 320x256) |
 
 Without a VIS, S3/S4 and M3/M4 cannot be told apart from S1/S2 and M1/M2 (same timing);
-the full-height variant is shown then. The MMSSTV-specific modes (MP, MR, ML, extended
+the full-height variant is shown then. The other MMSSTV-specific modes (MP, MR, ML, extended
 16-bit VIS) are not supported yet.
+
+The narrow modes follow the MMSSTV source code (sstv.cpp, Main.cpp): sync 1900 Hz, black
+2044 Hz, white 2300 Hz; MP-N lines are sync 9 ms, porch 1 ms, Y, R-Y, B-Y, Y (two picture
+rows, BT.601 studio-range YCrCb), MC-N lines sync 8 ms, porch 0.5 ms, R, G, B. Instead of the
+VIS: 1900 Hz 300 ms, 2100 Hz 100 ms, then the FSK characters 0x2D 0x15, the mode (MP73-N 02,
+MP110-N 04, MP140-N 05, MC110-N 14, MC140-N 15, MC180-N 16, hex) and its checksum, 22 ms a
+bit (1900 Hz = 1, 2100 Hz = 0). The FSK ID after a narrow picture starts from 1900 Hz, and the
+Tune button sends 2100 Hz in a narrow mode, so nothing leaves the 500 Hz.
 
 ## Source files
 

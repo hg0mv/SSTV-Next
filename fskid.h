@@ -37,5 +37,7 @@ int  fskid_valid_call(const char *s);                /* looks like a callsign */
 
 /* tones for "call" at fs (mono, amplitude 0.7); returns malloc'd samples */
 float *fskid_tx(const char *call, double fs, long *n);
+/* the same with the tone before it at lead_hz (1500 Hz; after a narrow-mode picture 1900 Hz) */
+float *fskid_tx_ex(const char *call, double fs, double lead_hz, long *n);
 
 #endif

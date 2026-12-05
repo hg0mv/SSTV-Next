@@ -15,6 +15,7 @@
     </p>
     <ul>
       <li>All 29 common analog modes: Robot (colour and fast B/W), Scottie, Martin, PD, Wraase, Pasokon, FAX480, with automatic mode detection</li>
+      <li>The MMSSTV narrow modes (MP73-N, MP110-N, MP140-N, MC110-N, MC140-N, MC180-N) that fit a 500 Hz filter</li>
       <li>Digital SSTV (HamDRM), compatible with EasyPal and QSSTV</li>
       <li>Weak-signal reception down to about 0 dB signal/noise ratio</li>
       <li>Repeated receptions of the same picture are combined into a cleaner picture</li>

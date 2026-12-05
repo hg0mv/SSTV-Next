@@ -48,7 +48,7 @@ static void tone(txs *t, double f, double ms)
 }
 
 /* one colour/luma scan; vals[] holds the 0..255 value of every pixel */
-static void scan(txs *t, const unsigned char *vals, int w, double ms)
+static void scan(txs *t, const unsigned char *vals, int w, double ms, double fb, double fw)
 {
     double T0 = t->T, T1 = T0 + ms / 1000.0, pd = (ms / 1000.0) / w;
     long end = sample_at(t, T1);
@@ -57,7 +57,7 @@ static void scan(txs *t, const unsigned char *vals, int w, double ms)
         int p = (int)(tt / pd);
         if (p < 0) p = 0;
         if (p >= w) p = w - 1;
-        push(t, SSTV_F_BLACK + (SSTV_F_WHITE - SSTV_F_BLACK) * vals[p] / 255.0);
+        push(t, fb + (fw - fb) * vals[p] / 255.0);
     }
     t->T = T1;
 }
@@ -77,7 +77,7 @@ static void seg_values(const sstv_mode *m, const image *img, int line, const sst
         for (int r = 0; r < m->rows; r++) {
             if (g->ch == CH_Y && r != g->row) continue;   /* luma: own row only */
             double y, cr, cb;
-            sstv_rgb_to_ycc(&img->px[((line * m->rows + r) * w + x) * 3], &y, &cr, &cb);
+            sstv_mode_rgb_to_ycc(m, &img->px[((line * m->rows + r) * w + x) * 3], &y, &cr, &cb);
             acc += g->ch == CH_Y ? y : g->ch == CH_CR ? cr : cb;
             cnt++;
         }
@@ -102,6 +102,25 @@ static void vis_header(txs *t, int code)
     tone(t, 1200, 30);                       /* stop bit */
 }
 
+/* MMSSTV narrow-mode header (Main.cpp TMmsstv::ToTX): 1900 Hz leader, 2100 Hz gap,
+ * 1900 Hz start bit, then four 6-bit FSK characters at 22 ms a bit, least significant
+ * bit first, 1900 Hz = 1, 2100 Hz = 0: 0x2D, 0x15, the mode byte, mode byte ^ 0x15 */
+static void fsk_char(txs *t, int c)
+{
+    for (int i = 0; i < 6; i++) tone(t, (c >> i) & 1 ? 1900 : 2100, 22);
+}
+
+static void narrow_vis_header(txs *t, int code)
+{
+    tone(t, 1900, 300);
+    tone(t, 2100, 100);
+    tone(t, 1900, 22);
+    fsk_char(t, 0x2D);
+    fsk_char(t, 0x15);
+    fsk_char(t, code & 0x3F);
+    fsk_char(t, (code ^ 0x15) & 0x3F);
+}
+
 static double gauss(unsigned *s)
 {
     double u1, u2;
@@ -122,7 +141,8 @@ float *sstv_encode(const sstv_mode *m, const image *src, const sstv_tx_opts *o, 
     t.amp = 0.5;
 
     tone(&t, 0, o->lead_ms);
-    vis_header(&t, m->vis);
+    if (sstv_is_narrow(m)) narrow_vis_header(&t, m->vis & 0xFF);
+    else vis_header(&t, m->vis);
     if (m->pre_sync_ms > 0) tone(&t, SSTV_F_SYNC, m->pre_sync_ms);
 
     unsigned char *vals = malloc((size_t)img->w);
@@ -131,7 +151,7 @@ float *sstv_encode(const sstv_mode *m, const image *src, const sstv_tx_opts *o, 
             const sstv_seg *g = &m->seg[s];
             if (g->type == SEG_SCAN) {
                 seg_values(m, img, line, g, vals);
-                scan(&t, vals, img->w, g->ms);
+                scan(&t, vals, img->w, g->ms, sstv_f_black(m), sstv_f_white(m));
             } else {
                 tone(&t, g->freq, g->ms);
             }

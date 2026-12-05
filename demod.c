@@ -12,7 +12,7 @@
 #define FM_CUTOFF 1100.0
 
 struct fmdemod {
-    double fs;
+    double fs, fc;
     int    ntap;
     float *h;
     float *bre, *bim;     /* doubled delay lines (no modulo in the FIR loop) */
@@ -23,17 +23,42 @@ struct fmdemod {
 
 fmdemod *fmdemod_new(double fs)
 {
-    fmdemod *d = calloc(1, sizeof *d);
     int N = (int)(fs * 0.005);
     if (N < 15) N = 15;
+    return fmdemod_new_ex(fs, FM_CENTER, FM_CUTOFF, N | 1);
+}
+
+/* cut-off and length tried on the simulated channel (sstv_enc -n, -f): +-300 Hz around
+ * 2100 Hz with an 8 ms filter gave the best pictures from 0 to 10 dB (5-6 dB better
+ * than the wide discriminator), 0.5 dB less at 30 dB, and still takes +-150 Hz mistuning */
+#define NFM_CUTOFF 300.0
+#define NFM_LEN    0.008
+
+fmdemod *fmdemod_new_narrow(double fs)
+{
+    double fc = NFM_CUTOFF, len = NFM_LEN;
+    const char *e;
+    if ((e = getenv("SSTV_NFM_CUTOFF"))) fc = atof(e);      /* for tests */
+    if ((e = getenv("SSTV_NFM_LEN"))) len = atof(e) / 1000.0;
+    int N = (int)(fs * len);
+    if (N < 15) N = 15;
+    return fmdemod_new_ex(fs, NFM_CENTER, fc, N | 1);
+}
+
+double fmdemod_center(const fmdemod *d) { return d->fc; }
+
+fmdemod *fmdemod_new_ex(double fs, double center, double cutoff, int N)
+{
+    fmdemod *d = calloc(1, sizeof *d);
     N |= 1;
     d->fs = fs;
+    d->fc = center;
     d->ntap = N;
     d->h = malloc((size_t)N * sizeof(float));
     d->bre = calloc((size_t)2 * N, sizeof(float));
     d->bim = calloc((size_t)2 * N, sizeof(float));
 
-    double fc = FM_CUTOFF / fs, sum = 0;
+    double fc = cutoff / fs, sum = 0;
     int M = N - 1;
     for (int i = 0; i < N; i++) {
         double k = i - M / 2.0;
@@ -44,7 +69,7 @@ fmdemod *fmdemod_new(double fs)
     }
     for (int i = 0; i < N; i++) d->h[i] = (float)(d->h[i] / sum);
 
-    d->dph = 2 * M_PI * FM_CENTER / fs;
+    d->dph = 2 * M_PI * center / fs;
     d->pre = 1;
     d->pim = 0;
     return d;
@@ -84,14 +109,25 @@ float fmdemod_process(fmdemod *d, float x)
     double di = yi * d->pre - yr * d->pim;
     d->pre = yr;
     d->pim = yi;
-    return (float)(FM_CENTER + atan2(di, dr) * d->fs / (2 * M_PI));
+    return (float)(d->fc + atan2(di, dr) * d->fs / (2 * M_PI));
 }
 
 void fmdemod_baseband(const fmdemod *d, float *re, float *im) { *re = (float)d->pre; *im = (float)d->pim; }
 
+static float *demod_buffer(fmdemod *d, const float *x, long n, float **baseband);
+
 float *fm_demod_buffer_ex(const float *x, long n, double fs, float **baseband)
 {
-    fmdemod *d = fmdemod_new(fs);
+    return demod_buffer(fmdemod_new(fs), x, n, baseband);
+}
+
+float *fm_demod_buffer_narrow(const float *x, long n, double fs, float **baseband)
+{
+    return demod_buffer(fmdemod_new_narrow(fs), x, n, baseband);
+}
+
+static float *demod_buffer(fmdemod *d, const float *x, long n, float **baseband)
+{
     int D = fmdemod_delay(d);
     float *f = malloc((size_t)(n ? n : 1) * sizeof(float));
     float *y = baseband ? malloc((size_t)(n ? n : 1) * 2 * sizeof(float)) : NULL;

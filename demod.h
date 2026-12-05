@@ -12,6 +12,13 @@
 typedef struct fmdemod fmdemod;
 
 fmdemod *fmdemod_new(double fs);
+/* narrow modes: mixing frequency, low-pass cut-off and filter length of one's own;
+ * taps = 2 * (delay) + 1 */
+#define NFM_CENTER 2100.0    /* middle of 1900 Hz sync .. 2300 Hz white */
+fmdemod *fmdemod_new_ex(double fs, double center, double cutoff, int taps);
+/* the narrow-mode discriminator (MMSSTV narrow: 1600..2500 Hz band-pass) */
+fmdemod *fmdemod_new_narrow(double fs);
+double   fmdemod_center(const fmdemod *d);
 void     fmdemod_free(fmdemod *d);
 float    fmdemod_process(fmdemod *d, float x);
 int      fmdemod_delay(const fmdemod *d);
@@ -22,5 +29,7 @@ void     fmdemod_baseband(const fmdemod *d, float *re, float *im);
 float   *fm_demod_buffer(const float *x, long n, double fs);
 /* the same, also giving the complex baseband (2 floats per sample, malloc'd) */
 float   *fm_demod_buffer_ex(const float *x, long n, double fs, float **baseband);
+/* the same with the narrow-mode discriminator */
+float   *fm_demod_buffer_narrow(const float *x, long n, double fs, float **baseband);
 
 #endif

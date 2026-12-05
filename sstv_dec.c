@@ -58,6 +58,14 @@ int main(int argc, char **argv)
     float *f = fm_demod_buffer_ex(x, n, fs, &y);
     sstv_fbuf fb;
     if (sstv_fbuf_init(&fb, f, n, fs)) { fprintf(stderr, "out of memory\n"); return 1; }
+    /* the narrow modes (MP73-N ...) through their own, narrower discriminator */
+    float *ny;
+    float *nf = fm_demod_buffer_narrow(x, n, fs, &ny);
+    sstv_fbuf nfb;
+    if (sstv_fbuf_init(&nfb, nf, n, fs)) { fprintf(stderr, "out of memory\n"); return 1; }
+    nfb.fc = NFM_CENTER;
+    nfb.y = ny;
+    fb.nb = &nfb;
     /* weak-signal helpers: baseband for the sync matched filter, tone rows for the VIS */
     long nrow = (long)(n * 1000.0 / fs) + 2, first = -1;
     float *T = calloc((size_t)nrow * TS_NB, sizeof(float));
@@ -102,15 +110,18 @@ int main(int argc, char **argv)
                 m = sstv_mode_by_vis(v.code);
                 /* two flipped bits pass the parity: confirm with the sync pulses */
                 if (sstv_vis_resolve(&fb, &v, 1, &chk) == 1 && chk != m) {
-                    printf("\n[%6.1f s] VIS %d (%s) damaged by QRM, by the sync pulses: %s\n",
-                           v.img_start / fs, v.code, m->name, chk->name);
+                    printf("\n[%6.1f s] %s %d (%s) damaged by QRM, by the sync pulses: %s\n",
+                           v.img_start / fs, v.narrow ? "narrow header" : "VIS", v.code & 0xFF, m->name, chk->name);
                     m = chk;
                     v.complete = 0;
                     v.code = -3;
                 }
             }
             else if (sstv_vis_resolve(&fb, &v, 1, &m) != 1) m = NULL;
-            if (v.complete)
+            if (v.complete && v.narrow)
+                printf("\n[%6.1f s] narrow header %02X -> %s, offset %+.0f Hz\n",
+                       v.img_start / fs, v.code & 0xFF, m ? m->name : "unknown mode", v.offset);
+            else if (v.complete)
                 printf("\n[%6.1f s] VIS %d -> %s, offset %+.0f Hz\n",
                        v.img_start / fs, v.code, m ? m->name : "unknown mode", v.offset);
             else if (v.code != -3)
@@ -145,6 +156,9 @@ int main(int argc, char **argv)
     if (!count) printf("No SSTV picture found.\n");
 
     sstv_fbuf_free(&fb);
+    sstv_fbuf_free(&nfb);
+    free(nf);
+    free(ny);
     free(f);
     free(y);
     free(T);

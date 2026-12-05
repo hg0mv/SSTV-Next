@@ -3,8 +3,19 @@
 ## 1.1 (planned)
 
 - **FTPS** (FTP over TLS) for the picture upload, so the password and pictures are encrypted.
-- **Narrow SSTV modes** as in MMSSTV (MP73-N, MP110-N, MP140-N, MC110-N, MC140-N, MC180-N),
-  for bands with a narrow bandwidth such as 30 m (10.132 MHz USB is used for them).
+
+## 1.01 (test version)
+
+### New
+- **Narrow SSTV modes, MMSSTV compatible**: MP73-N, MP110-N, MP140-N (YCrCb) and MC110-N,
+  MC140-N, MC180-N (RGB), 320x256. Sync 1900 Hz, picture 2044-2300 Hz: the signal fits a
+  500 Hz filter, for narrow bands such as 30 m (10.132 MHz USB is used for them). Timings,
+  frequencies, colour conversion and the FSK header that replaces the VIS are taken from
+  the MMSSTV source code. Transmission: the Mode button (after the 29 modes). Reception:
+  automatic, from the header or from the 1900 Hz sync pulses, with a separate discriminator
+  for the narrow band (about 5 dB better on weak signals than the normal one). The FSK ID
+  after a narrow picture starts from 1900 Hz and the Tune button sends 2100 Hz in a narrow
+  mode, so the signal stays inside the 500 Hz.
 
 ## 1.0 (in preparation - the first stable release)
 
