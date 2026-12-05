@@ -81,6 +81,8 @@ static const sstv_mode modes[] = {
     { "Pasokon P7",  "p7",   115, 640, 496, 1, 0.0, PASOKON(10.417, 2.083, 266.667) },
     { "Robot 8 B/W", "bw8",     2, 160, 120, 1, 0.0, ROBOTBW(58.89709) },
     { "Robot 12 B/W","bw12",    6, 160, 120, 1, 0.0, ROBOTBW(92.0)     },
+    { "Robot 24 B/W","bw24",   10, 320, 240, 1, 0.0, ROBOTBW(92.0)     },   /* 600 lpm, 240 lines */
+    { "Robot 36 B/W","bw36",   14, 320, 240, 1, 0.0, ROBOTBW(142.0)    },   /* 400 lpm, 240 lines */
     { "FAX480",      "fax480", 85, 512, 480, 1, 0.0, FAX480          },
 };
 #define NMODES (int)(sizeof modes / sizeof modes[0])

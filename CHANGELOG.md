@@ -35,6 +35,8 @@
 - **Fast black-and-white modes**: Robot 8 B/W (8 s) and Robot 12 B/W (12 s), 160x120,
   sending and receiving, with VIS (2 and 6) or recognised from the sync pulses; timings as
   in MMSSTV and QSSTV. The transmit preview turns grey in these modes.
+- **Robot 24 B/W and Robot 36 B/W** (320x240, 600 and 400 lines per minute, VIS 10 and 14):
+  the slower black-and-white modes of the Robot 1200C, used in contests when signals are weak.
 - **Fades no longer split a picture**: when the signal is lost for 8 s and the same mode
   comes back in step, the picture continues instead of starting a new, half one.
 - **FTP upload**: every complete received picture (not the partial ones) is uploaded in the background to your own web

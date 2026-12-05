@@ -14,7 +14,7 @@
       amateur radio. It works through the sound card and controls the radio with Hamlib.
     </p>
     <ul>
-      <li>All 27 common analog modes: Robot (colour and fast B/W), Scottie, Martin, PD, Wraase, Pasokon, FAX480, with automatic mode detection</li>
+      <li>All 29 common analog modes: Robot (colour and fast B/W), Scottie, Martin, PD, Wraase, Pasokon, FAX480, with automatic mode detection</li>
       <li>Digital SSTV (HamDRM), compatible with EasyPal and QSSTV</li>
       <li>Weak-signal reception down to about 0 dB signal/noise ratio</li>
       <li>Repeated receptions of the same picture are combined into a cleaner picture</li>
