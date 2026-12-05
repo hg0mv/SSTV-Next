@@ -74,6 +74,7 @@ static live *lv;
 static char audio_devices[32][128];
 static int audio_device_count = 0, audio_device_selected = -1, audio_menu = 0;
 static char audio_status[160] = "Audio input not connected";
+static int audio_ok(void) { return !strncmp(audio_status, "Audio OK", 8) || !strncmp(audio_status, "Test input", 10); }
 static char test_wav[300] = "", tx_wav[300] = "";
 static double test_speed = 1.0;
 static pthread_mutex_t spec_mutex = PTHREAD_MUTEX_INITIALIZER;
@@ -932,9 +933,11 @@ static void draw_picture(void)
         ui_rrect_line(cx - 46, cy - 34, 92, 68, 10, c.grid, 1);
         static const col_t bars[3] = { 0xE5534B, 0x57AB5A, 0x539BF5 };
         for (int i = 0; i < 3; i++) ui_rrect(cx - 30, cy - 18 + i * 13, 60, 7, 3, bars[i], 0.85);
-        const char *m1 = "Waiting for an SSTV picture";
-        ui_text(F_TITLE, cx - ui_text_w(F_TITLE, m1) / 2, cy + 66, m1, c.text);
-        const char *m2 = "Automatic detection - all 29 analog modes and digital SSTV (HamDRM)";
+        int na = !audio_ok();
+        const char *m1 = na ? "No audio input selected" : "Waiting for an SSTV picture";
+        ui_text(F_TITLE, cx - ui_text_w(F_TITLE, m1) / 2, cy + 66, m1, na ? c.yellow : c.text);
+        const char *m2 = na ? "Click \"Choose audio input\" above and pick the sound card of your radio"
+                            : "Automatic detection - all 29 analog modes and digital SSTV (HamDRM)";
         ui_text(F_SMALL, cx - ui_text_w(F_SMALL, m2) / 2, cy + 88, m2, c.muted);
     }
     /* badges in the top margin */
@@ -1041,8 +1044,9 @@ static void draw_rx_status(void)
             if (s->state != LIVE_RX && ngal > 0 && !tx_active() && x < LX + LPW - 86) button(LX + LPW - 82, y + 10, 82, 26, "Reply", 0);
             else if (s->state != LIVE_RX && x < LX + LPW - ui_text_w(F_SMALL, "last picture") - 4) ui_text(F_SMALL, LX + LPW - ui_text_w(F_SMALL, "last picture") - 4, ty, "last picture", c.muted);
         } else {
-            ui_circle(x + 5, ty - 4, 4, c.accent2, 0.9);
-            ui_text(F_SMALL, x + 16, ty, "Idle - listening on all modes", c.muted);
+            int na = !audio_ok();
+            ui_circle(x + 5, ty - 4, 4, na ? c.yellow : c.accent2, 0.9);
+            ui_text(F_SMALL, x + 16, ty, na ? "Idle - no audio input" : "Idle - listening on all modes", c.muted);
         }
     }
     end_buf();
@@ -1198,10 +1202,9 @@ static void draw_tx_panel(void)
         ui_text_fit(F_REG, cx + 92 + nw, y + 47, cam_when, c.text, fw - 8 - nw);
     } else if (tx_nfiles) {
         const char *b = strrchr(tx_files[tx_idx], '/');
-        snprintf(fn, sizeof fn, "%d/%d", tx_idx + 1, tx_nfiles);
-        int nw = ui_text(F_SMALLB, cx + 84, y + 46, fn, c.muted);
-        ui_text_fit(F_REG, cx + 92 + nw, y + 47, b ? b + 1 : tx_files[tx_idx], c.text, fw - 16 - nw);
-    } else ui_text_fit(F_SMALL, cx + 84, y + 46, "test card - put pictures in the folder", c.muted, fw - 4);
+        (void)b; snprintf(fn, sizeof fn, "Picture %d of %d", tx_idx + 1, tx_nfiles);
+        ui_text_fit(F_SMALL, cx + 84, y + 46, fn, c.muted, fw - 4);
+    } else ui_text_fit(F_SMALL, cx + 84, y + 46, "No pictures yet", c.muted, fw - 4);
     ui_text(F_SMALL, cx, y + 85, "Mode", c.muted);
     button(cx + 44, y + 66, 120, 28, tx_name(), tx_is_drm());
     char dur[32];
@@ -1276,7 +1279,12 @@ static void draw_tx_panel(void)
     char msg[sizeof tx_msg];
     pthread_mutex_lock(&tx_msg_mutex); snprintf(msg, sizeof msg, "%s", tx_msg); pthread_mutex_unlock(&tx_msg_mutex);
     ui_text_fit(F_SMALL, cx, y + (on ? 230 : 256), msg, strstr(msg, "FAIL") ? c.red : c.yellow, cw);
-    { char d[300]; snprintf(d, sizeof d, "Folder  %s", short_path(cfg.tx_dir)); ui_text_fit(F_SMALL, x + 12, y + h - 10, d, c.muted, w - 24); }
+    { const char *nm = "Test card"; if (cam_mode == 0 && tx_nfiles) { const char *b = strrchr(tx_files[tx_idx], '/'); nm = b ? b + 1 : tx_files[tx_idx]; }
+      else if (cam_mode) nm = "Camera picture";
+      char d[300]; snprintf(d, sizeof d, "%s", short_path(cfg.tx_dir));
+      int dw = ui_text_w(F_SMALL, d);
+      ui_text_fit(F_REG, x + 12, y + h - 10, nm, c.text, w - 24 - dw - 20);
+      ui_text(F_SMALL, x + w - 12 - dw, y + h - 10, d, c.muted); }
     end_buf();
 }
 
@@ -1459,7 +1467,7 @@ static void log_box(int idx, int x, int y, int w, int h)
             x += ui_text(F_BOLD, x, ty, t, c.text) + 16;
             const char *band = band_of(atof(lg_freq));
             if (band[0]) x += chip(x, ly + 5, band, c.text, c.panel2) + 12;
-            ui_text_fit(F_SMALL, x, ty, cfg.call[0] ? cfg.call : "set your callsign: Radio", cfg.call[0] ? c.green : c.yellow, 404 + room - x);
+            ui_text_fit(F_SMALL, x, ty, cfg.call[0] ? cfg.call : "no callsign yet", cfg.call[0] ? c.green : c.yellow, 404 + room - x);
         }
     }
     button(width - 236, ly, 84, LB_H, "Log QSO", 1); button(width - 142, ly, 56, LB_H, "Clear", 0); button(width - 78, ly, 64, LB_H, "List", 0);
@@ -1942,7 +1950,6 @@ static void draw_status_bar(void)
     ui_text_fit(F_SMALL, 26, height - 8, audio_status, ok ? RGB(201, 209, 217) : c.yellow, width / 2 - 40);
     ui_circle(width / 2 - 10, height - 12.5, 4, rig_enabled ? c.green : c.muted, 1);
     ui_text_fit(F_SMALL, width / 2, height - 8, rig_status, rig_enabled ? RGB(201, 209, 217) : c.muted, width / 2 - 130);
-    ui_text(F_SMALL, width - 12 - ui_text_w(F_SMALL, APP), height - 8, APP, RGB(88, 96, 105));
     end_buf();
 }static void draw_rx_msg(void)
 {
@@ -1956,6 +1963,8 @@ static void draw_status_bar(void)
     ui_circle(x + 17, 59.5, 4.5, dot, 1);
     if (live) ui_circle(x + 17, 59.5, 8, dot, 0.18);
     const char *sm = txon ? NULL : scan_msg();
+    if (!txon && !audio_ok()) { ui_rrect_line(x, 43, w, 33, 16, RGB(120, 100, 40), 1); ui_circle(x + 17, 59.5, 4.5, c.yellow, 1);
+        ui_text_fit(F_REG, x + 31, 64, "No audio input - not listening", c.yellow, w - 44); end_buf(); return; }
     ui_text_fit(F_REG, x + 31, 64, txon ? "Transmitting - receiver muted" : sm ? sm : rx_st.msg,
                 txon ? c.tx : sm ? (scan_err[0] ? c.yellow : c.accent) : qrm ? c.yellow : c.text, w - 44);
     end_buf();
@@ -1971,7 +1980,7 @@ static void draw_logo(int x, int y)
 static void support_rect(int *x, int *w)
 {
     int right = width - 12;
-    if (cfg.call[0]) right -= ui_text_w(F_BOLD, cfg.call) + 26 + 8;
+    right -= ui_text_w(F_BOLD, cfg.call[0] ? cfg.call : "Set callsign") + 26 + 8;
     *w = ui_text_w(F_BOLD, "Support") + 28;
     *x = right - *w;
 }
@@ -1991,6 +2000,12 @@ static void draw(void)
         ui_rrect_line(width - w - 12, 7, w, 22, 11, RGB(46, 160, 67), 0.8);
         ui_circle(width - w - 1, 18, 3.5, c.green, 1);
         ui_text(F_BOLD, width - w + 6, 23, cfg.call, RGB(126, 231, 135));
+    } else {
+        int w = ui_text_w(F_BOLD, "Set callsign") + 26;
+        ui_rrect(width - w - 12, 7, w, 22, 11, RGB(56, 46, 16), 1);
+        ui_rrect_line(width - w - 12, 7, w, 22, 11, c.yellow, 0.8);
+        ui_circle(width - w - 1, 18, 3.5, c.yellow, 1);
+        ui_text(F_BOLD, width - w + 6, 23, "Set callsign", c.yellow);
     }
     int sx, sw; support_rect(&sx, &sw);              /* Support button: opens the Ko-fi page */
     ui_rrect(sx, 7, sw, 22, 11, RGB(58, 24, 36), 1);
@@ -2003,6 +2018,7 @@ static void draw(void)
     ui_fill(0, 93, width, 1, RGB(38, 45, 55));
     ui_text(F_SMALL, 16, 63, "Audio input", c.muted);
     button(104, 43, 260, 32, test_wav[0] ? "Test WAV input" : audio_menu ? "Select audio input" : (audio_device_selected >= 0 ? audio_devices[audio_device_selected] : "Choose audio input"), audio_menu);
+    if (!audio_ok() && !audio_menu) ui_rrect_line(102, 41, 264, 36, 8, c.yellow, 0.9);
     ui_text(F_SMALL, 378, 63, "RX mode", c.muted);
     button(440, 43, 140, 32, rx_force < 0 ? "Auto (all modes)" : sstv_mode_at(rx_force)->name, rx_force >= 0);
     button(590, 43, 100, 32, "Save now", 0);
@@ -2829,6 +2845,9 @@ int main(int argc, char **argv)
                 if (btn == 1) {
                     int sx, sw; support_rect(&sx, &sw);
                     if (hit(bx, by, sx, 7, sw, 22)) { open_url(SUPPORT_URL); continue; }
+                    if (!cfg.call[0] && !rig_dlg && !log_dlg && !ftp_dlg && !tx_active() && hit(bx, by, sx + sw + 8, 7, width - 12 - sx - sw - 8, 22)) {
+                        rig_dlg_open(); rig_focus = 0; draw(); continue;           /* "Set callsign" chip: Radio dialog, callsign field */
+                    }
                 }
                 if (log_bar_click(bx, by, btn)) { if (log_dlg) draw(); else { draw_log_bar(); draw_tx_panel(); flush_ui(); } continue; }
                 if (edit_mode && ed_click(bx, by, btn)) { if (!edit_mode) draw(); continue; }
