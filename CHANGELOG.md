@@ -2,6 +2,10 @@
 
 ## 1.1 (planned)
 
+- **Webcam pictures**: **Cam** (F3) in the transmit panel shows the camera's live picture
+  in the preview with the template; **Snap** keeps one, **Send** while live sends the newest
+  picture; right click: next camera. Linux V4L2 (MJPEG or YUYV), Windows Media Foundation
+  (loaded at run time, so the program still starts without it). No new libraries.
 - **FTPS** (FTP over TLS) for the picture upload, so the password and pictures are encrypted.
 
 ## 1.01 (test version)
@@ -16,6 +20,14 @@
   for the narrow band (about 5 dB better on weak signals than the normal one). The FSK ID
   after a narrow picture starts from 1900 Hz and the Tune button sends 2100 Hz in a narrow
   mode, so the signal stays inside the 500 Hz.
+
+### Changed
+- **Clearer first start**: without an audio input the status, the empty picture area and the
+  Idle line say so in yellow, and the *Choose audio input* button is outlined. Without a
+  callsign a yellow **Set callsign** chip in the header opens the Radio dialog.
+- Transmit panel: the full file name of the picture is shown under the preview (with the
+  folder), the row above shows "Picture 1 of 3". The version is no longer repeated in the
+  status bar.
 
 ## 1.0 (in preparation - the first stable release)
 

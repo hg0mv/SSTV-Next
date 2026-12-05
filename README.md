@@ -52,6 +52,8 @@ on-air reports are welcome.
   signal report).
 - **3D pictures**: one ordinary photo is turned into a red-cyan anaglyph for sending - the
   depth is estimated from the picture (sharp subject in front of the blurred background).
+- **Webcam pictures**: a live camera picture in the transmit preview (with the template),
+  **Snap** keeps one, **Send** sends it - Linux (V4L2) and Windows (Media Foundation).
 - **Rig control** via Hamlib rigctld (CAT frequency, PTT), own ADIF log.
 
 ## Installing on Ubuntu
@@ -244,6 +246,16 @@ Windows release, OpenJPEG `openjp2.dll` with `vcruntime140.dll`) are copied from
   **Tune** sends a steady 1500 Hz tone for 10 s at the same level as a picture, for the
   antenna tuner and for setting the drive (ALC) and power; click it again (**Stop**) or
   press Esc to end it earlier.
+- **Webcam** (the **Cam** button at the end of the picture row, or **F3**): the camera's
+  live picture goes into the transmit preview, cropped to the mode's size and with the
+  template on it (about 8 pictures a second). **Snap** (or F3 again) keeps the current
+  picture; **Send / F1** while the camera is live sends the newest picture. **Cam** goes
+  live again, `<` `>` go back to the files. With more than one camera, right click on the
+  button for the next one (the choice is kept, setting `camera`). Linux: any V4L2 camera
+  (`/dev/video*`) with MJPEG or YUYV pictures - the user has to be in the `video` group,
+  as on Ubuntu by default. Windows: Media Foundation (Windows 7 and later; the "N" editions
+  need the Media Feature Pack), and camera access has to be allowed for desktop apps in
+  Settings > Privacy > Camera. The camera is opened only while the preview is live.
 - **3D** (the button in the corner of the transmit preview): the background photo is turned
   into a red-cyan anaglyph - look at it with red-cyan glasses, red filter on the left eye.
   Click for the next depth (**3D 1** weak, **3D 2**, **3D 3** strong, off), right click /
@@ -359,6 +371,8 @@ SSTV Next collects nothing about you and has no telemetry. What it stores and se
   may show other people's callsigns, names or photos: if you publish them on the web,
   you are responsible for that page (in the EU, the GDPR applies to it), so add a privacy
   notice and remove a picture when its sender asks. Plain FTP is not encrypted.
+- **Webcam**: opened only after you press **Cam**, and closed on **Snap**; its pictures
+  stay in the program until you send one.
 - **Rig control** talks only to rigctld on this computer (127.0.0.1). The Support button
   and the contest links only open your web browser.
 
@@ -410,6 +424,7 @@ Tune button sends 2100 Hz in a narrow mode, so nothing leaves the 500 Hz.
 | `ftp.c` | background FTP upload of received pictures |
 | `contests.c` | SSTV contest calendar: list format, web download, built-in list |
 | `anaglyph.c` | 3D: depth estimated from one photo, stereo views, red-cyan anaglyph |
+| `camera.c` | webcam: V4L2 (Linux), Media Foundation (Windows), own thread |
 | `ui.c` | drawing layer: framebuffer, anti-aliased shapes, TrueType text |
 | `sstv_next.c` | the user interface |
 | `version.h` | the version number |
