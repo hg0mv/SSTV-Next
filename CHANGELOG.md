@@ -9,6 +9,12 @@
 - **FTPS** (FTP over TLS) for the picture upload, so the password and pictures are encrypted.
 - **Narrow SSTV modes** as in MMSSTV (MP73-N, MP110-N, MP140-N, MC110-N, MC140-N, MC180-N),
   for bands with a narrow bandwidth such as 30 m (10.132 MHz USB is used for them).
+- **Clearer first start**: without an audio input the status, the empty picture area and the
+  Idle line say so in yellow, and the *Choose audio input* button is outlined. Without a
+  callsign a yellow **Set callsign** chip in the header opens the Radio dialog.
+- Transmit panel: the full file name of the picture is shown under the preview (with the
+  folder), the row above shows "Picture 1 of 3". The version is no longer repeated in the
+  status bar.
 
 ## 1.0 (in preparation - the first stable release)
 
