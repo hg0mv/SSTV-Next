@@ -93,13 +93,16 @@ int main(int argc, char **argv)
         const sstv_mode *m = NULL;
 
         const sstv_mode *am = NULL;
+        /* the sync pulses win only if they start well before the header (a picture whose
+           header was missed); the narrow-mode header is 0.95 s long */
+        double hdr = have_vis && v.narrow ? 0.952 * fs : 0;
         if (forced && sstv_sync_find(&fb, forced, from, 0, &ts) &&
-            (!have_vis || ts < v.img_start - fs)) {
+            (!have_vis || ts < v.img_start - hdr - fs)) {
             m = forced;
             t0 = ts;
             printf("\n[%6.1f s] no VIS, from the sync pulses: %s\n", t0 / fs, m->name);
         } else if (!forced && sstv_auto_find(&fb, from, 0, &am, &ts) &&
-                   (!have_vis || ts < v.img_start - fs)) {
+                   (!have_vis || ts < v.img_start - hdr - fs)) {
             m = am;
             t0 = ts;
             printf("\n[%6.1f s] no VIS, recognised from the sync pulses: %s\n", t0 / fs, m->name);

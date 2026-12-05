@@ -947,6 +947,7 @@ int sstv_auto_find(const sstv_fbuf *b, long from, double off, const sstv_mode **
                 double k = floor(d / sp + 0.5);
                 if (k < 1 || fabs(d - k * sp) > 1.5 * ms + 0.003 * k * sp) continue;
                 if (fabs(p[j].len - sl) > ltol) continue;
+                if (nar && cnt == 1 && k != 1) break;   /* narrow: a train starts with two neighbours (not in the FSK header) */
                 cnt++; miss += (int)k - 1; last = j;
             }
             /* missing pulses cost: a Robot 72 train must not pass for Robot 36 with every other pulse missing */
