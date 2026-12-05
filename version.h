@@ -6,6 +6,6 @@
 #ifndef VERSION_H
 #define VERSION_H
 
-#define SSTVNEXT_VERSION "0.13"
+#define SSTVNEXT_VERSION "1.01"
 
 #endif

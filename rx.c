@@ -16,6 +16,8 @@ int sstv_fbuf_init(sstv_fbuf *b, const float *f, long n, double fs)
     b->f = f;
     b->n = n;
     b->fs = fs;
+    b->fc = FM_CENTER;
+    b->nb = NULL;
     b->T = NULL;
     b->y = NULL;
     b->tn = 0;
@@ -38,6 +40,9 @@ void sstv_fbuf_free(sstv_fbuf *b)
     free(b->Q);
     b->P = b->Q = NULL;
 }
+
+/* the buffer the modes of this kind are looked for in */
+static const sstv_fbuf *fb_for(const sstv_fbuf *b, int narrow) { return narrow && b->nb ? b->nb : b; }
 
 /* mean of f over sample range [a, c) */
 static double mean_rng(const sstv_fbuf *b, double a, double c)
@@ -161,6 +166,7 @@ static unsigned long long vis_candidates(int code, unsigned known)
     unsigned long long m = 0;
     int full = (known & 0xFF) == 0xFF, pok = full && parity7(code & 0x7F) == ((code >> 7) & 1);
     for (int i = 0; i < sstv_mode_count() && i < 64; i++) {
+        if (sstv_is_narrow(sstv_mode_at(i))) continue;          /* their VIS is the FSK header */
         int v = sstv_mode_at(i)->vis, bad = 0;
         for (int k = 0; k < 7; k++) if ((known >> k & 1) && ((v ^ code) >> k & 1)) bad++;
         if ((known >> 7 & 1) && !full && parity7(v) != ((code >> 7) & 1)) bad++;
@@ -213,6 +219,7 @@ static int vis_find_fm(const sstv_fbuf *b, long from, sstv_vis *v)
             }
         }
 
+        v->narrow = 0;
         v->offset = L - 1900.0;
         v->img_start = s + 300 * ms;
         v->cand = vis_candidates(code, known);
@@ -358,6 +365,7 @@ static int vis_find_tones(const sstv_fbuf *b, long from, sstv_vis *v)
         v->offset = TS_DF * (ob + d);
         v->img_start = b->t0f + (best + 300) * b->tstep;
         v->code = code & 0x7F;
+        v->narrow = 0;
         v->complete = 1;
         v->cand = vis_candidates(code, known);
         found = 1;
@@ -366,11 +374,137 @@ static int vis_find_tones(const sstv_fbuf *b, long from, sstv_vis *v)
     return found;
 }
 
+/* ------------------------------------------- narrow VIS (MMSSTV FSK) --- */
+
+/* MMSSTV narrow modes announce themselves with an FSK header instead of the VIS
+ * (MMSSTV Main.cpp ToTX, decoded in sstv.cpp CSSTVDEM, m_fskmode 16..18):
+ *   1900 Hz 300 ms, 2100 Hz 100 ms, 1900 Hz 22 ms start bit, then 4 characters of
+ *   6 bits, 22 ms a bit, LSB first, 1900 Hz = 1, 2100 Hz = 0:
+ *   0x2D, 0x15, mode byte, mode byte ^ 0x15. The first line starts right after it.
+ * s = sample where the start bit begins. Returns the error (>= 0) or -1. bits: the 24
+ * data bits, known: which of them could be read. */
+#define NV_BIT 22.0
+static double nvis_eval(const sstv_fbuf *b, double s, unsigned *bits, unsigned *known, double *lead, double *gap,
+                        float *tmp)
+{
+    double ms = b->fs / 1000.0;
+    if (s - 402 * ms < 0 || s + (NV_BIT * 25 + 2) * ms >= b->n) return -1;
+    /* cheap pre-check on the means: a 1900 Hz-ish leader, then ~200 Hz higher for 100 ms */
+    double ml = mean_rng(b, s - 380 * ms, s - 120 * ms), mg = mean_rng(b, s - 85 * ms, s - 15 * ms);
+    if (!(ml > 1650 && ml < 2150) || !(mg - ml > 110 && mg - ml < 290)) return -1;
+    double L = median_rng(b, s - 380 * ms, s - 110 * ms, tmp);
+    double G = median_rng(b, s - 90 * ms, s - 8 * ms, tmp);
+    if (!(fabs(L - 1900) <= 250) || fabs(G - L - 200) > 50) return -1;
+    {   /* the leader must mostly be one tone */
+        long i0 = (long)(s - 380 * ms), i1 = (long)(s - 110 * ms), in = 0;
+        for (long i = i0; i < i1; i++) in += fabsf(b->f[i] - (float)L) <= 80.0f;
+        if (in * 2 < i1 - i0) return -1;
+    }
+    double one = 0.5 * (L + G - 200), mid = one + 100, e = 0;     /* 1900 Hz, 2000 Hz corrected */
+    double d = median_rng(b, s + 4 * ms, s + 18 * ms, tmp) - one;   /* start bit */
+    if (fabs(d) > 60) return -1;
+    e += d * d;
+    unsigned bt = 0, kn = 0;
+    for (int i = 0; i < 24; i++) {
+        double t0 = NV_BIT * (i + 1);
+        d = median_rng(b, s + (t0 + 5) * ms, s + (t0 + NV_BIT - 5) * ms, tmp) - mid;   /* 1: -100 Hz */
+        double dev = fabs(d) - 100.0;
+        if (fabs(dev) <= 60) { kn |= 1u << i; e += dev * dev; if (d < 0) bt |= 1u << i; }
+        else e += 60 * 60;
+    }
+    *bits = bt; *known = kn; *lead = L; *gap = G;
+    return e;
+}
+
+/* the first two characters must be 0x2D 0x15: at least 9 of their 12 bits readable, at most one wrong */
+static int nvis_header_err(unsigned bits, unsigned known)
+{
+    unsigned kh = known & 0xFFF;
+    return __builtin_popcount((bits ^ (0x2D | 0x15 << 6)) & kh);
+}
+static int nvis_header_ok(unsigned bits, unsigned known)
+{
+    return __builtin_popcount(known & 0xFFF) >= 9 && nvis_header_err(bits, known) <= 1;
+}
+
+static int vis_find_narrow(const sstv_fbuf *b, long from, sstv_vis *v)
+{
+    b = fb_for(b, 1);
+    double ms = b->fs / 1000.0;
+    float *tmp = malloc((size_t)(300 * ms + 8) * sizeof(float));
+    int found = 0;
+    for (long s = from + (long)(402 * ms); s + (long)((NV_BIT * 25 + 2) * ms) < b->n; s++) {
+        unsigned bits, known;
+        double L, G;
+        if (nvis_eval(b, s, &bits, &known, &L, &G, tmp) < 0 || !nvis_header_ok(bits, known)) continue;
+        /* exact position: the 2100 -> 1900 Hz edge and the readable bits, clipped error over +-12 ms */
+        long best = s;
+        double bc = 1e300;
+        for (long t = s - (long)(12 * ms); t <= s + (long)(12 * ms); t++) {
+            double one = 0.5 * (L + G - 200), cst = 0;
+            for (long i = t - (long)(30 * ms); i < t; i++) cst += fmin(fabs(b->f[i] - G), 150.0);
+            for (long i = t; i < t + (long)(NV_BIT * ms); i++) cst += fmin(fabs(b->f[i] - one), 150.0);
+            for (int k = 0; k < 24; k++) {
+                if (!(known >> k & 1)) continue;
+                double fk = (bits >> k & 1) ? one : one + 200;
+                long i0 = t + (long)(NV_BIT * (k + 1) * ms), i1 = t + (long)(NV_BIT * (k + 2) * ms);
+                for (long i = i0; i < i1; i++) cst += fmin(fabs(b->f[i] - fk), 150.0);
+            }
+            if (cst < bc) { bc = cst; best = t; }
+        }
+        {
+            unsigned b2, k2; double L2, G2;
+            if (nvis_eval(b, best, &b2, &k2, &L2, &G2, tmp) >= 0 && __builtin_popcount(k2) >= __builtin_popcount(known)) {
+                s = best; bits = b2; known = k2; L = L2; G = G2;
+            } else if (best != s) {
+                s = best;                     /* the edge fit wins; keep the bits read at s */
+            }
+        }
+        int c2 = bits >> 12 & 0x3F, c3 = bits >> 18 & 0x3F;
+        if (!nvis_header_ok(bits, known)) { s += (long)(12 * ms); continue; }    /* not this header */
+        int herr = nvis_header_err(bits, known);
+        const sstv_mode *m = sstv_mode_by_vis(SSTV_NARROW_VIS | c2);
+        int full = known == 0xFFFFFF && herr == 0;
+        v->narrow = 1;
+        v->offset = 0.5 * ((L - 1900.0) + (G - 2100.0));
+        v->img_start = s + NV_BIT * 25 * ms;
+        v->complete = full && c3 == (c2 ^ 0x15) && m && sstv_is_narrow(m);
+        v->code = v->complete ? (SSTV_NARROW_VIS | c2) : -1;
+        v->cand = 0;
+        for (int i = 0; i < sstv_mode_count() && i < 64; i++) {
+            const sstv_mode *q = sstv_mode_at(i);
+            if (!sstv_is_narrow(q)) continue;
+            int mb = q->vis & 0x3F, ok = 1;
+            if (((mb ^ c2) & (known >> 12) & 0x3F) || ((mb ^ 0x15 ^ c3) & (known >> 18) & 0x3F)) ok = 0;
+            if (ok || !v->complete) v->cand |= ok ? 1ull << i : 0;
+        }
+        found = 1;
+        break;
+    }
+    free(tmp);
+    return found;
+}
+
 /* The VIS is looked for on the FM discriminator (exact timing, robust to voice QRM)
- * and on the tone powers (works on much weaker signals); the earlier header wins. */
+ * and on the tone powers (works on much weaker signals); the earlier header wins.
+ * The FSK header of the narrow modes is looked for too. */
+static int vis_find_wide(const sstv_fbuf *b, long from, sstv_vis *v);
+
 int sstv_vis_find(const sstv_fbuf *b, long from, sstv_vis *v)
 {
-    sstv_vis a, t;
+    sstv_vis w, n;
+    /* the FSK header is 952 ms long, the VIS 610 ms: the live receiver looks again from
+     * 650 ms before the newest audio, so the narrow search starts that much earlier */
+    long nfrom = from - (long)(0.650 * b->fs);
+    int fw = vis_find_wide(b, from, &w), fn = vis_find_narrow(b, nfrom < 0 ? 0 : nfrom, &n);
+    if (fn && (!fw || n.img_start < w.img_start)) { *v = n; return 1; }
+    if (fw) *v = w;
+    return fw;
+}
+
+static int vis_find_wide(const sstv_fbuf *b, long from, sstv_vis *v)
+{
+    sstv_vis a = {0}, t = {0};
     int fa = vis_find_fm(b, from, &a), ft = vis_find_tones(b, from, &t);
     if (getenv("SSTV_DEBUG") && ft) fprintf(stderr, "tone VIS %d at %.0f off %+.1f (fm %d %.0f)\n", t.code, t.img_start, t.offset, fa ? a.code : -9, fa ? a.img_start : 0);
     if (!fa && !ft) return 0;
@@ -402,12 +536,12 @@ typedef struct {
  * W samples starting at r0 + i, |sum of the baseband turned to 1200 Hz|^2 / (W * energy).
  * 1 for a clean sync pulse, ~1/(W * 2 kHz) for noise; keeps working far below the FM
  * threshold, where the discriminator only gives clicks. NULL if there is no baseband. */
-static float *tone_sync(const sstv_fbuf *b, long r0, long r1, int W, double off)
+static float *tone_sync(const sstv_fbuf *b, long r0, long r1, int W, double off, double fsync)
 {
     long nr = r1 - r0;
     if (!b->y || nr <= W || W < 1) return NULL;
     float *zr = malloc((size_t)nr * sizeof(float)), *zi = malloc((size_t)nr * sizeof(float));
-    double w = -2 * M_PI * (SSTV_F_SYNC + off - FM_CENTER) / b->fs;
+    double w = -2 * M_PI * (fsync + off - b->fc) / b->fs;
     double pr = 1, pi = 0, cr = cos(w), ci = sin(w);
     for (long i = 0; i < nr; i++) {
         double yr = b->y[2 * (r0 + i)], yi = b->y[2 * (r0 + i) + 1];
@@ -447,10 +581,10 @@ static float *tone_sync(const sstv_fbuf *b, long r0, long r1, int W, double off)
 
 /* |sum of the baseband turned to 1200 Hz + off|^2 / (len * energy) over [p, p+len): 1 for a
  * clean tone, -1 if outside the buffer */
-static double sync_purity(const sstv_fbuf *b, long p, int len, double off)
+static double sync_purity(const sstv_fbuf *b, long p, int len, double off, double fsync)
 {
     if (!b->y || p < 0 || p + len > b->n || len < 4) return -1;
-    double w = -2 * M_PI * (SSTV_F_SYNC + off - FM_CENTER) / b->fs, cr = 0, ci = 0, e = 0;
+    double w = -2 * M_PI * (fsync + off - b->fc) / b->fs, cr = 0, ci = 0, e = 0;
     for (int i = 0; i < len; i++) {
         double yr = b->y[2 * (p + i)], yi = b->y[2 * (p + i) + 1], c = cos(w * i), s = sin(w * i);
         cr += yr * c - yi * s;
@@ -464,13 +598,13 @@ static double sync_purity(const sstv_fbuf *b, long p, int len, double off)
  * the pulses (starting at p[i], len samples each), peaks at the true offset. Unlike the
  * mean of the discriminator's frequency it is not pulled towards the middle of the band
  * by noise. NAN: no baseband or no clear peak. */
-static double sync_spectrum_offset(const sstv_fbuf *b, const double *p, int n, int len)
+static double sync_spectrum_offset(const sstv_fbuf *b, const double *p, int n, int len, double fsync)
 {
     if (!b->y || n < 8 || len < 8) return NAN;
     enum { NF = 141 };                              /* -350 .. +350 Hz in 5 Hz steps */
     double P[NF];
     for (int k = 0; k < NF; k++) {
-        double f = -350 + 5.0 * k, w = -2 * M_PI * (SSTV_F_SYNC + f - FM_CENTER) / b->fs;
+        double f = -350 + 5.0 * k, w = -2 * M_PI * (fsync + f - b->fc) / b->fs;
         double sr = cos(w), si = sin(w), acc = 0;
         for (int i = 0; i < n; i++) {
             long q = (long)lround(p[i]);
@@ -514,7 +648,9 @@ static double purity_snr(double v, int len, double fs)
     return 10 * log10(x / (1 - x) * PURITY_B / 2500.0) - 2.0;     /* -2 dB: calibration */
 }
 
-static void syncbox_init(syncbox *sb, const sstv_fbuf *b, long r0, long r1, int W, double off)
+/* fsync, fblack: the sync and black frequencies of the mode (wide 1200/1500, narrow 1900/2044) */
+static void syncbox_init(syncbox *sb, const sstv_fbuf *b, long r0, long r1, int W, double off,
+                         double fsync, double fblack)
 {
     if (r0 < 0) r0 = 0;
     if (r1 > b->n) r1 = b->n;
@@ -525,12 +661,12 @@ static void syncbox_init(syncbox *sb, const sstv_fbuf *b, long r0, long r1, int 
     sb->S = malloc((size_t)(r1 - r0 + 1) * sizeof(double));
     sb->S[0] = 0;
     for (long i = r0; i < r1; i++) {
-        double x = (SSTV_F_BLACK + off - b->f[i]) / 300.0;
+        double x = (fblack + off - b->f[i]) / (fblack - fsync);
         if (x < 0) x = 0;
         if (x > 1) x = 1;
         sb->S[i - r0 + 1] = sb->S[i - r0] + x;
     }
-    sb->V = tone_sync(b, r0, r1, W, off);
+    sb->V = tone_sync(b, r0, r1, W, off, fsync);
 }
 
 static void syncbox_free(syncbox *sb) { free(sb->S); free(sb->V); sb->S = NULL; sb->V = NULL; }
@@ -567,12 +703,13 @@ static long syncbox_peak(const syncbox *sb, long lo, long hi, double *val)
 
 int sstv_sync_find(const sstv_fbuf *b, const sstv_mode *m, long from, double off, double *t0)
 {
+    b = fb_for(b, sstv_is_narrow(m));
     double ms = b->fs / 1000.0, Ln = sstv_line_ms(m) * ms;
     int si = sstv_sync_seg(m);
     int W = (int)lround(m->seg[si].ms * ms);
     if (W < 1) W = 1;
     syncbox sb;
-    syncbox_init(&sb, b, from, b->n, W, off);
+    syncbox_init(&sb, b, from, b->n, W, off, sstv_f_sync(m), sstv_f_black(m));
 
     int found = 0;
     for (long p = from; p + (long)(3 * Ln) < b->n; p++) {
@@ -619,13 +756,17 @@ static double sync_fit(const syncbox *sb, const sstv_mode *m, double t0, double 
 
 int sstv_vis_resolve(const sstv_fbuf *b, const sstv_vis *v, int final, const sstv_mode **out)
 {
+    b = fb_for(b, v->narrow);
     /* Every mode is scored on its sync pulses; the readable VIS bits only give a
      * bonus, because a strong voice burst can also flip a bit, not just blur it. */
     double ms = b->fs / 1000.0, t0 = v->img_start, need = 0;
     int nm = sstv_mode_count() < 64 ? sstv_mode_count() : 64;
-    int all = (v->cand & (~0ull >> (64 - nm))) == (~0ull >> (64 - nm));
+    unsigned long long cls = 0;                                 /* the modes of this kind of VIS */
+    for (int i = 0; i < nm; i++) if (sstv_is_narrow(sstv_mode_at(i)) == !!v->narrow) cls |= 1ull << i;
+    int all = (v->cand & cls) == cls;
     for (int i = 0; i < nm; i++) {
         const sstv_mode *m = sstv_mode_at(i);
+        if (!(cls >> i & 1)) continue;
         double e = (m->pre_sync_ms + 6 * sstv_line_ms(m)) * ms + 20 * ms;
         if (e > need) need = e;
     }
@@ -634,12 +775,15 @@ int sstv_vis_resolve(const sstv_fbuf *b, const sstv_vis *v, int final, const sst
         need = b->n - t0;
     }
     syncbox sb;
-    int W = (int)lround(4.5 * ms);                              /* shortest sync (Martin 4.86 ms) */
-    syncbox_init(&sb, b, (long)(t0 - 20 * ms), (long)(t0 + need + 20 * ms), W, v->offset);
+    /* shortest sync: Martin 4.86 ms; narrow: MC-N 8 ms */
+    int W = (int)lround((v->narrow ? 7.5 : 4.5) * ms);
+    syncbox_init(&sb, b, (long)(t0 - 20 * ms), (long)(t0 + need + 20 * ms), W, v->offset,
+                 v->narrow ? SSTV_N_SYNC : SSTV_F_SYNC, v->narrow ? SSTV_N_BLACK : SSTV_F_BLACK);
     const sstv_mode *best = NULL;
     double bs = -1e9, bfit = -1;
     for (int i = 0; i < nm; i++) {
         const sstv_mode *m = sstv_mode_at(i);
+        if (!(cls >> i & 1)) continue;
         int K = 6;
         while (K > 3 && (m->pre_sync_ms + K * sstv_line_ms(m)) * ms > need) K--;
         if ((m->pre_sync_ms + K * sstv_line_ms(m)) * ms > need + 20 * ms) continue;   /* too little audio for it */
@@ -660,17 +804,20 @@ int sstv_vis_resolve(const sstv_fbuf *b, const sstv_vis *v, int final, const sst
  * regular train of them whose spacing and pulse length match a mode. */
 typedef struct { long s; double len; } pulse;
 
-static int find_pulses(const sstv_fbuf *b, long from, double off, pulse *p, int maxp)
+static int find_pulses(const sstv_fbuf *b, long from, double off, int narrow, pulse *p, int maxp)
 {
-    double ms = b->fs / 1000.0, thr = 1350.0 + off;
+    /* wide: below 1350 Hz; narrow: 1900 Hz sync between 1800 Hz and the 2044 Hz black level */
+    double ms = b->fs / 1000.0, thr = (narrow ? 1972.0 : 1350.0) + off, lo = narrow ? 1800.0 + off : -1e9;
     long h = (long)(0.5 * ms) + 1, start = -1;
     int np = 0;
     for (long i = from + h; i < b->n - h && np < maxp; i++) {
-        int in = (b->P[i + h] - b->P[i - h]) / (2 * h) < thr;     /* 1 ms average */
+        double a = (b->P[i + h] - b->P[i - h]) / (2 * h);         /* 1 ms average */
+        int in = a < thr && a > lo;
         if (in && start < 0) start = i;
         else if (!in && start >= 0) {
             double len = (double)(i - start);
-            if (len >= 3.5 * ms && len <= 24 * ms) { p[np].s = start; p[np].len = len; np++; }
+            /* narrow modes: 8 or 9 ms syncs only - dark picture parts dip below 1972 Hz in noise */
+            if (narrow ? len >= 5.5 * ms && len <= 14 * ms : len >= 3.5 * ms && len <= 24 * ms) { p[np].s = start; p[np].len = len; np++; }
             start = -1;
         }
     }
@@ -697,12 +844,15 @@ static double tone_error(const sstv_fbuf *b, const sstv_mode *m, double ls, doub
  * of their peak give the pulse: a window of W is half-power 0.29 W before the start and
  * 0.71 W before the end. Where both finders saw a pulse, the discriminator's wins unless
  * it is only a fragment (clicks cut it). */
-static int find_pulses_tone(const sstv_fbuf *b, long from, double off, pulse *p, int np, int maxp)
+static int find_pulses_tone(const sstv_fbuf *b, long from, double off, double fsync, pulse *p, int np, int maxp)
 {
     double ms = b->fs / 1000.0;
-    int W = (int)lround(4 * ms);
+    /* narrow: 7 ms, so that the 2044 Hz black level, only 144 Hz away, does not pass for sync */
+    int nar = fsync == SSTV_N_SYNC;
+    int W = (int)lround((nar ? 7 : 4) * ms);
+    double lmin = (nar ? 5.5 : 3.5) * ms, lmax = (nar ? 14 : 24) * ms;
     if (from < 0) from = 0;
-    float *V = tone_sync(b, from, b->n, W, off);
+    float *V = tone_sync(b, from, b->n, W, off, fsync);
     if (!V) return np;
     long nr = b->n - from - W;
     pulse *q = malloc((size_t)maxp * sizeof *q);
@@ -717,7 +867,7 @@ static int find_pulses_tone(const sstv_fbuf *b, long from, double off, pulse *p,
         while (z > a && V[z - 1] < 0.5f * mx) z--;
         double st = from + a + 0.29 * W, len = (z - a) + 0.41 * W;
         i = e;
-        if (len < 3.5 * ms || len > 24 * ms) continue;
+        if (len < lmin || len > lmax) continue;
         /* a pulse, not a fluttering carrier near 1200 Hz: little of it just before and after */
         long g = (long)lround(3 * ms), b0 = a - W - g, a1 = z + W;
         if (b0 < 0 || a1 + g > nr) continue;
@@ -755,26 +905,39 @@ static int find_pulses_tone(const sstv_fbuf *b, long from, double off, pulse *p,
 int sstv_auto_find(const sstv_fbuf *b, long from, double off, const sstv_mode **mode, double *t0)
 {
     enum { MAXP = 4096 };
-    pulse *p = malloc(MAXP * sizeof *p);
-    int np = find_pulses(b, from, off, p, MAXP);
-    np = find_pulses_tone(b, from, off, p, np, MAXP);
+    pulse *pw = malloc(2 * MAXP * sizeof *pw), *pn = pw + MAXP, *p = pw;   /* wide, narrow sync pulses */
+    int npw = find_pulses(b, from, off, 0, pw, MAXP);
+    npw = find_pulses_tone(b, from, off, SSTV_F_SYNC, pw, npw, MAXP);
+    const sstv_fbuf *bn = fb_for(b, 1);
+    int npn = find_pulses(bn, from, off, 1, pn, MAXP);
+    npn = find_pulses_tone(bn, from, off, SSTV_N_SYNC, pn, npn, MAXP);
+    int np = npw;
     double ms = b->fs / 1000.0;
+    if (getenv("SSTV_DEBUG")) {
+        fprintf(stderr, "auto from %ld: %d wide, %d narrow pulses\n", from, npw, npn);
+    }
     const sstv_mode *best = NULL;
     int bestn = 0, bestfirst = -1;
+    pulse *bestp = pw;
     double bestscore = 7.0;          /* at least ~8 clean periods */
 
     for (int mi = 0; mi < sstv_mode_count(); mi++) {
         const sstv_mode *m = sstv_mode_at(mi);
+        int nar = sstv_is_narrow(m);
         /* same timing as an earlier mode (S3 = S1 ...): cannot be told apart without VIS */
         int dup = 0;
         for (int k = 0; k < mi && !dup; k++) {
             const sstv_mode *o = sstv_mode_at(k);
-            dup = fabs(sstv_line_ms(o) - sstv_line_ms(m)) < 0.01 && sstv_sync_count(o) == sstv_sync_count(m) && o->height >= m->height;
+            dup = sstv_is_narrow(o) == nar && fabs(sstv_line_ms(o) - sstv_line_ms(m)) < 0.01 && sstv_sync_count(o) == sstv_sync_count(m) && o->height >= m->height;
         }
         if (dup) continue;
+        p = nar ? pn : pw;
+        np = nar ? npn : npw;
         double sp = sstv_line_ms(m) * ms / sstv_sync_count(m);
         double sl = m->seg[sstv_sync_seg(m)].ms * ms;
-        double ltol = fmax(1.5 * ms, 0.35 * sl);
+        /* narrow: the narrow discriminator's longer filter and the black level close by
+           make the pulses look ~3 ms longer; the period tells MC (8 ms) from MP (9 ms) anyway */
+        double ltol = nar ? 4.5 * ms : fmax(1.5 * ms, 0.35 * sl);
         for (int i = 0; i < np; i++) {
             if (fabs(p[i].len - sl) > ltol) continue;
             int cnt = 1, last = i, miss = 0;
@@ -784,17 +947,30 @@ int sstv_auto_find(const sstv_fbuf *b, long from, double off, const sstv_mode **
                 double k = floor(d / sp + 0.5);
                 if (k < 1 || fabs(d - k * sp) > 1.5 * ms + 0.003 * k * sp) continue;
                 if (fabs(p[j].len - sl) > ltol) continue;
+                if (nar && cnt == 1 && k != 1) break;   /* narrow: a train starts with two neighbours (not in the FSK header) */
                 cnt++; miss += (int)k - 1; last = j;
             }
             /* missing pulses cost: a Robot 72 train must not pass for Robot 36 with every other pulse missing */
             double score = cnt - 0.7 * miss;
-            if (cnt >= 10 && score > bestscore) { bestscore = score; bestn = cnt; best = m; bestfirst = i; }
+            if (nar && cnt >= 10) {
+                /* narrow: MP110-N lines (858 ms) are two MC110-N lines (428.5 ms) plus 1 ms - pulses
+                   half way between the ones of the train say that it is the faster mode */
+                int extra = 0;
+                for (int j = i + 1; j < last; j++) {
+                    double d = (double)(p[j].s - p[i].s), k = floor(d / sp);
+                    if (fabs(d - (k + 0.5) * sp) < 1.5 * ms + 0.003 * k * sp) extra++;
+                }
+                score -= extra;
+            }
+            if (cnt >= 10 && score > bestscore) { bestscore = score; bestn = cnt; best = m; bestfirst = i; bestp = p; }
+            if (getenv("SSTV_DEBUG") && cnt >= 5) fprintf(stderr, "  auto %-10s pulse %ld cnt %d miss %d score %.1f\n", m->name, p[i].s, cnt, miss, score);
             if (cnt >= 10) break;           /* first good train of this mode is enough */
         }
     }
     int ok = 0;
     if (best && bestn >= 10) {
         const sstv_mode *m = best;
+        p = bestp;
         double ps = (double)p[bestfirst].s;
         int si = sstv_sync_seg(m), ns = sstv_sync_count(m);
         double ls = ps - sstv_seg_start_ms(m, si) * ms;           /* pulse = first sync of a line */
@@ -814,7 +990,7 @@ int sstv_auto_find(const sstv_fbuf *b, long from, double off, const sstv_mode **
         while (*t0 < 0) *t0 += sstv_line_ms(m) * ms;
         ok = 1;
     }
-    free(p);
+    free(pw);
     return ok;
 }
 
@@ -908,6 +1084,7 @@ image *sstv_decode(const sstv_fbuf *b, const sstv_mode *m, double t0, double off
 
 image *sstv_decode_ex(const sstv_fbuf *b, const sstv_mode *m, double t0, double off, int flags, sstv_rxinfo *info)
 {
+    b = fb_for(b, sstv_is_narrow(m));
     double ms = b->fs / 1000.0;
     double Ln = sstv_line_ms(m) * ms;              /* nominal line, samples */
     int si = sstv_sync_seg(m), H = sstv_nlines(m), Wd = m->width;   /* H: transmitted lines */
@@ -916,9 +1093,12 @@ image *sstv_decode_ex(const sstv_fbuf *b, const sstv_mode *m, double t0, double 
     if (W < 1) W = 1;
 
     syncbox sb;
-    int measure_off = isnan(off);              /* no VIS: measure the mistuning on the sync pulses */
-    if (measure_off) off = 0;
-    syncbox_init(&sb, b, (long)(t0 - 50 * ms), (long)(t0 + (H + 2) * Ln * 1.02), W, off);
+    /* no VIS: measure the mistuning on the sync pulses. Narrow modes: always, as 1 Hz is a grey
+     * level there and noise pulls the 1900 Hz leader of their header towards the band centre */
+    int vis_off = !isnan(off), measure_off = !vis_off || sstv_is_narrow(m);
+    if (!vis_off) off = 0;
+    double fsync = sstv_f_sync(m), fblack = sstv_f_black(m), fwhite = sstv_f_white(m);
+    syncbox_init(&sb, b, (long)(t0 - 50 * ms), (long)(t0 + (H + 2) * Ln * 1.02), W, off, fsync, fblack);
 
     /* model: sync of line k starts at a + bb*k */
     double a = t0 + (m->pre_sync_ms + sync_in_line) * ms, bb = Ln;
@@ -986,10 +1166,10 @@ image *sstv_decode_ex(const sstv_fbuf *b, const sstv_mode *m, double t0, double 
             double v = mean_rng(b, T[i] + 0.2 * W, T[i] + 0.8 * W);
             if (!isnan(v)) { acc += v; cnt++; }
         }
-        double so = sync_spectrum_offset(b, ps, nps, len);
+        double so = sync_spectrum_offset(b, ps, nps, len, fsync);
         free(ps);
         if (!isnan(so)) off = so;
-        else if (cnt >= 8) off = acc / cnt - SSTV_F_SYNC;
+        else if (cnt >= 8 && !vis_off) off = acc / cnt - fsync;
     }
     /* signal/noise: how pure the 1200 Hz tone is in the middle of the fitted sync pulses */
     double snr = NAN;
@@ -1000,7 +1180,7 @@ image *sstv_decode_ex(const sstv_fbuf *b, const sstv_mode *m, double t0, double 
         int nv = 0;
         for (int i = 0; i < np; i++) {
             if (fabs(T[i] - (a + bb * K[i])) > 1.5 * ms) continue;
-            double v = sync_purity(b, (long)lround(a + bb * K[i] + 0.1 * W), len, off);
+            double v = sync_purity(b, (long)lround(a + bb * K[i] + 0.1 * W), len, off, fsync);
             if (v >= 0) pv[nv++] = v;
         }
         if (nv >= 8) snr = purity_snr(median_d(pv, nv), len, b->fs);
@@ -1015,7 +1195,7 @@ image *sstv_decode_ex(const sstv_fbuf *b, const sstv_mode *m, double t0, double 
         if (len > max) len = max;
         nlq = H < (int)sizeof info->lq ? H : (int)sizeof info->lq;
         for (int k = 0; k < nlq; k++) {
-            double v = sync_purity(b, (long)lround(a + bb * k + 0.1 * W), len, off);
+            double v = sync_purity(b, (long)lround(a + bb * k + 0.1 * W), len, off, fsync);
             if (v < 0) continue;
             double d = purity_snr(v, len, b->fs);
             int q = (int)lround(d) + 20;
@@ -1044,7 +1224,7 @@ image *sstv_decode_ex(const sstv_fbuf *b, const sstv_mode *m, double t0, double 
             for (int x = 0; x < Wd; x++) {
                 double f = avg_frac(b, st0 + x * pd, st0 + (x + 1) * pd);
                 if (isnan(f)) continue;                   /* not received yet: keep black */
-                double v = (f - off - SSTV_F_BLACK) * 255.0 / (SSTV_F_WHITE - SSTV_F_BLACK);
+                double v = (f - off - fblack) * 255.0 / (fwhite - fblack);
                 unsigned char u = (unsigned char)(v < 0 ? 0 : v > 255 ? 255 : v + 0.5);
                 /* luma/RGB scan belongs to one row; PD chroma is shared by all rows */
                 for (int rr = 0; rr < m->rows; rr++) {
@@ -1077,7 +1257,7 @@ image *sstv_decode_ex(const sstv_fbuf *b, const sstv_mode *m, double t0, double 
     image *img = image_new(Wd, m->height);
     for (size_t i = 0; i < plane; i++) {
         unsigned char *px = img->px + i * 3;
-        if (ycc) sstv_ycc_to_rgb(pl[i], pl[plane + i], pl[2 * plane + i], px);
+        if (ycc) sstv_mode_ycc_to_rgb(m, pl[i], pl[plane + i], pl[2 * plane + i], px);
         else { px[0] = pl[i]; px[1] = pl[plane + i]; px[2] = pl[2 * plane + i]; }
     }
     free(pl);
