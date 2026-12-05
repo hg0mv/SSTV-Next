@@ -1,7 +1,7 @@
 SSTV Next - Windows version
 ===========================
 
-Analog (27 modes) and digital (HamDRM, EasyPal / QSSTV compatible) SSTV transceiver.
+Analog (29 modes) and digital (HamDRM, EasyPal / QSSTV compatible) SSTV transceiver.
 
 Installation
 ------------
@@ -28,7 +28,8 @@ Where the files are
   received pictures:     C:\Users\<name>\sstv\rx      (digital files: ...\rx\digital)
   pictures to send:      C:\Users\<name>\sstv\tx
   settings:              C:\Users\<name>\.config\sstvnext   (templates: ...\templates)
-  log:                   C:\Users\<name>\digipan_log.adi    (shared with DigiPan Next)
+  log:                   C:\Users\<name>\sstvnext_log.adi   (SSTV QSOs copied once from
+                         DigiPan Next's digipan_log.adi on the first start)
 
 Using the program is the same as on Linux (see README.md).
 
@@ -42,9 +43,9 @@ Contents
                            source: https://github.com/Hamlib/Hamlib
   openjp2.dll, vcruntime140.dll   OpenJPEG 2.5.3 (BSD license) for JPEG 2000 pictures
 
-Known limitation: the Windows version was tested under Wine (reception from WAV,
-transmission to WAV, rig control with the Hamlib dummy rig, digital and analog decoding);
-it has not yet run on real Windows hardware with a real sound card.
+Tested under Wine (reception from WAV, transmission to WAV, rig control with the Hamlib
+dummy rig, digital and analog decoding) and by users on Windows 10/11 with real radios.
+Problem reports are welcome: qsl@hg0mv.hu or https://github.com/hg0mv/SSTV-Next/issues
 
 SSTV Next is free software under the GNU General Public License v3 (see LICENSE).
 
