@@ -176,6 +176,19 @@ Windows release, OpenJPEG `openjp2.dll` with `vcruntime140.dll`) are copied from
     `@ N DAY MM HH:MM DUR` repeats every year: the Nth (1-5, L = last) MON..SUN of month
     MM, `WE` = the weekend (its Saturday); `@ MM-DD HH:MM DUR` is a fixed date. DUR is
     hours (`24h`) or days (`31d`). A note starting with `?` marks the event unverified.
+  - **DX spots**: the second tab of that box, **DX SPOTS**, lists the SSTV spots of the
+    world's DX clusters from the last 3 hours, newest first (time UTC, frequency, station,
+    comment, spotter, age; the mouse wheel scrolls). A spot is SSTV when its comment names
+    SSTV or an SSTV mode (PD120, Scottie, Martin M1, Robot 36, EasyPal, HamDRM, ...), or when
+    it is right on 14.230, 14.233, 21.340 or 28.680 MHz and the comment names no other mode
+    (shown as *on the SSTV frequency*). A dot on the tab shows that there are spots. A click
+    on a spot tunes the radio there (DATA mode: LSB below 10 MHz, USB above; needs CAT in
+    the Radio dialog) and fills the log's frequency, and the callsign when that is empty;
+    without CAT only the log fields are filled. The spots are read every minute from public
+    web feeds that carry the whole DX cluster network: HamQTH
+    (`https://www.hamqth.com/api/v2/spots`) and DX Summit (`https://www.dxsummit.fi/api/v1/spots`).
+    `spots_urls` in the settings takes other feeds (separated by spaces: JSON spot lists or
+    plain `DX de ...` cluster lines). The **spots: on / off** switch stops it.
   - **QRM filter**: replaces the coloured specks caused by voice QRM (SSB) from the
     neighbouring lines; thin lines and text are left alone. On by default.
   - **QRM on the header**: if voice partly covers the VIS, the program still finds the start
@@ -360,6 +373,11 @@ SSTV Next collects nothing about you and has no telemetry. What it stores and se
   hours a plain download of `https://hg0mv.hu/sstv/contests.txt`. The request carries no
   callsign, setting or identifier, only the program name ("SSTV-Next"); like any web
   request, the server sees your IP address.
+- **DX spots** (on by default, **spots: off** in the DX SPOTS tab stops it): every minute a
+  plain download of the latest DX cluster spots from HamQTH (www.hamqth.com) and DX Summit
+  (www.dxsummit.fi). The requests carry no callsign, setting or identifier, only the
+  program name; the servers see your IP address. Nothing is sent to a cluster, and you are
+  not logged in anywhere. When switched off, no connection is made and the list is emptied.
 - **Picture upload** (off by default): when you switch it on, complete received pictures
   go to the FTP server you set up, and from there to your web page. A received picture
   may show other people's callsigns, names or photos: if you publish them on the web,
@@ -408,6 +426,8 @@ the full-height variant is shown then. The MMSSTV-specific modes (MP, MR, ML, ex
 | `config.c` | settings (`~/.config/sstvnext/config`) |
 | `ftp.c` | background FTP upload of received pictures |
 | `contests.c` | SSTV contest calendar: list format, web download, built-in list |
+| `spots.c` | SSTV spots from the DX cluster web feeds: parsing, SSTV filter, background download |
+| `netget.c` | plain HTTP(S) GET for the background downloads (libcurl at run time / WinHTTP) |
 | `anaglyph.c` | 3D: depth estimated from one photo, stereo views, red-cyan anaglyph |
 | `camera.c` | webcam: V4L2 (Linux), Media Foundation (Windows), own thread |
 | `ui.c` | drawing layer: framebuffer, anti-aliased shapes, TrueType text |
