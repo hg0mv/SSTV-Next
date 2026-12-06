@@ -229,6 +229,10 @@ int spots_is_sstv(spot *s)
             static const char *const other[] = { "CW", "SSB", "USB", "LSB", "AM", "FM", "FT8", "FT4", "RTTY", "PSK",
                 "PSK31", "JS8", "OLIVIA", "MFSK", NULL };
             for (int k = 0; other[k]; k++) if (has_word(up, other[k])) return 0;
+            /* a two-digit RS report ("57", "59") is a phone QSO; SSTV gives RSV ("595") */
+            for (const char *q = up; *q; q++)
+                if (q[0] >= '1' && q[0] <= '5' && q[1] >= '1' && q[1] <= '9' && (q == up || !isalnum((unsigned char)q[-1]))
+                    && !isalnum((unsigned char)q[2]) && q[2] != '.') return 0;
             s->by_freq = 1;
             return 1;
         }
