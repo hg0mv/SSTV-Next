@@ -37,6 +37,9 @@ typedef struct {
     int  contests_online;                      /* download the contest list (default on) */
     int  spots_online;                         /* read SSTV spots from the DX cluster feeds (default on) */
     char spots_urls[300];                      /* the feeds, separated by spaces ("" = none) */
+    int  cluster_spot;                         /* "Spot me" / "Spot" buttons: send spots to a DX cluster (default off) */
+    char cluster_node[128];                    /* host:port of the node (telnet, login with the callsign) */
+    long self_spot_last;                       /* time of the last own spot (at most one per 30 minutes) */
     int  bottom_tab;                           /* the box under the pictures: 0 events, 1 spots */
 } app_config;
 

@@ -6,6 +6,7 @@
 #include <sys/stat.h>
 #include "config.h"
 #include "spots.h"
+#include "spotpost.h"
 #include "rig.h"
 
 app_config cfg;
@@ -61,6 +62,9 @@ static int load_file(const char *path, int ours)
         else if (!strcmp(k, "contests_url")) snprintf(cfg.contests_url, sizeof cfg.contests_url, "%.190s", v);
         else if (!strcmp(k, "spots_online")) cfg.spots_online = atoi(v) ? 1 : 0;
         else if (!strcmp(k, "spots_urls")) snprintf(cfg.spots_urls, sizeof cfg.spots_urls, "%.290s", v);
+        else if (!strcmp(k, "cluster_spot")) cfg.cluster_spot = atoi(v) ? 1 : 0;
+        else if (!strcmp(k, "cluster_node")) snprintf(cfg.cluster_node, sizeof cfg.cluster_node, "%.120s", v);
+        else if (!strcmp(k, "self_spot_last")) cfg.self_spot_last = atol(v);
         else if (!strcmp(k, "bottom_tab")) cfg.bottom_tab = atoi(v) == 1;
         else if (!strcmp(k, "clk")) {
             cfg.nclk = 0;
@@ -94,6 +98,7 @@ void config_load(void)
     cfg.contests_online = 1;
     snprintf(cfg.spots_urls, sizeof cfg.spots_urls, "%s", SPOTS_DEFAULT_URLS);
     cfg.spots_online = 1;
+    snprintf(cfg.cluster_node, sizeof cfg.cluster_node, "%s", SPOTPOST_DEFAULT_NODE);
     cfg.drm_rob = 1; cfg.drm_qam = 1; cfg.drm_prot = 1; cfg.drm_so = 1; cfg.drm_size = 0; cfg.drm_kb = 3;
     char p[400];
     cfg_path(p, sizeof p, "sstvnext", 0);
@@ -129,5 +134,6 @@ void config_save(void)
     fprintf(f, "contests_url=%s\ncontests_online=%d\n", cfg.contests_url, cfg.contests_online);
     if (strcmp(cfg.spots_urls, SPOTS_DEFAULT_URLS)) fprintf(f, "spots_urls=%s\n", cfg.spots_urls);   /* own feeds only: a new default reaches everyone else */
     fprintf(f, "spots_online=%d\nbottom_tab=%d\n", cfg.spots_online, cfg.bottom_tab);
+    fprintf(f, "cluster_spot=%d\ncluster_node=%s\nself_spot_last=%ld\n", cfg.cluster_spot, cfg.cluster_node, cfg.self_spot_last);
     fclose(f);
 }

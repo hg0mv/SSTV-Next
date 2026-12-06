@@ -11,6 +11,10 @@
   by the comment (SSTV, PD120, Scottie, EasyPal, ...) or the SSTV calling frequencies. A
   click tunes the radio (CAT) and fills the log. **spots: on/off** stops the download; see
   the README privacy section.
+- **Sending spots** (off by default, **send: on** in the DX SPOTS tab): **Spot me** while
+  sending (own call, at most once per 30 minutes, never during a contest) and **Spot** in the
+  log bar (the received station). Only a click sends; telnet to a cluster node
+  (`cluster_node`, default dxc.ve7cc.net:23).
 - **FTPS** (FTP over TLS) for the picture upload, so the password and pictures are encrypted.
 - **Narrow SSTV modes** as in MMSSTV (MP73-N, MP110-N, MP140-N, MC110-N, MC140-N, MC180-N),
   for bands with a narrow bandwidth such as 30 m (10.132 MHz USB is used for them).

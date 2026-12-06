@@ -189,6 +189,16 @@ Windows release, OpenJPEG `openjp2.dll` with `vcruntime140.dll`) are copied from
     (`https://www.hamqth.com/api/v2/spots`) and DX Summit (`https://www.dxsummit.fi/api/v1/spots`).
     `spots_urls` in the settings takes other feeds (separated by spaces: JSON spot lists or
     plain `DX de ...` cluster lines). The **spots: on / off** switch stops it.
+  - **Sending spots** (off by default): **send: on** in the DX SPOTS tab shows two buttons,
+    and only a click on them sends anything. **Spot me** (in place of *Rescan* while a
+    picture is being sent) spots your own call with the mode ("SSTV Scottie S2 CQ"), at most
+    once per 30 minutes and never while a contest of the calendar runs (self-spotting is
+    against contest rules and frowned upon on many clusters - use it sparingly). **Spot**
+    in the log bar spots the station in the *Call* field with the mode of its picture
+    (the same station at most once per 30 minutes). The frequency comes from CAT, else from
+    the *MHz* field. The spot goes to the DX cluster node `cluster_node` in the settings
+    (default `dxc.ve7cc.net:23`, any DXSpider / AR-Cluster / CC Cluster node that takes a
+    login with the callsign and no password); the result shows in the log bar.
   - **QRM filter**: replaces the coloured specks caused by voice QRM (SSB) from the
     neighbouring lines; thin lines and text are left alone. On by default.
   - **QRM on the header**: if voice partly covers the VIS, the program still finds the start
@@ -378,6 +388,10 @@ SSTV Next collects nothing about you and has no telemetry. What it stores and se
   (www.dxsummit.fi). The requests carry no callsign, setting or identifier, only the
   program name; the servers see your IP address. Nothing is sent to a cluster, and you are
   not logged in anywhere. When switched off, no connection is made and the list is emptied.
+- **Sending spots** (off by default; **send: on** in the DX SPOTS tab): only when you click
+  **Spot me** or **Spot**, a telnet connection to the DX cluster node (default
+  dxc.ve7cc.net) logs in with your callsign and posts one spot, which the whole cluster
+  network then shows publicly with your callsign as the spotter.
 - **Picture upload** (off by default): when you switch it on, complete received pictures
   go to the FTP server you set up, and from there to your web page. A received picture
   may show other people's callsigns, names or photos: if you publish them on the web,
@@ -427,6 +441,7 @@ the full-height variant is shown then. The MMSSTV-specific modes (MP, MR, ML, ex
 | `ftp.c` | background FTP upload of received pictures |
 | `contests.c` | SSTV contest calendar: list format, web download, built-in list |
 | `spots.c` | SSTV spots from the DX cluster web feeds: parsing, SSTV filter, background download |
+| `spotpost.c` | one spot to a DX cluster node over telnet (Spot me / Spot) |
 | `netget.c` | plain HTTP(S) GET for the background downloads (libcurl at run time / WinHTTP) |
 | `anaglyph.c` | 3D: depth estimated from one photo, stereo views, red-cyan anaglyph |
 | `camera.c` | webcam: V4L2 (Linux), Media Foundation (Windows), own thread |
