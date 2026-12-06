@@ -98,7 +98,8 @@ static void vis_header(txs *t, int code)
         ones += b;
         tone(t, b ? 1100 : 1300, 30);
     }
-    tone(t, (ones & 1) ? 1100 : 1300, 30);   /* even parity */
+    /* even parity; Robot 12 B/W goes out as 0x86 like MMSSTV and QSSTV send it */
+    tone(t, (ones & 1) || code == 6 ? 1100 : 1300, 30);
     tone(t, 1200, 30);                       /* stop bit */
 }
 
