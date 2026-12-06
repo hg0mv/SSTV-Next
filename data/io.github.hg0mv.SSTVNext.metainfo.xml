@@ -51,6 +51,11 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.0" date="2026-12-10">
+      <description>
+        <p>The first stable release: 3D (red-cyan anaglyph) pictures from one photo, SSTV contest calendar, Robot 8/12/24/36 B/W modes, Reply button, FTP upload of received pictures, Tune button, reworked tuning panel with waterfall, pictures continue after a fade.</p>
+      </description>
+    </release>
     <release version="0.13" date="2026-11-25">
       <description>
         <p>Channel selection for the sound card input, caret editing in text fields, own QSO log, clearer VOX/CAT choice, larger and brighter text.</p>
