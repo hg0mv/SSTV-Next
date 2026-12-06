@@ -154,12 +154,14 @@ out:
 }
 
 static int parity7(int v) { int p = 0; for (int i = 0; i < 7; i++) p ^= (v >> i) & 1; return p; }
+/* even parity; MMSSTV sends Robot 12 B/W as 0x86 (odd parity), take it too */
+static int vis_parity_ok(int code) { return parity7(code & 0x7F) == ((code >> 7) & 1) || (code & 0xFF) == 0x86; }
 
 /* modes that agree with the readable bits (bit i of the mask = mode index i) */
 static unsigned long long vis_candidates(int code, unsigned known)
 {
     unsigned long long m = 0;
-    int full = (known & 0xFF) == 0xFF, pok = full && parity7(code & 0x7F) == ((code >> 7) & 1);
+    int full = (known & 0xFF) == 0xFF, pok = full && vis_parity_ok(code);
     for (int i = 0; i < sstv_mode_count() && i < 64; i++) {
         int v = sstv_mode_at(i)->vis, bad = 0;
         for (int k = 0; k < 7; k++) if ((known >> k & 1) && ((v ^ code) >> k & 1)) bad++;
@@ -216,7 +218,7 @@ static int vis_find_fm(const sstv_fbuf *b, long from, sstv_vis *v)
         v->offset = L - 1900.0;
         v->img_start = s + 300 * ms;
         v->cand = vis_candidates(code, known);
-        v->complete = (known & 0xFF) == 0xFF && parity7(code & 0x7F) == ((code >> 7) & 1) && sstv_mode_by_vis(code & 0x7F);
+        v->complete = (known & 0xFF) == 0xFF && vis_parity_ok(code) && sstv_mode_by_vis(code & 0x7F);
         v->code = v->complete ? (code & 0x7F) : -1;
         if (!v->cand) v->cand = ~0ull >> (64 - (sstv_mode_count() < 64 ? sstv_mode_count() : 64));
         return 1;
@@ -336,7 +338,7 @@ static int vis_find_tones(const sstv_fbuf *b, long from, sstv_vis *v)
             if (sc > bs) { bs = sc; best = t; }
         }
         if (vis_tone_eval(&q, best, ob, &code, &known) < 0) continue;
-        if ((known & 0xFF) != 0xFF || parity7(code & 0x7F) != ((code >> 7) & 1) || !sstv_mode_by_vis(code & 0x7F))
+        if ((known & 0xFF) != 0xFF || !vis_parity_ok(code) || !sstv_mode_by_vis(code & 0x7F))
             continue;
         /* mistuning: parabola through the leader bins around the peak */
         double c0 = tsum_e(&q, best - 250, best - 10, 1900 + TS_DF * ob);
@@ -640,6 +642,11 @@ int sstv_vis_resolve(const sstv_fbuf *b, const sstv_vis *v, int final, const sst
     double bs = -1e9, bfit = -1;
     for (int i = 0; i < nm; i++) {
         const sstv_mode *m = sstv_mode_at(i);
+        /* a parity-valid VIS can only be misread into a code two bits away */
+        if (v->complete && v->code >= 0) {
+            int a = v->code | parity7(v->code) << 7, c = m->vis | parity7(m->vis) << 7;
+            if (__builtin_popcount((unsigned)(a ^ c)) > 2) continue;
+        }
         int K = 6;
         while (K > 3 && (m->pre_sync_ms + K * sstv_line_ms(m)) * ms > need) K--;
         if ((m->pre_sync_ms + K * sstv_line_ms(m)) * ms > need + 20 * ms) continue;   /* too little audio for it */
