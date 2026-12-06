@@ -23,6 +23,14 @@ Setup
    in the TUNING panel shows about 20-50 %, and the output level so that the ALC just does
    not move.
 
+Decoding a recording
+--------------------
+Drag a WAV file onto sstv_next.exe in Explorer: the program starts and plays the recording
+into the receiver instead of the sound card (pictures are saved as usual). Faster than real
+time from a command prompt:  sstv_next.exe -s 10 C:\path\recording.wav
+Command line only:  sstv_dec.exe recording.wav  (writes sstv_1.ppm, ...)
+WAV: 8/16/24/32-bit or float, any sample rate, mono or stereo (MP3/M4A: convert first).
+
 Where the files are
 -------------------
   received pictures:     C:\Users\<name>\sstv\rx      (digital files: ...\rx\digital)
