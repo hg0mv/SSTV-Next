@@ -2,6 +2,9 @@
 
 ## 1.1 (planned)
 
+Test build **1.1~test1** (2026-12-06) has everything below except FTPS, plus the 1.01
+narrow modes.
+
 - **Webcam pictures**: **Cam** (F3) in the transmit panel shows the camera's live picture
   in the preview with the template; **Snap** keeps one, **Send** while live sends the newest
   picture; right click: next camera. Linux V4L2 (MJPEG or YUYV), Windows Media Foundation

@@ -2855,7 +2855,7 @@ static int right_click(int x, int y, int btn)
 
 static void usage(const char *prog)
 {
-    fprintf(stderr, "Usage: %s [-r host:port|none] [-c CALLSIGN] [-l log.adi] [-f test.wav [-s speed]] [-x tx.wav]\n"
+    fprintf(stderr, "Usage: %s [-r host:port|none] [-c CALLSIGN] [-l log.adi] [-f test.wav [-s speed]] [-x tx.wav] [recording.wav]\n"
                     "  The radio is normally set up in the program (Radio button): the program then\n"
                     "  starts and stops Hamlib's rigctld by itself and remembers the settings.\n"
                     "  -r  use an already running rigctld instead ('none' = no PTT control / VOX)\n"
@@ -2863,7 +2863,8 @@ static void usage(const char *prog)
                     "  -l  ADIF log file (default ~/sstvnext_log.adi)\n"
                     "  -f  test: play a WAV recording into the receiver instead of the sound card\n"
                     "  -s  test: speed of -f (e.g. 10 = ten times real time)\n"
-                    "  -x  test: transmit into a WAV file instead of the sound card\n", prog);
+                    "  -x  test: transmit into a WAV file instead of the sound card\n"
+                    "  A WAV file name alone (or a WAV dropped on the program's icon) works like -f.\n", prog);
 }
 
 int main(int argc, char **argv)
@@ -2892,6 +2893,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "-f") && i + 1 < argc) snprintf(test_wav, sizeof test_wav, "%.290s", argv[++i]);
         else if (!strcmp(argv[i], "-s") && i + 1 < argc) test_speed = atof(argv[++i]);
         else if (!strcmp(argv[i], "-x") && i + 1 < argc) snprintf(tx_wav, sizeof tx_wav, "%.290s", argv[++i]);
+        else if (argv[i][0] != '-' && !test_wav[0]) snprintf(test_wav, sizeof test_wav, "%.290s", argv[i]);   /* a WAV dropped on the program = -f */
         else { usage(argv[0]); return strcmp(argv[i], "-h") ? 1 : 0; }
     }
     adif_open();

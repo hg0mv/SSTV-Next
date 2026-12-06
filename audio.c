@@ -354,7 +354,8 @@ int audio_start_file(const char *path, unsigned rate, double speed, audio_cb cb,
         snprintf(status, ns, "Audio: cannot start thread"); audio_stop(); return -1;
     }
     atomic_store(&audio_thread_up, 1);
-    const char *b = strrchr(path, '/');
+    const char *b = strrchr(path, '/'), *bw = strrchr(path, '\\');
+    if (bw && (!b || bw > b)) b = bw;
     snprintf(status, ns, "Test input: %.70s (%.0fx speed)", b ? b + 1 : path, file_speed);
     return 0;
 }
