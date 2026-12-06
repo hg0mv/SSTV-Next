@@ -6,6 +6,15 @@
   in the preview with the template; **Snap** keeps one, **Send** while live sends the newest
   picture; right click: next camera. Linux V4L2 (MJPEG or YUYV), Windows Media Foundation
   (loaded at run time, so the program still starts without it). No new libraries.
+- **DX spots**: a **DX SPOTS** tab next to the contest calendar lists the SSTV spots of the
+  world's DX clusters (HamQTH and DX Summit web feeds, every minute, last 3 hours), filtered
+  by the comment (SSTV, PD120, Scottie, EasyPal, ...) or the SSTV calling frequencies. A
+  click tunes the radio (CAT) and fills the log. **spots: on/off** stops the download; see
+  the README privacy section.
+- **Sending spots** (off by default, **send: on** in the DX SPOTS tab): **Spot me** while
+  sending (own call, at most once per 30 minutes, never during a contest) and **Spot** in the
+  log bar (the received station). Only a click sends; telnet to a cluster node
+  (`cluster_node`, default dxc.ve7cc.net:23).
 - **FTPS** (FTP over TLS) for the picture upload, so the password and pictures are encrypted.
 
 ## 1.01 (test version)

@@ -5,6 +5,8 @@
 #include <string.h>
 #include <sys/stat.h>
 #include "config.h"
+#include "spots.h"
+#include "spotpost.h"
 #include "rig.h"
 
 app_config cfg;
@@ -58,6 +60,12 @@ static int load_file(const char *path, int ours)
         else if (!strcmp(k, "ftp_dir")) snprintf(cfg.ftp_dir, sizeof cfg.ftp_dir, "%.190s", v);
         else if (!strcmp(k, "contests_online")) cfg.contests_online = atoi(v) ? 1 : 0;
         else if (!strcmp(k, "contests_url")) snprintf(cfg.contests_url, sizeof cfg.contests_url, "%.190s", v);
+        else if (!strcmp(k, "spots_online")) cfg.spots_online = atoi(v) ? 1 : 0;
+        else if (!strcmp(k, "spots_urls")) snprintf(cfg.spots_urls, sizeof cfg.spots_urls, "%.290s", v);
+        else if (!strcmp(k, "cluster_spot")) cfg.cluster_spot = atoi(v) ? 1 : 0;
+        else if (!strcmp(k, "cluster_node")) snprintf(cfg.cluster_node, sizeof cfg.cluster_node, "%.120s", v);
+        else if (!strcmp(k, "self_spot_last")) cfg.self_spot_last = atol(v);
+        else if (!strcmp(k, "bottom_tab")) cfg.bottom_tab = atoi(v) == 1;
         else if (!strcmp(k, "clk")) {
             cfg.nclk = 0;
             for (const char *p = v; *p && cfg.nclk < 16; ) {
@@ -88,6 +96,9 @@ void config_load(void)
     cfg.ftp_port = 21; cfg.ftp_latest = 1;
     snprintf(cfg.contests_url, sizeof cfg.contests_url, "https://hg0mv.hu/sstv/contests.txt");
     cfg.contests_online = 1;
+    snprintf(cfg.spots_urls, sizeof cfg.spots_urls, "%s", SPOTS_DEFAULT_URLS);
+    cfg.spots_online = 1;
+    snprintf(cfg.cluster_node, sizeof cfg.cluster_node, "%s", SPOTPOST_DEFAULT_NODE);
     cfg.drm_rob = 1; cfg.drm_qam = 1; cfg.drm_prot = 1; cfg.drm_so = 1; cfg.drm_size = 0; cfg.drm_kb = 3;
     char p[400];
     cfg_path(p, sizeof p, "sstvnext", 0);
@@ -121,5 +132,8 @@ void config_save(void)
     fprintf(f, "ftp_on=%d\nftp_host=%s\nftp_port=%d\nftp_user=%s\nftp_pass=%s\nftp_dir=%s\nftp_latest=%d\n",
             cfg.ftp_on, cfg.ftp_host, cfg.ftp_port, cfg.ftp_user, cfg.ftp_pass, cfg.ftp_dir, cfg.ftp_latest);
     fprintf(f, "contests_url=%s\ncontests_online=%d\n", cfg.contests_url, cfg.contests_online);
+    if (strcmp(cfg.spots_urls, SPOTS_DEFAULT_URLS)) fprintf(f, "spots_urls=%s\n", cfg.spots_urls);   /* own feeds only: a new default reaches everyone else */
+    fprintf(f, "spots_online=%d\nbottom_tab=%d\n", cfg.spots_online, cfg.bottom_tab);
+    fprintf(f, "cluster_spot=%d\ncluster_node=%s\nself_spot_last=%ld\n", cfg.cluster_spot, cfg.cluster_node, cfg.self_spot_last);
     fclose(f);
 }
