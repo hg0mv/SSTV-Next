@@ -34,7 +34,8 @@
   and for setting the drive (ALC) and power. Tune again (Stop) or Esc ends it.
 - **Fast black-and-white modes**: Robot 8 B/W (8 s) and Robot 12 B/W (12 s), 160x120,
   sending and receiving, with VIS (2 and 6) or recognised from the sync pulses; timings as
-  in MMSSTV and QSSTV. The transmit preview turns grey in these modes.
+  in MMSSTV and QSSTV. Robot 12 B/W goes out with the VIS byte 0x86 as MMSSTV and QSSTV
+  send it (odd parity), and that byte is received as Robot 12 B/W at once. The transmit preview turns grey in these modes.
 - **Robot 24 B/W and Robot 36 B/W** (320x240, 600 and 400 lines per minute, VIS 10 and 14):
   the slower black-and-white modes of the Robot 1200C, used in contests when signals are weak.
 - **Fades no longer split a picture**: when the signal is lost for 8 s and the same mode
@@ -50,6 +51,9 @@
   50-200 Hz and the picture came out too dark; now typically within 10 Hz).
 - **Fix**: Scottie S1 / DX and other modes without VIS could be decoded with no sync at
   all when the first pulse found was right at the start of the recording.
+- **Fix**: on a weak signal a correctly read VIS could be overruled by a wrong mode
+  (Scottie S2 became Wraase SC2-180 or PD90). Now only a mode whose VIS is two bits away
+  can replace a VIS that passed the parity check.
 - **Faster screen updates**: a key press or click redraws only the dialog or panel that
   changed, not the whole window.
 - **Linux packages**: `make install` / `make uninstall`, man pages for all six programs,
