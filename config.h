@@ -34,7 +34,13 @@ typedef struct {
     char ftp_host[128], ftp_user[64], ftp_pass[64], ftp_dir[200];
     char contests_url[200];
     int  cam;                                  /* webcam: which one (index among those found) */
-    int  contests_online;                      /* download the contest list (default on) */                    /* the SSTV contest list on the web ("" = no download) */
+    int  contests_online;                      /* download the contest list (default on) */
+    int  spots_online;                         /* read SSTV spots from the DX cluster feeds (default on) */
+    char spots_urls[300];                      /* the feeds, separated by spaces ("" = none) */
+    int  cluster_spot;                         /* "Spot me" / "Spot" buttons: send spots to a DX cluster (default off) */
+    char cluster_node[128];                    /* host:port of the node (telnet, login with the callsign) */
+    long self_spot_last;                       /* time of the last own spot (at most one per 30 minutes) */
+    int  bottom_tab;                           /* the box under the pictures: 0 events, 1 spots */
 } app_config;
 
 extern app_config cfg;

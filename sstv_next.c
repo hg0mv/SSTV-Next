@@ -27,6 +27,8 @@
 #include "image.h"
 #include "ftp.h"
 #include "contests.h"
+#include "spots.h"
+#include "spotpost.h"
 #include "anaglyph.h"
 #include "imgio.h"
 #include "tx.h"
@@ -1240,6 +1242,10 @@ static void draw_tx_panel(void)
     if (fix_idx >= 0 && !on) {
         char b[32]; snprintf(b, sizeof b, "Fix %d", fix_n);
         button(cx + 130, y + 148, 80, 28, b, 1);
+    } else if (on && cfg.cluster_spot && tx_kind != 3) {   /* own spot to the cluster: only on this click */
+        long left = cfg.self_spot_last + SPOTPOST_GAP - (long)time(NULL);
+        char b[32]; if (left > 0) snprintf(b, sizeof b, "in %ld min", left / 60 + 1); else snprintf(b, sizeof b, "Spot me");
+        button(cx + 130, y + 148, 80, 28, b, 0);
     } else button(cx + 130, y + 148, 80, 28, "Rescan", 0);
     if (cw - 216 >= 56) button(cx + 216, y + 148, cw - 216, 28, on && tx_kind == 3 ? "Stop" : "Tune", on && tx_kind == 3);
     if (!tx_is_drm() && !on) {
@@ -1308,20 +1314,52 @@ static void short_span(long s, char *o, size_t n)
     else if (s < 2 * 86400) snprintf(o, n, "%ld h", (s + 1800) / 3600);
     else snprintf(o, n, "%ld d", (s + 43200) / 86400);
 }
+/* the box under the pictures: two tabs, the contest calendar and the SSTV spots */
+static int tab_x[2], tab_w[2], tab_y;
+static int snd_sw_x, snd_sw_w;                /* "send: on/off" (spots to the cluster) */
+static int spot_n, spot_scroll, spot_seen_new;
+static int spot_ly[CAL_MAX];
+static spot spot_row[CAL_MAX];
+static void draw_spots(int x, int y, int w, int h);
 static void draw_calendar(int x, int y, int w, int h)
 {
-    cal_n = 0;
+    cal_n = 0; spot_n = 0;
     if (h < 40) return;
     ui_fill_a(x + 10, y + 2, w - 20, 1, c.grid, 1);
-    ui_text(F_SMALLB, x + 12, y + 18, "SSTV CONTESTS & EVENTS", c.muted);
+    {   /* the tabs */
+        static spot tmp[1];
+        int ns = spots_get(tmp, 1) ? 1 : 0;
+        const char *nm[2] = { "SSTV CONTESTS & EVENTS", "DX SPOTS" };
+        int tx = x + 12; tab_y = y + 4;
+        for (int i = 0; i < 2; i++) {
+            int on = cfg.bottom_tab == i;
+            tab_x[i] = tx;
+            int tw = ui_text(F_SMALLB, tx, y + 18, nm[i], on ? c.text : c.muted);
+            if (on) ui_rrect(tx, y + 22, tw, 2, 1, c.accent2, 1);
+            if (i == 1 && ns && cfg.spots_online) {          /* a dot: there are spots (accent: new ones) */
+                ui_circle(tx + tw + 8, y + 14, 3.5, spot_seen_new && !on ? c.accent : c.accent2, 1);
+                tw += 12;
+            }
+            tab_w[i] = tw; tx += tw + 18;
+        }
+    }
     int ux = x + w - 12 - ui_text_w(F_SMALL, "UTC");
     ui_text(F_SMALL, ux, y + 18, "UTC", c.muted);
-    {   /* list download from the web: on / off (off: the program makes no connection for it) */
-        const char *sw = cfg.contests_online ? "web list: on" : "web list: off";
+    {   /* download from the web: on / off (off: the program makes no connection for it) */
+        int on = cfg.bottom_tab ? cfg.spots_online : cfg.contests_online;
+        const char *sw = cfg.bottom_tab ? (on ? "spots: on" : "spots: off") : (on ? "web list: on" : "web list: off");
         cal_sw_w = ui_text_w(F_SMALL, sw) + 14; cal_sw_x = ux - 12 - cal_sw_w; cal_sw_y = y + 4;
-        ui_rrect_line(cal_sw_x, cal_sw_y, cal_sw_w, 19, 5, cfg.contests_online ? c.cyan : c.grid, 1);
-        ui_text(F_SMALL, cal_sw_x + 7, y + 18, sw, cfg.contests_online ? c.cyan : c.muted);
+        ui_rrect_line(cal_sw_x, cal_sw_y, cal_sw_w, 19, 5, on ? c.cyan : c.grid, 1);
+        ui_text(F_SMALL, cal_sw_x + 7, y + 18, sw, on ? c.cyan : c.muted);
     }
+    snd_sw_w = 0;
+    if (cfg.bottom_tab) {   /* sending spots (the Spot me / Spot buttons): off by default */
+        const char *sw = cfg.cluster_spot ? "send: on" : "send: off";
+        snd_sw_w = ui_text_w(F_SMALL, sw) + 14; snd_sw_x = cal_sw_x - 8 - snd_sw_w;
+        ui_rrect_line(snd_sw_x, cal_sw_y, snd_sw_w, 19, 5, cfg.cluster_spot ? c.yellow : c.grid, 1);
+        ui_text(F_SMALL, snd_sw_x + 7, y + 18, sw, cfg.cluster_spot ? c.yellow : c.muted);
+    }
+    if (cfg.bottom_tab) { spot_seen_new = 0; draw_spots(x, y, w, h); return; }
     contest ev[CAL_MAX];
     int lines = (h - 26) / 20; if (lines > CAL_MAX) lines = CAL_MAX;
     time_t now = time(NULL);
@@ -1349,6 +1387,52 @@ static void draw_calendar(int x, int y, int w, int h)
         if (ev[i].note[0] && ax < x + w - 40 - rw) ui_text_fit(F_SMALL, ax, ly, ev[i].note, c.muted, x + w - 24 - rw - ax);
         snprintf(cal_url[i], sizeof cal_url[i], "%s", ev[i].url);
         cal_ly[i] = ly; cal_n = i + 1;
+    }
+}
+static void draw_spots(int x, int y, int w, int h)
+{
+    static spot all[100];
+    int n = spots_get(all, 100);
+    int lines = (h - 26) / 20; if (lines > CAL_MAX) lines = CAL_MAX;
+    if (spot_scroll > n - lines) spot_scroll = n - lines;
+    if (spot_scroll < 0) spot_scroll = 0;
+    if (!n) {
+        const char *m = !cfg.spots_online ? "Spots are off - the program makes no connection for them"
+                      : spots_state() == 0 ? "Reading the DX cluster spots..."
+                      : spots_state() < 0 ? "The DX cluster feeds cannot be reached - trying again every minute"
+                      : "No SSTV spots on the DX clusters in the last 3 hours";
+        ui_text_fit(F_SMALL, x + 12, y + 40, m, c.muted, w - 24);
+        return;
+    }
+    time_t now = time(NULL);
+    for (int i = 0; i < lines && spot_scroll + i < n; i++) {
+        const spot *s = &all[spot_scroll + i];
+        int ly = y + 38 + i * 20;
+        char t[16], f[24], right[64];
+        struct tm tm; gmtime_r(&s->t, &tm); strftime(t, sizeof t, "%H:%M", &tm);
+        snprintf(f, sizeof f, "%.1f", s->khz);
+        long age = (long)(now - s->t); if (age < 0) age = 0;
+        char sp[32]; short_span(age, sp, sizeof sp);
+        snprintf(right, sizeof right, "%s%.15s%s%s ago", s->de[0] ? "de " : "", s->de, s->de[0] ? "  " : "", sp);
+        ui_text(F_SMALL, x + 12, ly, t, c.muted);
+        ui_text(F_SMALLB, x + 54, ly, f, rig_enabled ? c.cyan : c.text);
+        int rw = ui_text_w(F_SMALL, right);
+        ui_text(F_SMALL, x + w - 12 - rw, ly, right, c.muted);
+        int dx = x + 128;
+        int dw = ui_text_fit(F_SMALLB, dx, ly, s->dx, c.text, 90);
+        int ax = dx + (dw > 70 ? dw : 70) + 10, room = x + w - 24 - rw - ax;
+        if (room > 20) {
+            if (s->by_freq) {
+                int k = ui_text(F_SMALL, ax, ly, "on the SSTV frequency", c.yellow) + 8;
+                if (s->comment[0] && room - k > 20) ui_text_fit(F_SMALL, ax + k, ly, s->comment, c.muted, room - k);
+            } else ui_text_fit(F_SMALL, ax, ly, s->comment, c.text, room);
+        }
+        spot_ly[i] = ly; spot_row[i] = *s; spot_n = i + 1;
+    }
+    if (n > lines) {                                       /* more: the wheel scrolls */
+        char m[40]; snprintf(m, sizeof m, "%d-%d / %d", spot_scroll + 1, spot_scroll + spot_n, n);
+        int mw = ui_text_w(F_SMALL, m);
+        ui_text(F_SMALL, (snd_sw_w ? snd_sw_x : cal_sw_x) - 12 - mw, y + 18, m, c.muted);
     }
 }
 static void draw_gallery(void)
@@ -1408,6 +1492,60 @@ static char *log_field_ptr(int idx, size_t *mx)
     }
 }
 static void log_say(const char *m, int ok) { snprintf(log_msg, sizeof log_msg, "%s", m); log_msg_ok = ok; log_msg_until = time(NULL) + 6; }
+/* ---- spots to the DX cluster: only on a click, "send: on" in the DX SPOTS tab (off by default) */
+static long self_spot_prev = -1;
+static char rspot_last[24]; static time_t rspot_t; static int rspot_pending;   /* the last received station spotted */    /* the 30 min clock before a self-spot that is on its way (failed: back) */
+static int contest_running(char *name, size_t n)   /* also the unverified ones: better safe */
+{
+    contest ev[1]; time_t now = time(NULL);
+    if (contests_upcoming(now, ev, 1) > 0 && ev[0].start <= now) { snprintf(name, n, "%s", ev[0].name); return 1; }
+    return 0;
+}
+static double spot_khz(void)      /* the radio's frequency (CAT), else the log's MHz field */
+{
+    double hz;
+    if (rig_get_freq(&hz) == 0) return hz / 1000.0;
+    return atof(lg_freq) * 1000.0;
+}
+static int valid_call(const char *s)
+{
+    int n = 0, dig = 0;
+    for (; *s; s++, n++) { if (isdigit((unsigned char)*s)) dig = 1; else if (!isalpha((unsigned char)*s) && *s != '/') return 0; }
+    return n >= 3 && dig;
+}
+static int spot_can_send(void)
+{
+    if (!cfg.call[0]) { log_say("Spot: set your callsign first (Radio)", 0); return 0; }
+    if (spotpost_state(NULL, 0) == 1) { log_say("Spot: the last one is still being sent", 0); return 0; }
+    return 1;
+}
+/* "Spot me" during the transmission: our own call, at most one per 30 minutes, not in a contest */
+static void spot_me(void)
+{
+    if (!spot_can_send()) return;
+    char cn[64];
+    if (contest_running(cn, sizeof cn)) { char m[120]; snprintf(m, sizeof m, "No self-spot during a contest (%.60s)", cn); log_say(m, 0); return; }
+    long left = cfg.self_spot_last + SPOTPOST_GAP - (long)time(NULL);
+    if (left > 0) { char m[80]; snprintf(m, sizeof m, "Spot me: the next one in %ld min (one per 30 min)", left / 60 + 1); log_say(m, 0); return; }
+    double k = spot_khz();
+    if (k < 1800) { log_say("Spot me: frequency unknown - CAT or the MHz field", 0); return; }
+    char cm[64]; snprintf(cm, sizeof cm, "SSTV %s CQ", tx_name());
+    long prev = cfg.self_spot_last;
+    if (spotpost_send(cfg.cluster_node, cfg.call, k, cfg.call, cm) == 0) { self_spot_prev = prev; cfg.self_spot_last = (long)time(NULL); config_save(); }
+}
+/* "Spot" in the log bar: the station received (Call field), with the mode of its picture */
+static void spot_received(void)
+{
+    if (!spot_can_send()) return;
+    if (!valid_call(his_call)) { log_say("Spot: put the station's callsign in the Call field", 0); return; }
+    if (!strcasecmp(his_call, cfg.call)) { log_say("Spot: that is your own call - use Spot me while sending", 0); return; }
+    if (!strcasecmp(his_call, rspot_last) && time(NULL) - rspot_t < SPOTPOST_GAP) { log_say("Spot: this station was spotted less than 30 min ago", 0); return; }
+    double k = spot_khz();
+    if (k < 1800) { log_say("Spot: frequency unknown - CAT or the MHz field", 0); return; }
+    char cm[64];
+    if (last_mode_name[0]) snprintf(cm, sizeof cm, "SSTV %s", last_mode_name); else snprintf(cm, sizeof cm, "SSTV");
+    if (spotpost_send(cfg.cluster_node, cfg.call, k, his_call, cm) == 0) { snprintf(rspot_last, sizeof rspot_last, "%s", his_call); rspot_t = time(NULL); rspot_pending = 1; }
+}
 static void log_poll_freq(void)
 {
     double hz;
@@ -1452,7 +1590,7 @@ static void log_box(int idx, int x, int y, int w, int h)
     ui_text(F_SMALL, 158, ty, "S", c.muted);   log_box(1, 170, ly, 40, LB_H);
     ui_text(F_SMALL, 218, ty, "R", c.muted);   log_box(2, 230, ly, 40, LB_H);
     ui_text(F_SMALL, 280, ty, "MHz", c.muted); log_box(3, 310, ly, 80, LB_H);
-    int room = width - 244 - 410;
+    int room = width - 244 - 410 - (cfg.cluster_spot ? 64 : 0);
     if (room > 40) {
         char info[200]; col_t col = c.muted; int pill = 0;
         if (log_msg[0] && time(NULL) < log_msg_until) { snprintf(info, sizeof info, "%s", log_msg); col = log_msg_ok ? c.green : c.red; pill = 1; }
@@ -1470,6 +1608,7 @@ static void log_box(int idx, int x, int y, int w, int h)
             ui_text_fit(F_SMALL, x, ty, cfg.call[0] ? cfg.call : "no callsign yet", cfg.call[0] ? c.green : c.yellow, 404 + room - x);
         }
     }
+    if (cfg.cluster_spot) button(width - 300, ly, 56, LB_H, "Spot", 0);
     button(width - 236, ly, 84, LB_H, "Log QSO", 1); button(width - 142, ly, 56, LB_H, "Clear", 0); button(width - 78, ly, 64, LB_H, "List", 0);
     end_buf();
 }
@@ -1913,6 +2052,27 @@ static const char *scan_msg(void)
     return NULL;
 }
 
+/* a click on a spot: the radio to its frequency (DATA mode as the scanner), the log gets it */
+static void spot_tune(const spot *sp)
+{
+    char m[120];
+    double mhz = sp->khz / 1000.0;
+    if (!his_call[0]) snprintf(his_call, sizeof his_call, "%.20s", sp->dx);
+    if (!rig_enabled) {
+        snprintf(lg_freq, sizeof lg_freq, "%.5f", mhz); freq_auto = 0;
+        snprintf(m, sizeof m, "Spot: %s on %.4f MHz - no radio control (Radio)", sp->dx, mhz);
+        log_say(m, 1);
+        return;
+    }
+    if (tx_active()) { log_say("Spot: not while transmitting", 0); return; }
+    scan_stop();
+    char cmd[64]; snprintf(cmd, sizeof cmd, "F %.0f\n", sp->khz * 1000.0);
+    if (rig_cmd(cmd) != 0) { log_say("Spot: the radio does not answer (CAT)", 0); return; }
+    rig_cmd(mhz >= 10.0 ? "M PKTUSB 0\n" : "M PKTLSB 0\n");
+    snprintf(lg_freq, sizeof lg_freq, "%.5f", mhz); freq_auto = 1;
+    snprintf(m, sizeof m, "Radio on %.4f MHz - spot of %s", mhz, sp->dx);
+    log_say(m, 1);
+}
 static void draw_scan_button(void)
 {
     char b[32];
@@ -2126,7 +2286,8 @@ static int log_bar_click(int x, int y, int btn)
         log_focus = i; ed_focus = 0; return 1;
     }
     log_focus = -1;
-    if (x >= width - 236 && x < width - 152) log_do();
+    if (cfg.cluster_spot && x >= width - 300 && x < width - 244) spot_received();
+    else if (x >= width - 236 && x < width - 152) log_do();
     else if (x >= width - 142 && x < width - 86) log_reset_fields();
     else if (x >= width - 78 && x < width - 14) { log_dlg = 1; log_sel = 0; log_scroll = 0; log_confirm = 0; }
     return 1;
@@ -2629,6 +2790,7 @@ static int right_click(int x, int y, int btn)
             else { tx_kind = 3; tx_set_msg(""); atomic_store(&tx_req, 1); }
             return 2;
         }
+        if (tx_active() && cfg.cluster_spot && tx_kind != 3 && hit(x, y, cx + 130, TXP_Y + 148, 80, 28)) { spot_me(); draw_log_bar(); draw_tx_panel(); return 2; }
         if (tx_active() && !hit(x, y, cx, TXP_Y + 144, 120, 36)) { tx_set_msg("Wait for the end of the transmission (or abort)"); return 2; }
         int nw = cw - 44 - 26 - 26 - 70 - 12;
         if (camw && hit(x, y, cx + cw - camw, TXP_Y + 28, camw, 28)) { if (cam_mode == 1) cam_snap(); else cam_live(cfg.cam); }
@@ -2646,13 +2808,31 @@ static int right_click(int x, int y, int btn)
     }
     if (btn == 1 && !edit_mode && hit(x, y, X + RW() - 100, GAL_Y + 5, 90, 20)) { ftp_dlg_open(); return 1; }
     if (btn == 1 && cal_h() && y >= log_bar_y() - 12 - cal_h() && y < log_bar_y() - 12 && x >= X) {
-        if (hit(x, y, cal_sw_x, cal_sw_y, cal_sw_w, 19)) {        /* web list on / off */
-            cfg.contests_online = !cfg.contests_online;
-            contests_online(cfg.contests_online); config_save();
+        for (int i = 0; i < 2; i++)                      /* the tabs: events / spots */
+            if (hit(x, y, tab_x[i] - 4, tab_y, tab_w[i] + 8, 22)) {
+                if (cfg.bottom_tab != i) { cfg.bottom_tab = i; spot_scroll = 0; config_save(); }
+                return 3;
+            }
+        if (snd_sw_w && hit(x, y, snd_sw_x, cal_sw_y, snd_sw_w, 19)) {   /* sending spots on / off */
+            cfg.cluster_spot = !cfg.cluster_spot; config_save();
+            log_say(cfg.cluster_spot ? "Spot me (during TX) and Spot (log bar) buttons on - only a click sends" : "Sending spots off", 1);
+            draw_log_bar(); if (!edit_mode) draw_tx_panel();
             return 3;
         }
+        if (hit(x, y, cal_sw_x, cal_sw_y, cal_sw_w, 19)) {        /* web list / spots on / off */
+            if (cfg.bottom_tab) { cfg.spots_online = !cfg.spots_online; spots_online(cfg.spots_online); }
+            else { cfg.contests_online = !cfg.contests_online; contests_online(cfg.contests_online); }
+            config_save();
+            return 3;
+        }
+        for (int i = 0; i < spot_n; i++)                 /* a spot: the radio to its frequency */
+            if (y >= spot_ly[i] - 15 && y < spot_ly[i] + 5) { spot_tune(&spot_row[i]); return 3; }
         for (int i = 0; i < cal_n; i++)                  /* a contest line: its rules page */
             if (y >= cal_ly[i] - 15 && y < cal_ly[i] + 5 && cal_url[i][0]) { open_url(cal_url[i]); return 3; }
+        return 3;
+    }
+    if ((btn == 4 || btn == 5) && cfg.bottom_tab && cal_h() && y >= log_bar_y() - 12 - cal_h() && y < log_bar_y() - 12 && x >= X) {
+        spot_scroll += btn == 5 ? 1 : -1;                /* the spot list scrolls (draw_spots keeps it in range) */
         return 3;
     }
     if (y >= GAL_Y && y < log_bar_y() - 12 && x >= X) {
@@ -2752,6 +2932,7 @@ int main(int argc, char **argv)
     { const char *h = getenv("HOME"); char cd[300];
       snprintf(cd, sizeof cd, "%.250s/.config/sstvnext", h && *h ? h : "/tmp");
       contests_init(cd, cfg.contests_url, cfg.contests_online); }      /* SSTV contest calendar */
+    spots_init(cfg.spots_urls, cfg.spots_online);       /* SSTV spots from the DX clusters */
     if (lv) live_set_clock(lv, own_clock());
     live_set_nr(lv, cfg.nr);
     apply_rx_force();
@@ -2944,8 +3125,21 @@ int main(int argc, char **argv)
         {   /* the calendar: a new list arrived, or a minute passed (the "in 3 h" texts) */
             static time_t cal_min;
             time_t nowm = time(NULL) / 60;
-            if ((contests_changed() || nowm != cal_min) && !covered && !got) { cal_min = nowm; draw_gallery(); flush_ui(); }
+            int sch = spots_changed();
+            if (sch && cfg.bottom_tab == 0) spot_seen_new = 1;
+            if ((contests_changed() || sch || nowm != cal_min) && !covered && !got) { cal_min = nowm; draw_gallery(); flush_ui(); }
             else if (nowm != cal_min && !covered) cal_min = nowm;
+        }
+        {   /* a spot sent to the cluster: its result in the log bar */
+            static int last_sp;
+            char m[160]; int st2 = spotpost_state(m, sizeof m);
+            if (st2 != last_sp) {
+                last_sp = st2;
+                if (st2 == -1 && self_spot_prev >= 0) { cfg.self_spot_last = self_spot_prev; config_save(); }   /* not sent: may try again */
+                if (st2 == -1 && rspot_pending) rspot_last[0] = 0;
+                if (st2 != 1) { self_spot_prev = -1; rspot_pending = 0; }
+                if (st2 != 0) { log_say(m, st2 != -1); if (!covered) { draw_log_bar(); flush_ui(); } }
+            }
         }
         {   /* FTP upload state changed: the gallery header (or the open dialog) shows it */
             static char last_ftp[220];
