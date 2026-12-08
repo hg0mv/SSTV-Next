@@ -34,5 +34,8 @@ void rig_shutdown(void);     /* stop rigctld, close the socket */
 int  rig_cmd(const char *cmd);       /* 0 = "RPRT 0" */
 int  rig_ptt(int on);                /* 0 = ok (also when no rig: VOX) */
 int  rig_get_freq(double *hz);       /* 0 = ok */
+/* one Hamlib level ("ALC", "RFPOWER_METER", "SWR" ...): 0 = ok, -1 = no link,
+   -2 = the radio / backend does not report it */
+int  rig_get_level(const char *name, double *v);
 
 #endif

@@ -160,6 +160,22 @@ int rig_get_freq(double *hz)
     return 0;
 }
 
+int rig_get_level(const char *name, double *v)
+{
+    if (!rig_enabled) return -1;
+    char cmd[48], b[128];
+    snprintf(cmd, sizeof cmd, "l %.40s\n", name);
+    pthread_mutex_lock(&rig_mutex);
+    int n = rig_xfer(cmd, b, sizeof b);
+    pthread_mutex_unlock(&rig_mutex);
+    if (n <= 0) return -1;
+    if (!strncmp(b, "RPRT", 4)) return -2;
+    char *e; double d = strtod(b, &e);
+    if (e == b) return -2;
+    *v = d;
+    return 0;
+}
+
 static void trim_copy(char *dst, size_t n, const char *s, size_t len)
 {
     while (len > 0 && (*s == ' ')) { s++; len--; }

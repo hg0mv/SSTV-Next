@@ -20,8 +20,11 @@ Setup
    Device Manager -> Ports (COM & LPT) ("Silicon Labs CP210x ..."). The program starts the
    included Hamlib rigctld.exe in the background (hamlib folder).
 3. In the Windows sound settings set the input level of the sound card so that the "level"
-   in the TUNING panel shows about 20-50 %, and the output level so that the ALC just does
-   not move.
+   in the TUNING panel shows about 20-50 %.
+4. TX level: right click on Tune (or Radio -> TX level wizard...), then Automatic. With CAT
+   the program finds the level itself, just below the point where the radio's ALC starts to
+   act. Without CAT use Manual and watch the ALC meter on the radio. If even +6 dB is not
+   enough, raise the output volume of the "USB Audio CODEC" in the Windows sound settings.
 
 Where the files are
 -------------------

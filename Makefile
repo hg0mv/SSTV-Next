@@ -17,7 +17,7 @@ BINS    = sstv_next sstv_enc sstv_dec sstv_combine drm_enc drm_dec
 
 CORE = modes.o wav.o image.o demod.o tones.o rx.o tx.o
 DRM  = drm_common.o drm_tx.o drm_rx.o mot.o rsfile.o
-APP  = $(CORE) $(DRM) fskid.o jp2.o imgio.o combine.o live.o audio.o rig.o adif.o config.o tpl.o ui.o ftp.o netget.o contests.o spots.o spotpost.o anaglyph.o camera.o
+APP  = $(CORE) $(DRM) fskid.o jp2.o imgio.o combine.o live.o audio.o rig.o adif.o config.o tpl.o ui.o ftp.o netget.o contests.o spots.o spotpost.o anaglyph.o camera.o txlevel.o
 
 all: $(BINS)
 
@@ -45,7 +45,7 @@ drm_dec: drm_dec.o $(DRM) wav.o
 	$(CC) $(BASEFLAGS) $(STB_INC) $(CPPFLAGS) $(CFLAGS) -c $<
 
 clean:
-	rm -f *.o $(BINS)
+	rm -f *.o $(BINS) txlevel_test
 
 install: all
 	$(INSTALL) -d $(DESTDIR)$(BINDIR) $(DESTDIR)$(MANDIR)/man1 $(DESTDIR)$(DATADIR)/applications \
@@ -68,7 +68,14 @@ uninstall:
 		$(DESTDIR)$(DATADIR)/icons/hicolor/scalable/apps/sstv-next.svg \
 		$(DESTDIR)$(DATADIR)/icons/hicolor/*/apps/sstv-next.png
 
-.PHONY: all clean install uninstall
+# unit test of the TX level search (no X11/ALSA needed)
+check: txlevel_test
+	./txlevel_test
+
+txlevel_test: txlevel_test.o txlevel.o
+	$(CC) $(BASEFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $^ $(LDLIBS)
+
+.PHONY: all clean install uninstall check
 
 # ---- Windows build (cross compile with MinGW-w64 / llvm-mingw) ----------------
 #   make win                 -> win/dist/SSTVNext/sstv_next.exe (+ command line tools)
