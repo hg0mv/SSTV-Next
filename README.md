@@ -263,6 +263,18 @@ Windows release, OpenJPEG `openjp2.dll` with `vcruntime140.dll`) are copied from
   **Tune** sends a steady 1500 Hz tone for 10 s at the same level as a picture, for the
   antenna tuner and for setting the drive (ALC) and power; click it again (**Stop**) or
   press Esc to end it earlier.
+- **TX level wizard** (right click on **Tune**, or **TX level wizard...** in the Radio
+  dialog): sets the audio level of the transmission. **Automatic** (needs CAT) sends a steady
+  1500 Hz tone and raises its level 1 dB every 1.3 s while it reads the radio's ALC, power
+  and SWR meters through rigctld; it stops just below the point where the ALC starts to act
+  (radios without an ALC reading: where the output power stops growing), so the signal stays
+  clean at nearly the power set on the radio. High SWR (above 3) stops it at once, and the
+  tone is never on the air for more than 50 s. **Manual** (also with VOX) keeps the tone on
+  while you move the level (`<` `>`, the arrow keys or a click / drag on the bar) and watch
+  the ALC on the radio. **Apply** keeps the level (setting `tx_db`, -40..+6 dB; 0 dB is the
+  level of earlier versions, half of full scale), Esc stops the tone at once. If even +6 dB
+  is not enough, raise the sound card's output volume; if the ALC acts already at -40 dB,
+  turn it down.
 - **Webcam** (the **Cam** button at the end of the picture row, or **F3**): the camera's
   live picture goes into the transmit preview, cropped to the mode's size and with the
   template on it (about 8 pictures a second). **Snap** (or F3 again) keeps the current

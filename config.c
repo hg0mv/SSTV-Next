@@ -49,6 +49,7 @@ static int load_file(const char *path, int ours)
         else if (!strcmp(k, "camera")) { cfg.cam = atoi(v); if (cfg.cam < 0 || cfg.cam > 63) cfg.cam = 0; }
         else if (!strcmp(k, "tpl_report")) cfg.tpl_report = atoi(v);
         else if (!strcmp(k, "txclk")) cfg.txclk = atoi(v);
+        else if (!strcmp(k, "tx_db")) { cfg.tx_db = atof(v); if (!(cfg.tx_db >= -40 && cfg.tx_db <= 6)) cfg.tx_db = 0; }
         else if (!strcmp(k, "tx3d")) { cfg.tx3d = atoi(v); if (cfg.tx3d < 0 || cfg.tx3d > 3) cfg.tx3d = 0; }
         else if (!strcmp(k, "scan_on")) cfg.scan_on = (unsigned)strtoul(v, NULL, 0);
         else if (!strcmp(k, "ftp_on")) cfg.ftp_on = atoi(v) ? 1 : 0;
@@ -125,6 +126,7 @@ void config_save(void)
     fprintf(f, "scan_on=0x%x\n", cfg.scan_on);
     fprintf(f, "tx3d=%d\n", cfg.tx3d);
     fprintf(f, "camera=%d\n", cfg.cam);
+    fprintf(f, "tx_db=%.1f\n", cfg.tx_db);
     fprintf(f, "txclk=%d\nclk=", cfg.txclk);
     for (int i = 0; i < cfg.nclk; i++) fprintf(f, "%s%.0f", i ? "," : "", cfg.clk[i]);
     fprintf(f, "\n");

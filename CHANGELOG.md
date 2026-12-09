@@ -2,6 +2,13 @@
 
 ## 1.1 (planned)
 
+- **TX level wizard** (as in FT-8 Next): right click on **Tune**, or **TX level wizard...** in
+  the Radio dialog. **Automatic** sends a steady tone and raises its level 1 dB at a time while
+  it reads the radio's ALC, power and SWR meters over CAT, and stops just below the point
+  where the ALC starts to act (or where the power stops growing): a clean signal at nearly the
+  set power. It stops at once on high SWR and after 50 s at most. **Manual** (also with VOX):
+  the tone stays on and the level is set by hand while watching the radio. The level
+  (`tx_db`, -40..+6 dB, 0 = the level of earlier versions) applies to every transmission.
 - **Webcam pictures**: **Cam** (F3) in the transmit panel shows the camera's live picture
   in the preview with the template; **Snap** keeps one, **Send** while live sends the newest
   picture; right click: next camera. Linux V4L2 (MJPEG or YUYV), Windows Media Foundation
