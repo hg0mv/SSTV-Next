@@ -1,5 +1,5 @@
-sstv-next (0.13+git20261128-1) UNRELEASED; urgency=medium
+sstv-next (1.0-1) UNRELEASED; urgency=medium
 
   * Initial release. (Closes: #ITP-NUMBER)
 
- -- Vilmos Molnar (HG0MV) <qsl@hg0mv.hu>  Sat, 28 Nov 2026 21:00:00 +0100
+ -- Vilmos Molnar (HG0MV) <qsl@hg0mv.hu>  Thu, 10 Dec 2026 12:00:00 +0100

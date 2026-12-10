@@ -32,7 +32,7 @@
   folder), the row above shows "Picture 1 of 3". The version is no longer repeated in the
   status bar.
 
-## 1.0 (in preparation - the first stable release)
+## 1.0 (2026-12-10) - the first stable release
 
 ### New
 - **Privacy**: the contest list download can be switched off with the **web list: on/off**
