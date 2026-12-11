@@ -2,6 +2,9 @@
 
 ## 1.1 (planned)
 
+- **CAT as in FreeDV**: **Baud: Default** (now the default) lets Hamlib use the radio
+  model's own rate (FT-857: 38400) instead of a fixed 9600, and with CAT **PTT via CAT / RTS /
+  DTR** chooses how rigctld keys the radio (RTS/DTR: a line of the same COM port).
 - **PTT on RTS or DTR**: besides VOX and CAT the Radio dialog offers **Serial RTS** and
   **Serial DTR**: the chosen line of the serial port keys the radio, without CAT (as FreeDV's
   "Serial Port PTT"). **Test PTT** keys the radio for one second (also with CAT).

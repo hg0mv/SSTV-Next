@@ -20,7 +20,11 @@ Setup
    another sound card, pick the output device here.
 2. Radio button: PTT = CAT: rig model (e.g. Yaesu FT-891), COM port, speed. The COM port
    number is in Device Manager -> Ports (COM & LPT) ("Silicon Labs CP210x ..."). The program
-   starts the included Hamlib rigctld.exe in the background (hamlib folder).
+   starts the included Hamlib rigctld.exe in the background (hamlib folder). Baud "Default"
+   = the radio model's own rate in Hamlib (as FreeDV's "Serial Rate: default"); otherwise
+   it must match the CAT rate set in the radio's menu. "PTT via" CAT / RTS / DTR: how the
+   radio is keyed while CAT runs (RTS/DTR = a line of the same COM port, as "PTT uses" in
+   FreeDV).
    PTT = Serial RTS or Serial DTR: no CAT, the RTS or DTR line of the COM port in "Port"
    keys the radio (like "Use Serial Port PTT" in FreeDV). Test PTT keys it for 1 second.
 3. In the Windows sound settings set the input level of the sound card so that the "level"
