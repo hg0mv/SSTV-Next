@@ -27,6 +27,8 @@
 #include <sys/time.h>
 #include <sys/wait.h>
 #include <sys/prctl.h>
+#include <sys/ioctl.h>
+#include <termios.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #endif
@@ -34,7 +36,7 @@
 
 #define RIG_INT_PORT 14533          /* own rigctld; DigiPan uses 14532, so both can run */
 
-int  cfg_model = 0, cfg_baud = 9600, cfg_cat = 0;
+int  cfg_model = 0, cfg_baud = 9600, cfg_cat = 0, cfg_ptt_line = 0;
 #ifdef _WIN32
 char cfg_port[96] = "COM3"
 #else
@@ -144,7 +146,80 @@ int rig_cmd(const char *cmd)
     return strstr(buf, "RPRT 0") ? 0 : -2;
 }
 
-int rig_ptt(int on) { return rig_enabled ? rig_cmd(on ? "T 1\n" : "T 0\n") : 0; }
+/* ---- PTT on a serial line (RTS or DTR) of cfg_port, without CAT ---------------------
+ * As FreeDV's "Serial Port PTT": the line is high (+V) while transmitting. Opening a
+ * port raises both lines on most systems, so the PTT line is cleared at once. */
+static int ser_ln = 1;              /* the line of the open port: 1 RTS, 2 DTR (cfg_ptt_line may change meanwhile) */
+#ifdef _WIN32
+static HANDLE ser_h = INVALID_HANDLE_VALUE;
+static int ser_is_open(void) { return ser_h != INVALID_HANDLE_VALUE; }
+static int ser_line(int on)
+{
+    DWORD f = ser_ln == 2 ? (on ? SETDTR : CLRDTR) : (on ? SETRTS : CLRRTS);
+    return EscapeCommFunction(ser_h, f) ? 0 : -1;
+}
+static void ser_close_nl(void)
+{
+    if (!ser_is_open()) return;
+    ser_line(0);
+    CloseHandle(ser_h); ser_h = INVALID_HANDLE_VALUE;
+}
+static int ser_open_nl(char *err, size_t ne)
+{
+    ser_ln = cfg_ptt_line == 2 ? 2 : 1;
+    char path[120]; snprintf(path, sizeof path, "\\\\.\\%s", cfg_port);   /* \\.\COM11: any COM number */
+    if (!strncmp(cfg_port, "\\\\", 2)) snprintf(path, sizeof path, "%s", cfg_port);
+    ser_h = CreateFileA(path, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
+    if (ser_h == INVALID_HANDLE_VALUE) {
+        DWORD e = GetLastError();
+        snprintf(err, ne, "%s", e == ERROR_ACCESS_DENIED ? "port in use by another program" :
+                 e == ERROR_FILE_NOT_FOUND ? "no such port" : "cannot open the port");
+        return -1;
+    }
+    DCB d; memset(&d, 0, sizeof d); d.DCBlength = sizeof d;
+    if (GetCommState(ser_h, &d)) {
+        if (ser_ln == 2) d.fDtrControl = DTR_CONTROL_DISABLE; else d.fRtsControl = RTS_CONTROL_DISABLE;
+        d.fOutxCtsFlow = FALSE; d.fOutxDsrFlow = FALSE;
+        SetCommState(ser_h, &d);
+    }
+    ser_line(0);
+    return 0;
+}
+#else
+static int ser_fd = -1;
+static int ser_is_open(void) { return ser_fd >= 0; }
+static int ser_line(int on)
+{
+    int bit = ser_ln == 2 ? TIOCM_DTR : TIOCM_RTS;
+    return ioctl(ser_fd, on ? TIOCMBIS : TIOCMBIC, &bit) == 0 ? 0 : -1;
+}
+static void ser_close_nl(void)
+{
+    if (!ser_is_open()) return;
+    ser_line(0);
+    close(ser_fd); ser_fd = -1;
+}
+static int ser_open_nl(char *err, size_t ne)
+{
+    ser_ln = cfg_ptt_line == 2 ? 2 : 1;
+    ser_fd = open(cfg_port, O_RDWR | O_NOCTTY | O_NONBLOCK);
+    if (ser_fd < 0) { snprintf(err, ne, "%.60s", strerror(errno)); return -1; }
+    ser_line(0);
+    struct termios t;
+    if (tcgetattr(ser_fd, &t) == 0) { t.c_cflag &= ~(tcflag_t)HUPCL; t.c_cflag |= CLOCAL; tcsetattr(ser_fd, TCSANOW, &t); }
+    return 0;
+}
+#endif
+
+int rig_serial_ok(void) { pthread_mutex_lock(&rig_mutex); int r = ser_is_open(); pthread_mutex_unlock(&rig_mutex); return r; }
+
+int rig_ptt(int on)
+{
+    pthread_mutex_lock(&rig_mutex);
+    if (ser_is_open()) { int r = ser_line(on); pthread_mutex_unlock(&rig_mutex); return r; }
+    pthread_mutex_unlock(&rig_mutex);
+    return rig_enabled ? rig_cmd(on ? "T 1\n" : "T 0\n") : 0;
+}
 
 int rig_get_freq(double *hz)
 {
@@ -436,6 +511,16 @@ void rig_use_external(const char *host, int port)
 int rig_apply(void)
 {
     rigd_stop();
+    pthread_mutex_lock(&rig_mutex); ser_close_nl(); pthread_mutex_unlock(&rig_mutex);
+    if (cfg_ptt_line) {                 /* PTT on RTS / DTR, no CAT */
+        rig_enabled = 0;
+        char err[96] = "";
+        pthread_mutex_lock(&rig_mutex); int r = ser_open_nl(err, sizeof err); pthread_mutex_unlock(&rig_mutex);
+        const char *ln = cfg_ptt_line == 2 ? "DTR" : "RTS";
+        if (r != 0) { snprintf(rig_status, sizeof rig_status, "Rig: PTT %s on %.40s failed: %.70s", ln, cfg_port, err); return -1; }
+        snprintf(rig_status, sizeof rig_status, "Rig: PTT on %.40s (%s) OK - no CAT", cfg_port, ln);
+        return 0;
+    }
     if (!cfg_cat) { rig_enabled = 0; snprintf(rig_status, sizeof rig_status, "Rig: PTT control off (VOX)"); return 0; }
     if (cfg_model <= 0) { rig_enabled = 0; snprintf(rig_status, sizeof rig_status, "Select a radio model first"); return -1; }
     snprintf(rig_status, sizeof rig_status, "Rig: starting %.40s ...", cfg_model_name);
@@ -451,6 +536,7 @@ int rig_apply(void)
 void rig_shutdown(void)
 {
     rig_ptt(0);                     /* belt and braces */
+    pthread_mutex_lock(&rig_mutex); ser_close_nl(); pthread_mutex_unlock(&rig_mutex);
     rig_close();
     rigd_stop();
 }
