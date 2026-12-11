@@ -21,6 +21,9 @@ extern int  cfg_model, cfg_baud, cfg_cat;   /* cfg_cat: CAT through rigctld on/o
                ourselves ("Use Serial Port PTT"). */
 enum { PTT_VOX = 0, PTT_CAT, PTT_RTS, PTT_DTR };
 extern int  cfg_ptt;
+/* keep a line of cfg_port high (+V) all the time, e.g. a CAT interface powered from DTR
+   (FreeDV's "Force DTR" / "Force RTS"); never the line that is the PTT */
+extern int  cfg_force_dtr, cfg_force_rts;
 extern char cfg_port[96], cfg_model_name[80];
 
 extern int  rig_enabled;             /* 1: PTT/CAT through rigctld */

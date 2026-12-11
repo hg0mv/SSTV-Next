@@ -26,6 +26,9 @@ Setup
    Port PTT" in FreeDV). The COM port number is in Device Manager -> Ports (COM & LPT).
    Baud "Default" = the radio model's own rate in Hamlib (FreeDV's "Serial Rate:
    default"); otherwise it must match the CAT rate set in the radio's menu.
+   Keep on "DTR +V" / "RTS +V": that line stays high all the time, e.g. when the CAT
+   interface is powered from DTR (FreeDV: Force DTR). Without it such an interface
+   does not answer.
    Test PTT keys the radio for 1 second. Close FreeDV first: one program per COM port.
 3. In the Windows sound settings set the input level of the sound card so that the "level"
    in the TUNING panel shows about 20-50 %.

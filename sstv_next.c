@@ -1746,7 +1746,10 @@ static void draw_rig_dialog(void)
     char lv_s[32]; snprintf(lv_s, sizeof lv_s, "%+.1f dB", cfg.tx_db);
     ui_text(F_BOLD, dx + 80, dy + 411, lv_s, c.text);
     button(dx + 170, dy + 392, 170, 28, "TX level wizard...", 0);
-    ui_text_fit(F_SMALL, dx + 352, dy + 411, "clean signal, just below the ALC", c.muted, DLG_W - 372);
+    /* lines kept high, e.g. a CAT interface powered from DTR (FreeDV's Force DTR / RTS) */
+    ui_text(F_SMALL, dx + 358, dy + 411, "Keep on", c.muted);
+    button(dx + 420, dy + 392, 96, 28, "DTR +V", cfg_force_dtr && cfg_ptt != PTT_DTR);
+    button(dx + 522, dy + 392, 96, 28, "RTS +V", cfg_force_rts && cfg_ptt != PTT_RTS);
     ui_circle(dx + 344, dy + 465, 4, sc, 1);
     ui_text_fit(F_SMALL, dx + 354, dy + 470, rig_status, sc, DLG_W - 374);
     button(dx + 20, dy + 452, 100, 28, "Apply", 1); button(dx + 130, dy + 452, 110, 28, "Disconnect", 0); button(dx + 250, dy + 452, 80, 28, "Close", 0);
@@ -1785,6 +1788,12 @@ static void draw_rig_dialog(void)
     }
     else if (hit(rx, ry, 398, 352, 84, 28)) { int k = 0; for (int i = 0; i < RIG_NBAUDS; i++) if (rig_bauds[i] == cfg_baud) k = i; cfg_baud = rig_bauds[(k + 1) % RIG_NBAUDS]; }
     else if (hit(rx, ry, 170, 392, 170, 28)) { rig_dlg_close(); lvl_open(); }
+    else if (hit(rx, ry, 420, 392, 96, 28) || hit(rx, ry, 522, 392, 96, 28)) {   /* Keep on: DTR / RTS +V */
+        int dtr = rx < 522;
+        if ((dtr && cfg_ptt == PTT_DTR) || (!dtr && cfg_ptt == PTT_RTS)) snprintf(rig_status, sizeof rig_status, "%s is the PTT line: it cannot be kept on", dtr ? "DTR" : "RTS");
+        else if (tx_active()) snprintf(rig_status, sizeof rig_status, "Stop the transmission first");
+        else { if (dtr) cfg_force_dtr ^= 1; else cfg_force_rts ^= 1; if (cfg_cat || cfg_ptt == PTT_RTS || cfg_ptt == PTT_DTR) rig_do_apply(); else config_save(); }
+    }
     else if (hit(rx, ry, 20, 452, 100, 28)) { cfg_cat = cfg_cat || cfg_ptt == PTT_CAT || rig_is_numeric(rig_filter); rig_do_apply(); }
     else if (hit(rx, ry, 130, 452, 110, 28)) { if (tx_active()) snprintf(rig_status, sizeof rig_status, "Stop the transmission first"); else { cfg_cat = 0; cfg_ptt = PTT_VOX; rig_do_apply(); } }
     else if (hit(rx, ry, 250, 452, 80, 28)) rig_dlg_close();

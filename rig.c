@@ -37,7 +37,7 @@
 
 #define RIG_INT_PORT 14533          /* own rigctld; DigiPan uses 14532, so both can run */
 
-int  cfg_model = 0, cfg_baud = 0, cfg_cat = 0, cfg_ptt = PTT_VOX;
+int  cfg_model = 0, cfg_baud = 0, cfg_cat = 0, cfg_ptt = PTT_VOX, cfg_force_dtr = 0, cfg_force_rts = 0;
 #ifdef _WIN32
 char cfg_port[96] = "COM3"
 #else
@@ -149,6 +149,15 @@ int rig_cmd(const char *cmd)
     return strstr(buf, "RPRT 0") ? 0 : -2;
 }
 
+/* rigctld -C for the lines kept high ("dtr_state=ON,rts_state=ON"); Hamlib refuses one
+   that is also the PTT line, so that one is left out */
+static void force_conf(char *o, size_t n)
+{
+    o[0] = 0;
+    if (cfg_force_dtr && cfg_ptt != PTT_DTR) snprintf(o, n, "dtr_state=ON");
+    if (cfg_force_rts && cfg_ptt != PTT_RTS) snprintf(o + strlen(o), n - strlen(o), "%srts_state=ON", o[0] ? "," : "");
+}
+
 /* ---- PTT on a serial line (RTS or DTR) of cfg_port, without CAT ---------------------
  * As FreeDV's "Serial Port PTT": the line is high (+V) while transmitting. Opening a
  * port raises both lines on most systems, so the PTT line is cleared at once. */
@@ -182,10 +191,14 @@ static int ser_open_nl(char *err, size_t ne)
     DCB d; memset(&d, 0, sizeof d); d.DCBlength = sizeof d;
     if (GetCommState(ser_h, &d)) {
         if (ser_ln == 2) d.fDtrControl = DTR_CONTROL_DISABLE; else d.fRtsControl = RTS_CONTROL_DISABLE;
+        if (ser_ln != 2 && cfg_force_dtr) d.fDtrControl = DTR_CONTROL_ENABLE;   /* e.g. powers the interface */
+        if (ser_ln != 1 && cfg_force_rts) d.fRtsControl = RTS_CONTROL_ENABLE;
         d.fOutxCtsFlow = FALSE; d.fOutxDsrFlow = FALSE;
         SetCommState(ser_h, &d);
     }
     ser_line(0);
+    if (ser_ln != 2 && cfg_force_dtr) EscapeCommFunction(ser_h, SETDTR);
+    if (ser_ln != 1 && cfg_force_rts) EscapeCommFunction(ser_h, SETRTS);
     return 0;
 }
 #else
@@ -208,6 +221,8 @@ static int ser_open_nl(char *err, size_t ne)
     ser_fd = open(cfg_port, O_RDWR | O_NOCTTY | O_NONBLOCK);
     if (ser_fd < 0) { snprintf(err, ne, "%.60s", strerror(errno)); return -1; }
     ser_line(0);
+    int hb = (ser_ln != 2 && cfg_force_dtr ? TIOCM_DTR : 0) | (ser_ln != 1 && cfg_force_rts ? TIOCM_RTS : 0);
+    if (hb) ioctl(ser_fd, TIOCMBIS, &hb);            /* e.g. powers the interface */
     struct termios t;
     if (tcgetattr(ser_fd, &t) == 0) { t.c_cflag &= ~(tcflag_t)HUPCL; t.c_cflag |= CLOCAL; tcsetattr(ser_fd, TCSANOW, &t); }
     return 0;
@@ -403,7 +418,9 @@ static int rigd_start(void)
     char cl[1024];
     char sp[24] = ""; if (cfg_baud > 0) snprintf(sp, sizeof sp, " -s %d", cfg_baud);
     const char *pt = cfg_ptt == PTT_RTS ? " -P RTS" : cfg_ptt == PTT_DTR ? " -P DTR" : "";   /* PTT line of the CAT port */
-    snprintf(cl, sizeof cl, "\"%s\" -m %d -r %s%s%s -t %d -T 127.0.0.1", exe, cfg_model, port, sp, pt, RIG_INT_PORT);
+    char fc[64] = ""; force_conf(fc, sizeof fc);
+    char fca[80] = ""; if (fc[0]) snprintf(fca, sizeof fca, " -C %s", fc);
+    snprintf(cl, sizeof cl, "\"%s\" -m %d -r %s%s%s%s -t %d -T 127.0.0.1", exe, cfg_model, port, sp, pt, fca, RIG_INT_PORT);
     SECURITY_ATTRIBUTES sa = { sizeof sa, NULL, TRUE };
     HANDLE rd, wr;
     if (!CreatePipe(&rd, &wr, &sa, 0)) { snprintf(rig_status, sizeof rig_status, "Rig: cannot create pipe"); return -1; }
@@ -478,7 +495,9 @@ static int rigd_start(void)
         const char *av[16]; int ac = 0;
         av[ac++] = exe; av[ac++] = "-m"; av[ac++] = m; av[ac++] = "-r"; av[ac++] = cfg_port;
         if (cfg_baud > 0) { av[ac++] = "-s"; av[ac++] = b; }
-        if (cfg_ptt == PTT_RTS || cfg_ptt == PTT_DTR) { av[ac++] = "-P"; av[ac++] = cfg_ptt == PTT_DTR ? "DTR" : "RTS"; }   /* PTT line of the CAT port */
+        if (cfg_ptt == PTT_RTS || cfg_ptt == PTT_DTR) { av[ac++] = "-P"; av[ac++] = cfg_ptt == PTT_DTR ? "DTR" : "RTS"; }
+        char fc[64] = ""; force_conf(fc, sizeof fc);
+        if (fc[0]) { av[ac++] = "-C"; av[ac++] = fc; }   /* PTT line of the CAT port */
         av[ac++] = "-t"; av[ac++] = t; av[ac++] = "-T"; av[ac++] = "127.0.0.1"; av[ac] = NULL;
         execvp(exe, (char *const *)av);
         dprintf(2, "cannot run %s", exe); _exit(127);

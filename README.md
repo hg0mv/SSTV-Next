@@ -137,7 +137,9 @@ Windows release, OpenJPEG `openjp2.dll` with `vcruntime140.dll`) are copied from
   rigctld keys that line of the CAT port (FreeDV's Hamlib "PTT uses"); with CAT off the
   program opens the port itself (FreeDV's "Use Serial Port PTT"). **Baud** *Default* lets
   Hamlib use the model's own rate, e.g. 38400 for the FT-857 (FreeDV's "Serial Rate:
-  default"); otherwise it must match the CAT rate set in the radio. **Test PTT** keys the
+  default"); otherwise it must match the CAT rate set in the radio. **Keep on: DTR +V /
+  RTS +V** holds that line high all the time, e.g. for a CAT interface powered from DTR
+  (FreeDV's "Force DTR / RTS"; never the PTT line). **Test PTT** keys the
   radio for one second. Starting rigctld and the PTT test run in the background, so the
   window keeps answering. Without CAT the toolbar button reads "Radio: VOX", "Radio: RTS" or
   "Radio: DTR".

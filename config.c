@@ -39,6 +39,8 @@ static int load_file(const char *path, int ours)
         else if (!strcmp(k, "cat")) cfg_cat = atoi(v) ? 1 : 0;
         else if (!ours) continue;
         else if (!strcmp(k, "audio")) snprintf(cfg.audio, sizeof cfg.audio, "%.120s", v);
+        else if (!strcmp(k, "force_dtr")) cfg_force_dtr = atoi(v) ? 1 : 0;
+        else if (!strcmp(k, "force_rts")) cfg_force_rts = atoi(v) ? 1 : 0;
         else if (!strcmp(k, "ptt")) { cfg_ptt = atoi(v) >= PTT_VOX && atoi(v) <= PTT_DTR ? atoi(v) : PTT_VOX; ptt_seen = 1; }
         else if (!strcmp(k, "ptt_line")) { if (!ptt_seen && atoi(v) >= 1 && atoi(v) <= 2) { cfg_ptt = atoi(v) == 2 ? PTT_DTR : PTT_RTS; ptt_seen = 1; } }   /* 1.1 test builds */
         else if (!strcmp(k, "audio_out")) snprintf(cfg.audio_out, sizeof cfg.audio_out, "%.120s", v);
@@ -125,7 +127,7 @@ void config_save(void)
             cfg.call, cfg_model, cfg_model_name, cfg_port, cfg_baud, cfg_cat);
     fprintf(f, "in_channel=%d\n", cfg.in_ch);
     fprintf(f, "audio_out=%s\n", cfg.audio_out);
-    fprintf(f, "ptt=%d\n", cfg_ptt);
+    fprintf(f, "ptt=%d\nforce_dtr=%d\nforce_rts=%d\n", cfg_ptt, cfg_force_dtr, cfg_force_rts);
     fprintf(f, "audio=%s\nrxdir=%s\ntxdir=%s\noverlay=%s\ntxmode=%s\nrxmode=%s\nnr=%d\ntemplate=%s\n",
             cfg.audio, cfg.rx_dir, cfg.tx_dir, cfg.overlay, cfg.tx_mode, cfg.rx_mode, cfg.nr, cfg.tpl);
     fprintf(f, "fskid=%d\n", cfg.fskid);
