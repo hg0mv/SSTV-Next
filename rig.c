@@ -36,7 +36,7 @@
 
 #define RIG_INT_PORT 14533          /* own rigctld; DigiPan uses 14532, so both can run */
 
-int  cfg_model = 0, cfg_baud = 9600, cfg_cat = 0, cfg_ptt_line = 0;
+int  cfg_model = 0, cfg_baud = 0, cfg_cat = 0, cfg_ptt_line = 0, cfg_cat_ptt = 0;
 #ifdef _WIN32
 char cfg_port[96] = "COM3"
 #else
@@ -49,7 +49,9 @@ RigModel *rig_models = NULL;
 int  rig_nmodels = 0;
 char rig_ports[16][96];
 int  rig_nports = 0;
-const int rig_bauds[6] = { 4800, 9600, 19200, 38400, 57600, 115200 };
+/* 0 = "Default": no -s, Hamlib uses the model's own rate (its fastest, e.g. 38400 for the
+   FT-857), as FreeDV's "Serial Rate: default" */
+const int rig_bauds[RIG_NBAUDS] = { 0, 4800, 9600, 19200, 38400, 57600, 115200 };
 
 static char rig_host[64] = "127.0.0.1";
 static int rig_port = 4532, rig_fd = -1, rig_models_loaded = 0;
@@ -398,7 +400,9 @@ static int rigd_start(void)
     if (!_strnicmp(cfg_port, "COM", 3) && atoi(cfg_port + 3) >= 10) snprintf(port, sizeof port, "\\\\.\\%s", cfg_port);
     else snprintf(port, sizeof port, "%s", cfg_port);
     char cl[1024];
-    snprintf(cl, sizeof cl, "\"%s\" -m %d -r %s -s %d -t %d -T 127.0.0.1", exe, cfg_model, port, cfg_baud, RIG_INT_PORT);
+    char sp[24] = ""; if (cfg_baud > 0) snprintf(sp, sizeof sp, " -s %d", cfg_baud);
+    const char *pt = cfg_cat_ptt == 1 ? " -P RTS" : cfg_cat_ptt == 2 ? " -P DTR" : "";   /* PTT line of the CAT port */
+    snprintf(cl, sizeof cl, "\"%s\" -m %d -r %s%s%s -t %d -T 127.0.0.1", exe, cfg_model, port, sp, pt, RIG_INT_PORT);
     SECURITY_ATTRIBUTES sa = { sizeof sa, NULL, TRUE };
     HANDLE rd, wr;
     if (!CreatePipe(&rd, &wr, &sa, 0)) { snprintf(rig_status, sizeof rig_status, "Rig: cannot create pipe"); return -1; }
@@ -470,7 +474,12 @@ static int rigd_start(void)
         int dn = open("/dev/null", O_RDWR);
         if (dn >= 0) { dup2(dn, 0); dup2(dn, 1); }
         dup2(ep[1], 2); close(ep[0]); close(ep[1]);
-        execlp(exe, exe, "-m", m, "-r", cfg_port, "-s", b, "-t", t, "-T", "127.0.0.1", (char *)NULL);
+        const char *av[16]; int ac = 0;
+        av[ac++] = exe; av[ac++] = "-m"; av[ac++] = m; av[ac++] = "-r"; av[ac++] = cfg_port;
+        if (cfg_baud > 0) { av[ac++] = "-s"; av[ac++] = b; }
+        if (cfg_cat_ptt) { av[ac++] = "-P"; av[ac++] = cfg_cat_ptt == 2 ? "DTR" : "RTS"; }   /* PTT line of the CAT port */
+        av[ac++] = "-t"; av[ac++] = t; av[ac++] = "-T"; av[ac++] = "127.0.0.1"; av[ac] = NULL;
+        execvp(exe, (char *const *)av);
         dprintf(2, "cannot run %s", exe); _exit(127);
     }
     close(ep[1]); fcntl(ep[0], F_SETFL, fcntl(ep[0], F_GETFL, 0) | O_NONBLOCK);
@@ -529,7 +538,7 @@ int rig_apply(void)
     rig_enabled = 1;
     double hz;
     if (rig_get_freq(&hz) == 0) snprintf(rig_status, sizeof rig_status, "Rig: %.40s - CAT OK, %.4f MHz", cfg_model_name, hz / 1e6);
-    else snprintf(rig_status, sizeof rig_status, "Rig: %.40s - rigctld runs but the radio does not answer (check cable/baud/CAT menu)", cfg_model_name);
+    else snprintf(rig_status, sizeof rig_status, "Rig: %.40s - rigctld runs but the radio does not answer (check cable, Baud = the CAT rate set in the radio)", cfg_model_name);
     return 0;
 }
 

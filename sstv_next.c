@@ -1731,11 +1731,16 @@ static void draw_rig_dialog(void)
         ui_rrect(dx + 612, ty, 5, th, 2, c.muted, 0.8);
     }
     ui_text(F_SMALL, dx + 20, dy + 340, "Selected", c.muted);
-    ui_text_fit(F_BOLD, dx + 80, dy + 340, cfg_model > 0 ? cfg_model_name : "(none)", c.cyan, 520);
+    ui_text_fit(F_BOLD, dx + 80, dy + 340, cfg_model > 0 ? cfg_model_name : "(none)", c.cyan, 290);
+    if (cfg_cat && !cfg_ptt_line) {                  /* CAT: PTT by command or by a line of the same port */
+        static const char *pl[3] = {"CAT", "RTS", "DTR"};
+        ui_text(F_SMALL, dx + 386, dy + 340, "PTT via", c.muted);
+        for (int i = 0; i < 3; i++) button(dx + 440 + i * 60, dy + 326, 56, 22, pl[i], cfg_cat_ptt == i);
+    }
     ui_text(F_SMALL, dx + 20, dy + 371, "Port", c.muted); field_box(dx + 60, dy + 352, 230, 28, cfg_port, rig_focus == 2);
     button(dx + 296, dy + 352, 54, 28, "Next", 0);
     ui_text(F_SMALL, dx + 360, dy + 371, "Baud", c.muted);
-    char bs[16]; snprintf(bs, sizeof bs, "%d", cfg_baud); button(dx + 398, dy + 352, 84, 28, bs, 0);
+    char bs[16]; if (cfg_baud > 0) snprintf(bs, sizeof bs, "%d", cfg_baud); else snprintf(bs, sizeof bs, "Default"); button(dx + 398, dy + 352, 84, 28, bs, 0);
     button(dx + 490, dy + 352, 130, 28, "Test PTT (1 s)", 0);
     col_t sc = strstr(rig_status, "OK") ? c.green : (strstr(rig_status, "fail") || strstr(rig_status, "not") || strstr(rig_status, "Select") || strstr(rig_status, "Stop")) ? c.yellow : c.muted;
     ui_text(F_SMALL, dx + 20, dy + 411, "TX level", c.muted);
@@ -1764,6 +1769,11 @@ static void draw_rig_dialog(void)
     }
     else if (hit(rx, ry, 20, 108, 600, 28)) { if (rig_focus == 1) field_click(F_REG, dx0 + 20, 600, rig_filter, bx); rig_focus = 1; }
     else if (hit(rx, ry, 20, 142, 600, DLG_ROWS * 22 + 4)) { int i = rig_scroll + (ry - 142 - 2) / 22; if (i >= 0 && i < rig_nvis) { rig_select_vis(i); cfg_cat = 1; cfg_ptt_line = 0; } }
+    else if (cfg_cat && !cfg_ptt_line && hit(rx, ry, 440, 326, 176, 22)) {   /* CAT: PTT via CAT / RTS / DTR, applied at once */
+        int i = (rx - 440) / 60;
+        if (tx_active()) snprintf(rig_status, sizeof rig_status, "Stop the transmission first");
+        else if (i != cfg_cat_ptt) { cfg_cat_ptt = i; draw_rig_dialog(); flush_ui(); if (cfg_model > 0) rig_do_apply(); else config_save(); }
+    }
     else if (hit(rx, ry, 60, 352, 230, 28)) { if (rig_focus == 2) field_click(F_REG, dx0 + 60, 230, cfg_port, bx); rig_focus = 2; }
     else if (hit(rx, ry, 490, 352, 130, 28)) {          /* key the radio for one second */
         if (tx_active()) snprintf(rig_status, sizeof rig_status, "Stop the transmission first");
@@ -1780,7 +1790,7 @@ static void draw_rig_dialog(void)
         if (rig_nports == 0) snprintf(rig_status, sizeof rig_status, "No serial ports found (/dev/ttyUSB*, /dev/ttyACM*)");
         else { int k = -1; for (int i = 0; i < rig_nports; i++) if (!strcmp(rig_ports[i], cfg_port)) k = i; snprintf(cfg_port, sizeof cfg_port, "%.90s", rig_ports[(k + 1) % rig_nports]); }
     }
-    else if (hit(rx, ry, 398, 352, 84, 28)) { int k = 0; for (int i = 0; i < 6; i++) if (rig_bauds[i] == cfg_baud) k = i; cfg_baud = rig_bauds[(k + 1) % 6]; }
+    else if (hit(rx, ry, 398, 352, 84, 28)) { int k = 0; for (int i = 0; i < RIG_NBAUDS; i++) if (rig_bauds[i] == cfg_baud) k = i; cfg_baud = rig_bauds[(k + 1) % RIG_NBAUDS]; }
     else if (hit(rx, ry, 170, 392, 170, 28)) { rig_dlg_close(); lvl_open(); }
     else if (hit(rx, ry, 20, 452, 100, 28)) { cfg_cat = !cfg_ptt_line && (cfg_cat || rig_is_numeric(rig_filter)); draw_rig_dialog(); flush_ui(); rig_do_apply(); }
     else if (hit(rx, ry, 130, 452, 110, 28)) { if (tx_active()) snprintf(rig_status, sizeof rig_status, "Stop the transmission first"); else { cfg_cat = 0; cfg_ptt_line = 0; rig_do_apply(); } }

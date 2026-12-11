@@ -15,6 +15,9 @@ typedef struct { int id; char name[80]; } RigModel;
 extern int  cfg_model, cfg_baud, cfg_cat;
 /* PTT on a serial line of cfg_port instead of CAT: 0 off (VOX or CAT), 1 RTS, 2 DTR */
 extern int  cfg_ptt_line;
+/* with CAT: how rigctld keys the radio: 0 CAT command, 1 RTS, 2 DTR of the CAT port
+   (as FreeDV's Hamlib "PTT uses"; Hamlib shares the one open port) */
+extern int  cfg_cat_ptt;
 extern char cfg_port[96], cfg_model_name[80];
 
 extern int  rig_enabled;             /* 1: PTT/CAT through rigctld */
@@ -25,7 +28,8 @@ extern RigModel *rig_models;
 extern int rig_nmodels;
 extern char rig_ports[16][96];
 extern int rig_nports;
-extern const int rig_bauds[6];
+#define RIG_NBAUDS 7
+extern const int rig_bauds[RIG_NBAUDS];   /* [0] = 0: Hamlib default rate */
 void rig_load_models(void);
 void rig_scan_ports(void);
 

@@ -34,10 +34,11 @@ static int load_file(const char *path, int ours)
         else if (!strcmp(k, "model")) cfg_model = atoi(v);
         else if (!strcmp(k, "name")) snprintf(cfg_model_name, sizeof cfg_model_name, "%.60s", v);
         else if (!strcmp(k, "port")) snprintf(cfg_port, sizeof cfg_port, "%.90s", v);
-        else if (!strcmp(k, "baud")) { cfg_baud = atoi(v); if (cfg_baud < 300 || cfg_baud > 4000000) cfg_baud = 9600; }
+        else if (!strcmp(k, "baud")) { cfg_baud = atoi(v); if (cfg_baud != 0 && (cfg_baud < 300 || cfg_baud > 4000000)) cfg_baud = 0; }   /* 0 = Hamlib default */
         else if (!strcmp(k, "cat")) cfg_cat = atoi(v) ? 1 : 0;
         else if (!ours) continue;
         else if (!strcmp(k, "audio")) snprintf(cfg.audio, sizeof cfg.audio, "%.120s", v);
+        else if (!strcmp(k, "cat_ptt")) cfg_cat_ptt = atoi(v) >= 0 && atoi(v) <= 2 ? atoi(v) : 0;
         else if (!strcmp(k, "ptt_line")) cfg_ptt_line = atoi(v) >= 0 && atoi(v) <= 2 ? atoi(v) : 0;
         else if (!strcmp(k, "audio_out")) snprintf(cfg.audio_out, sizeof cfg.audio_out, "%.120s", v);
         else if (!strcmp(k, "in_channel")) cfg.in_ch = atoi(v) >= 0 && atoi(v) <= 2 ? atoi(v) : 0;
@@ -122,7 +123,7 @@ void config_save(void)
             cfg.call, cfg_model, cfg_model_name, cfg_port, cfg_baud, cfg_cat);
     fprintf(f, "in_channel=%d\n", cfg.in_ch);
     fprintf(f, "audio_out=%s\n", cfg.audio_out);
-    fprintf(f, "ptt_line=%d\n", cfg_ptt_line);
+    fprintf(f, "ptt_line=%d\ncat_ptt=%d\n", cfg_ptt_line, cfg_cat_ptt);
     fprintf(f, "audio=%s\nrxdir=%s\ntxdir=%s\noverlay=%s\ntxmode=%s\nrxmode=%s\nnr=%d\ntemplate=%s\n",
             cfg.audio, cfg.rx_dir, cfg.tx_dir, cfg.overlay, cfg.tx_mode, cfg.rx_mode, cfg.nr, cfg.tpl);
     fprintf(f, "fskid=%d\n", cfg.fskid);

@@ -132,7 +132,10 @@ Windows release, OpenJPEG `openjp2.dll` with `vcruntime140.dll`) are copied from
   settings are taken from DigiPan Next. The program runs its own rigctld on port 14533,
   so it can run together with DigiPan Next. PTT: **VOX** (no CAT - the radio's
   VOX keys it; takes effect at once and stops rigctld), **CAT** (rigctld: choose the
-  model and port, then Apply), or **Serial RTS** / **Serial DTR**: the RTS or DTR line of
+  model and port, then Apply; **PTT via** CAT, RTS or DTR: with RTS/DTR rigctld keys the
+  radio with that line of the same port, as FreeDV's Hamlib "PTT uses"; **Baud** *Default*
+  lets Hamlib use the model's own rate, e.g. 38400 for the FT-857, as FreeDV's "Serial Rate:
+  default"), or **Serial RTS** / **Serial DTR**: the RTS or DTR line of
   the serial port in *Port* keys the radio (high = transmit), as FreeDV's "Serial Port PTT";
   no CAT then (no frequency, no scanning, the TX level wizard works in Manual). **Test PTT**
   keys the radio for one second. The toolbar button reads "Radio: VOX", "Radio: RTS" or
