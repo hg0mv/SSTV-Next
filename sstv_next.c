@@ -77,6 +77,8 @@ static volatile sig_atomic_t quit_sig = 0;
 static live *lv;
 static char audio_devices[32][128];
 static int audio_device_count = 0, audio_device_selected = -1, audio_menu = 0;
+static char out_devices[32][128];                 /* playback (TX) devices; cfg.audio_out "" = same as input */
+static int out_device_count = 0;
 static char audio_status[160] = "Audio input not connected";
 static int audio_ok(void) { return !strncmp(audio_status, "Audio OK", 8) || !strncmp(audio_status, "Test input", 10); }
 static char test_wav[300] = "", tx_wav[300] = "";
@@ -619,8 +621,10 @@ static int cam_poll(void)
 
 static const char *tx_device(void)
 {
-    if (test_wav[0] || audio_device_selected < 0) return "default";
-    return audio_devices[audio_device_selected];
+    if (test_wav[0]) return "default";
+    if (cfg.audio_out[0]) return cfg.audio_out;     /* chosen separately in the audio menu */
+    if (audio_device_selected < 0) return "default";
+    return audio_devices[audio_device_selected];   /* same sound card as the input */
 }
 
 /* Encode the whole picture, then play it with the PTT keyed. Safety as in DigiPan:
@@ -2245,8 +2249,14 @@ static void log_dlg_key(KeySym ks)
 }
 
 /* ------------------------------------------------------------- whole window */
+/* Audio menu: two columns, Input (RX) on the left with the channel row under it,
+ * Output (TX) on the right ("Same as input" first). */
+#define AM_X 104                    /* left edge of the menu */
+#define AM_COLW 310                 /* width of one column */
+#define AM_OX (AM_X + AM_COLW + 8)  /* left edge of the output column */
+#define AM_ROW0 108                 /* top of the first device row (under the headers) */
 /* input channel row under the devices: Both / Left / Right */
-#define CH_ROW_Y(n) (79 + (n) * 25 + 10)
+#define CH_ROW_Y(n) (AM_ROW0 + (n) * 25 + 10)
 static void draw_channel_row(void)
 {
     int y = CH_ROW_Y(audio_device_count);
@@ -2256,20 +2266,56 @@ static void draw_channel_row(void)
     for (int i = 0; i < 3; i++) button(186 + i * 74, y + 2, 68, 24, lab[i], cfg.in_ch == i);
 }
 
+static int audio_menu_h(void)
+{
+    int hi = audio_device_count * 25 + 8 + 40, ho = (out_device_count + 1) * 25 + 8 + 24;
+    return (AM_ROW0 - 78) + (hi > ho ? hi : ho);
+}
+
+/* index of the chosen output in out_devices, -1 = same as input, -2 = saved one not found */
+static int out_selected(void)
+{
+    if (!cfg.audio_out[0]) return -1;
+    for (int i = 0; i < out_device_count; i++) if (!strcmp(out_devices[i], cfg.audio_out)) return i;
+    return -2;
+}
+
+static void menu_row(int x, int i, const char *label, int sel_, const char *tag)
+{
+    int y = AM_ROW0 + i * 25;
+    if (sel_) ui_rrect(x + 4, y + 3, AM_COLW - 8, 23, 5, c.blue, 1);
+    int tw = tag ? ui_text_w(F_SMALLB, tag) + 12 : 0;
+    ui_text_fit(F_REG, x + 14, y + 19, label, c.text, AM_COLW - 24 - tw);
+    if (tag) ui_text(F_SMALLB, x + AM_COLW - tw - 4, y + 19, tag, sel_ ? RGB(200, 220, 255) : c.muted);
+}
+
 static void draw_audio_menu_overlay(void)
 {
     if (!audio_menu) return;
-    int menu_h = audio_device_count * 25 + 8 + 40;
-    ui_shadow(104, 78, 310, menu_h, 8, 16, 0.5);
-    ui_rrect(104, 78, 310, menu_h, 8, RGB(28, 33, 41), 1);
-    ui_rrect_line(104, 78, 310, menu_h, 8, RGB(60, 70, 84), 1);
+    int menu_h = audio_menu_h(), menu_w = 2 * AM_COLW + 8;
+    ui_shadow(AM_X, 78, menu_w, menu_h, 8, 16, 0.5);
+    ui_rrect(AM_X, 78, menu_w, menu_h, 8, RGB(28, 33, 41), 1);
+    ui_rrect_line(AM_X, 78, menu_w, menu_h, 8, RGB(60, 70, 84), 1);
+    ui_line(AM_OX - 4, 86, AM_OX - 4, 78 + menu_h - 8, RGB(60, 70, 84), 1);
+    ui_text(F_SMALLB, AM_X + 14, 100, "INPUT (RX)", c.muted);
+    ui_text(F_SMALLB, AM_OX + 14, 100, "OUTPUT (TX)", c.muted);
+    char lab[200];
     for (int i = 0; i < audio_device_count; i++) {
         int sel_ = i == audio_device_selected;
-        if (sel_) ui_rrect(108, 79 + i * 25 + 3, 302, 23, 5, c.blue, 1);
-        ui_text(F_REG, 118, 95 + i * 25 + 3, audio_devices[i], c.text);
-        if (sel_) ui_text(F_SMALLB, 380, 95 + i * 25 + 3, "in use", RGB(200, 220, 255));
+        audio_dev_label(audio_devices[i], lab, sizeof lab);
+        menu_row(AM_X, i, lab, sel_, sel_ ? "in use" : NULL);
     }
     draw_channel_row();
+    int os = out_selected();
+    menu_row(AM_OX, 0, "Same as input", os == -1, os == -1 ? "in use" : NULL);
+    for (int i = 0; i < out_device_count; i++) {
+        audio_dev_label(out_devices[i], lab, sizeof lab);
+        menu_row(AM_OX, i + 1, lab, os == i, os == i ? "in use" : NULL);
+    }
+    if (os == -2) {                                  /* saved device is unplugged: say so */
+        snprintf(lab, sizeof lab, "Not found: %s", cfg.audio_out);
+        ui_text_fit(F_SMALL, AM_OX + 14, AM_ROW0 + (out_device_count + 1) * 25 + 20, lab, c.yellow, AM_COLW - 28);
+    }
 }
 /* ------------------------------------------------------------ scanner --- */
 /* Goes round the SSTV frequencies (rig in DATA mode: D-L below 10 MHz, D-U above), stays
@@ -2513,7 +2559,11 @@ static void draw(void)
     ui_fill(0, 36, width, 1, RGB(38, 45, 55));
     ui_fill(0, 93, width, 1, RGB(38, 45, 55));
     ui_text(F_SMALL, 16, 63, "Audio input", c.muted);
-    button(104, 43, 260, 32, test_wav[0] ? "Test WAV input" : audio_menu ? "Select audio input" : (audio_device_selected >= 0 ? audio_devices[audio_device_selected] : "Choose audio input"), audio_menu);
+    button(104, 43, 260, 32, test_wav[0] ? "Test WAV input" : audio_menu ? "Select audio input / output" : (audio_device_selected >= 0 ? audio_devices[audio_device_selected] : "Choose audio input"), audio_menu);
+    if (cfg.audio_out[0] && !audio_menu) {           /* a separate TX sound card: show it under the button */
+        char o[160]; snprintf(o, sizeof o, "TX out: %s", cfg.audio_out);
+        ui_text_fit(F_SMALL, 110, 89, o, c.muted, 250);
+    }
     if (!audio_ok() && !audio_menu) ui_rrect_line(102, 41, 264, 36, 8, c.yellow, 0.9);
     ui_text(F_SMALL, 378, 63, "RX mode", c.muted);
     button(440, 43, 140, 32, rx_force < 0 ? "Auto (all modes)" : sstv_mode_at(rx_force)->name, rx_force >= 0);
@@ -3358,9 +3408,19 @@ int main(int argc, char **argv)
                         }
                         draw_audio_menu_overlay(); flush_ui(); continue;
                     }
-                    if (btn == 1 && bx >= 104 && bx <= 414 && by >= 75 && by < 75 + audio_device_count * 25 + 8) {
-                        int idx = (by - 79) / 25;
+                    if (btn == 1 && bx >= AM_X && bx < AM_OX - 4 && by >= AM_ROW0 && by < AM_ROW0 + audio_device_count * 25) {
+                        int idx = (by - AM_ROW0) / 25;
                         if (idx >= 0 && idx < audio_device_count) { test_wav[0] = 0; audio_select(idx); }
+                    }
+                    else if (btn == 1 && bx >= AM_OX - 4 && bx < AM_OX + AM_COLW && by >= AM_ROW0 && by < AM_ROW0 + (out_device_count + 1) * 25) {
+                        int idx = (by - AM_ROW0) / 25 - 1;           /* -1 = same as input */
+                        if (idx >= -1 && idx < out_device_count) {
+                            snprintf(cfg.audio_out, sizeof cfg.audio_out, "%s", idx < 0 ? "" : out_devices[idx]);
+                            config_save();
+                        }
+                    }
+                    else if (btn == 1 && bx >= AM_X && bx < AM_X + 2 * AM_COLW + 8 && by >= 78 && by < 78 + audio_menu_h()) {
+                        draw_audio_menu_overlay(); flush_ui(); continue;   /* a click on a header or gap keeps it open */
                     }
                     audio_menu = 0; draw(); continue;
                 }
@@ -3388,6 +3448,7 @@ int main(int argc, char **argv)
                 if (hit(bx, by, 104, 43, 260, 32)) {
                     if (tx_active()) continue;
                     audio_device_count = audio_list(audio_devices, 30);
+                    out_device_count = audio_out_list(out_devices, 30);
                     audio_menu = 1; draw_audio_menu_overlay(); flush_ui();
                 }
                 else if (hit(bx, by, 440, 43, 140, 32)) { rx_force = rx_force + 1 >= NMODEIDS ? -1 : rx_force + 1; apply_rx_force(); config_save(); draw(); }

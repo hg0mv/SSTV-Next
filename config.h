@@ -8,7 +8,8 @@
 
 typedef struct {
     char call[24];
-    char audio[128];        /* last used audio device */
+    char audio[128];        /* last used audio device (input, RX) */
+    char audio_out[128];    /* output (TX) device; "" = the same sound card as the input */
     int  in_ch;             /* input channel: 0 both (mono), 1 left, 2 right */
     char rx_dir[256];       /* received images are saved here */
     char tx_dir[256];       /* images offered for transmission */

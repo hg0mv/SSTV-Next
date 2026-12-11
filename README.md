@@ -118,8 +118,12 @@ Windows release, OpenJPEG `openjp2.dll` with `vcruntime140.dll`) are copied from
 
     ./sstv_next
 
-- **Audio input**: choose the sound card connected to the radio (`plughw:N,0` or `default`).
-  Under the devices: **Channel** - *Both* (mixed to mono, the default), *Left* or *Right*,
+- **Audio input**: the menu has two columns. **Input (RX)**: the sound card the radio's audio
+  comes in on (`plughw:N,D` or `default`; the card's name is shown beside it). **Output (TX)**:
+  where the transmitted audio goes. *Same as input* (the default) uses the same sound card;
+  pick another device when the radio's input is on a different card. A separate output is
+  shown as "TX out: ..." under the button and saved as `audio_out` in the config.
+  Under the input devices: **Channel** - *Both* (mixed to mono, the default), *Left* or *Right*,
   e.g. two receivers on the two channels of one sound card, or an SDR that puts two
   frequencies on its left and right output. A mono device simply gives its one channel.
   The test WAV input (`-f`) follows the same setting, so stereo recordings work too.

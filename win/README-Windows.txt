@@ -13,9 +13,11 @@ is not digitally signed: "More info" -> "Run anyway".
 
 Setup
 -----
-1. Audio input: choose the sound card of the radio (for the FT-891 usually the input called
-   "USB Audio CODEC"). For transmission the program uses the output of the same sound card
-   (matched by the part of the name in brackets).
+1. Audio input: the menu has two columns. Input (RX): choose the sound card of the radio
+   (for the FT-891 usually the input called "USB Audio CODEC"). Output (TX): with
+   "Same as input" (the default) the program uses the output of the same sound card (matched
+   by the part of the name in brackets); if that is not the right one, or the radio is on
+   another sound card, pick the output device here.
 2. Radio button: rig model (e.g. Yaesu FT-891), COM port, speed. The COM port number is in
    Device Manager -> Ports (COM & LPT) ("Silicon Labs CP210x ..."). The program starts the
    included Hamlib rigctld.exe in the background (hamlib folder).
