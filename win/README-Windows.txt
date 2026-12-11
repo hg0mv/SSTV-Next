@@ -13,12 +13,16 @@ is not digitally signed: "More info" -> "Run anyway".
 
 Setup
 -----
-1. Audio input: choose the sound card of the radio (for the FT-891 usually the input called
-   "USB Audio CODEC"). For transmission the program uses the output of the same sound card
-   (matched by the part of the name in brackets).
-2. Radio button: rig model (e.g. Yaesu FT-891), COM port, speed. The COM port number is in
-   Device Manager -> Ports (COM & LPT) ("Silicon Labs CP210x ..."). The program starts the
-   included Hamlib rigctld.exe in the background (hamlib folder).
+1. Audio input: the menu has two columns. Input (RX): choose the sound card of the radio
+   (for the FT-891 usually the input called "USB Audio CODEC"). Output (TX): with
+   "Same as input" (the default) the program uses the output of the same sound card (matched
+   by the part of the name in brackets); if that is not the right one, or the radio is on
+   another sound card, pick the output device here.
+2. Radio button: PTT = CAT: rig model (e.g. Yaesu FT-891), COM port, speed. The COM port
+   number is in Device Manager -> Ports (COM & LPT) ("Silicon Labs CP210x ..."). The program
+   starts the included Hamlib rigctld.exe in the background (hamlib folder).
+   PTT = Serial RTS or Serial DTR: no CAT, the RTS or DTR line of the COM port in "Port"
+   keys the radio (like "Use Serial Port PTT" in FreeDV). Test PTT keys it for 1 second.
 3. In the Windows sound settings set the input level of the sound card so that the "level"
    in the TUNING panel shows about 20-50 %.
 4. TX level: right click on Tune (or Radio -> TX level wizard...), then Automatic. With CAT

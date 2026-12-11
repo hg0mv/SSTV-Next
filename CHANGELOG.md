@@ -2,6 +2,14 @@
 
 ## 1.1 (planned)
 
+- **PTT on RTS or DTR**: besides VOX and CAT the Radio dialog offers **Serial RTS** and
+  **Serial DTR**: the chosen line of the serial port keys the radio, without CAT (as FreeDV's
+  "Serial Port PTT"). **Test PTT** keys the radio for one second (also with CAT).
+- **Separate audio output**: the *Audio input* menu has an **Output (TX)** column next to
+  the input devices. *Same as input* keeps the old behaviour (the same sound card); any
+  other playback device can be chosen for transmission (saved as `audio_out`). On Linux
+  the lists show every capture or playback device of every card (`plughw:N,D`) with the
+  card's name, so HDMI outputs no longer appear as inputs.
 - **TX level wizard** (as in FT-8 Next): right click on **Tune**, or **TX level wizard...** in
   the Radio dialog. **Automatic** sends a steady tone and raises its level 1 dB at a time while
   it reads the radio's ALC, power and SWR meters over CAT, and stops just below the point

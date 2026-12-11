@@ -118,17 +118,25 @@ Windows release, OpenJPEG `openjp2.dll` with `vcruntime140.dll`) are copied from
 
     ./sstv_next
 
-- **Audio input**: choose the sound card connected to the radio (`plughw:N,0` or `default`).
-  Under the devices: **Channel** - *Both* (mixed to mono, the default), *Left* or *Right*,
+- **Audio input**: the menu has two columns. **Input (RX)**: the sound card the radio's audio
+  comes in on (`plughw:N,D` or `default`; the card's name is shown beside it). **Output (TX)**:
+  where the transmitted audio goes. *Same as input* (the default) uses the same sound card;
+  pick another device when the radio's input is on a different card. A separate output is
+  shown as "TX out: ..." under the button and saved as `audio_out` in the config.
+  Under the input devices: **Channel** - *Both* (mixed to mono, the default), *Left* or *Right*,
   e.g. two receivers on the two channels of one sound card, or an SDR that puts two
   frequencies on its left and right output. A mono device simply gives its one channel.
   The test WAV input (`-f`) follows the same setting, so stereo recordings work too.
   The program works at 11025 Hz; plughw converts on any card.
 - **Radio**: rig model, serial port and speed. On the first start the callsign and rig
   settings are taken from DigiPan Next. The program runs its own rigctld on port 14533,
-  so it can run together with DigiPan Next. PTT: **VOX / manual** (no CAT - the radio's
-  VOX keys it; takes effect at once and stops rigctld) or **CAT (rigctld)** (choose the
-  model and port, then Apply). The toolbar button reads "Radio: VOX" when CAT is off.
+  so it can run together with DigiPan Next. PTT: **VOX** (no CAT - the radio's
+  VOX keys it; takes effect at once and stops rigctld), **CAT** (rigctld: choose the
+  model and port, then Apply), or **Serial RTS** / **Serial DTR**: the RTS or DTR line of
+  the serial port in *Port* keys the radio (high = transmit), as FreeDV's "Serial Port PTT";
+  no CAT then (no frequency, no scanning, the TX level wizard works in Manual). **Test PTT**
+  keys the radio for one second. The toolbar button reads "Radio: VOX", "Radio: RTS" or
+  "Radio: DTR" when CAT is off.
 - **Reception** is automatic. The mode comes from the VIS code; if the VIS was missed
   (weak signal, QSB, switched on in the middle of a picture), from the timing of the sync
   pulses after about 10 lines, with the mistuning measured from the sync pulses as well.

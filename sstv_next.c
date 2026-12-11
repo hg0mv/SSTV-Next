@@ -77,6 +77,8 @@ static volatile sig_atomic_t quit_sig = 0;
 static live *lv;
 static char audio_devices[32][128];
 static int audio_device_count = 0, audio_device_selected = -1, audio_menu = 0;
+static char out_devices[32][128];                 /* playback (TX) devices; cfg.audio_out "" = same as input */
+static int out_device_count = 0;
 static char audio_status[160] = "Audio input not connected";
 static int audio_ok(void) { return !strncmp(audio_status, "Audio OK", 8) || !strncmp(audio_status, "Test input", 10); }
 static char test_wav[300] = "", tx_wav[300] = "";
@@ -619,8 +621,10 @@ static int cam_poll(void)
 
 static const char *tx_device(void)
 {
-    if (test_wav[0] || audio_device_selected < 0) return "default";
-    return audio_devices[audio_device_selected];
+    if (test_wav[0]) return "default";
+    if (cfg.audio_out[0]) return cfg.audio_out;     /* chosen separately in the audio menu */
+    if (audio_device_selected < 0) return "default";
+    return audio_devices[audio_device_selected];   /* same sound card as the input */
 }
 
 /* Encode the whole picture, then play it with the PTT keyed. Safety as in DigiPan:
@@ -714,7 +718,7 @@ static void tx_session(void)
     live_mute(lv, 1);
     tx_set_msg("TX: PTT on");
     if (rig_ptt(1) != 0) {
-        tx_set_msg("TX: PTT FAILED - is rigctld running?");
+        tx_set_msg("TX: PTT FAILED - check the Radio setup (CAT / serial port)");
         rig_ptt(0);
         audio_out_close(ao, 0); free(x);
         live_mute(lv, 0);
@@ -1699,8 +1703,13 @@ static void draw_rig_dialog(void)
     if (!rig_dlg) return;
     int dx = (width - DLG_W) / 2, dy = DLG_Y;
     dialog_frame(dx, dy, DLG_W, DLG_H, "Radio / CAT setup", "Tab: next field    Esc: close");
-    ui_text(F_SMALL, dx + 20, dy + 63, "Callsign", c.muted); field_box(dx + 90, dy + 44, 150, 28, cfg.call, rig_focus == 0);
-    ui_text(F_SMALL, dx + 270, dy + 63, "PTT", c.muted); button(dx + 310, dy + 44, 130, 28, "VOX / manual", !cfg_cat); button(dx + 446, dy + 44, 150, 28, "CAT (rigctld)", cfg_cat);
+    ui_text(F_SMALL, dx + 20, dy + 63, "Callsign", c.muted); field_box(dx + 90, dy + 44, 120, 28, cfg.call, rig_focus == 0);
+    /* TX keying: VOX, CAT (rigctld), or the RTS / DTR line of the serial port (as FreeDV's Serial Port PTT) */
+    ui_text(F_SMALL, dx + 222, dy + 63, "PTT", c.muted);
+    button(dx + 252, dy + 44, 64, 28, "VOX", !cfg_cat && !cfg_ptt_line);
+    button(dx + 322, dy + 44, 72, 28, "CAT", cfg_cat && !cfg_ptt_line);
+    button(dx + 400, dy + 44, 106, 28, "Serial RTS", cfg_ptt_line == 1);
+    button(dx + 512, dy + 44, 106, 28, "Serial DTR", cfg_ptt_line == 2);
     char hd[80]; snprintf(hd, sizeof hd, "Radio model - type to search   (%d of %d)", rig_nvis, rig_nmodels);
     ui_text(F_SMALL, dx + 20, dy + 100, hd, c.muted);
     field_box(dx + 20, dy + 108, 600, 28, rig_filter, rig_focus == 1);
@@ -1723,10 +1732,11 @@ static void draw_rig_dialog(void)
     }
     ui_text(F_SMALL, dx + 20, dy + 340, "Selected", c.muted);
     ui_text_fit(F_BOLD, dx + 80, dy + 340, cfg_model > 0 ? cfg_model_name : "(none)", c.cyan, 520);
-    ui_text(F_SMALL, dx + 20, dy + 371, "Port", c.muted); field_box(dx + 60, dy + 352, 300, 28, cfg_port, rig_focus == 2);
-    button(dx + 370, dy + 352, 60, 28, "Next", 0);
-    ui_text(F_SMALL, dx + 450, dy + 371, "Baud", c.muted);
-    char bs[16]; snprintf(bs, sizeof bs, "%d", cfg_baud); button(dx + 500, dy + 352, 100, 28, bs, 0);
+    ui_text(F_SMALL, dx + 20, dy + 371, "Port", c.muted); field_box(dx + 60, dy + 352, 230, 28, cfg_port, rig_focus == 2);
+    button(dx + 296, dy + 352, 54, 28, "Next", 0);
+    ui_text(F_SMALL, dx + 360, dy + 371, "Baud", c.muted);
+    char bs[16]; snprintf(bs, sizeof bs, "%d", cfg_baud); button(dx + 398, dy + 352, 84, 28, bs, 0);
+    button(dx + 490, dy + 352, 130, 28, "Test PTT (1 s)", 0);
     col_t sc = strstr(rig_status, "OK") ? c.green : (strstr(rig_status, "fail") || strstr(rig_status, "not") || strstr(rig_status, "Select") || strstr(rig_status, "Stop")) ? c.yellow : c.muted;
     ui_text(F_SMALL, dx + 20, dy + 411, "TX level", c.muted);
     char lv_s[32]; snprintf(lv_s, sizeof lv_s, "%+.1f dB", cfg.tx_db);
@@ -1742,34 +1752,48 @@ static void draw_rig_dialog(void)
     if (btn == 4 || btn == 5) { rig_scroll += btn == 4 ? -3 : 3; if (rig_scroll > rig_nvis - DLG_ROWS) rig_scroll = rig_nvis - DLG_ROWS; if (rig_scroll < 0) rig_scroll = 0; return; }
     if (btn != 1) return;
     int dx0 = (width - DLG_W) / 2;
-    if (hit(rx, ry, 90, 44, 150, 28)) { if (rig_focus == 0) field_click(F_REG, dx0 + 90, 150, cfg.call, bx); rig_focus = 0; }
-    else if (hit(rx, ry, 310, 44, 130, 28)) {          /* VOX: takes effect at once (rigctld stopped, saved) */
+    if (hit(rx, ry, 90, 44, 120, 28)) { if (rig_focus == 0) field_click(F_REG, dx0 + 90, 120, cfg.call, bx); rig_focus = 0; }
+    else if (hit(rx, ry, 252, 44, 64, 28)) {           /* VOX: takes effect at once (rigctld stopped, saved) */
         if (tx_active()) snprintf(rig_status, sizeof rig_status, "Stop the transmission first");
-        else { cfg_cat = 0; rig_filter[0] = 0; rig_refilter(); rig_do_apply(); }
+        else { cfg_cat = 0; cfg_ptt_line = 0; rig_filter[0] = 0; rig_refilter(); rig_do_apply(); }
     }
-    else if (hit(rx, ry, 446, 44, 150, 28)) { cfg_cat = 1; snprintf(rig_status, sizeof rig_status, "Select the radio model and port, then Apply"); }
+    else if (hit(rx, ry, 322, 44, 72, 28)) { cfg_cat = 1; cfg_ptt_line = 0; snprintf(rig_status, sizeof rig_status, "Select the radio model and port, then Apply"); }
+    else if (hit(rx, ry, 400, 44, 106, 28) || hit(rx, ry, 512, 44, 106, 28)) {   /* serial PTT: opens the port at once */
+        if (tx_active()) snprintf(rig_status, sizeof rig_status, "Stop the transmission first");
+        else { cfg_cat = 0; cfg_ptt_line = rx >= 512 ? 2 : 1; rig_do_apply(); }
+    }
     else if (hit(rx, ry, 20, 108, 600, 28)) { if (rig_focus == 1) field_click(F_REG, dx0 + 20, 600, rig_filter, bx); rig_focus = 1; }
-    else if (hit(rx, ry, 20, 142, 600, DLG_ROWS * 22 + 4)) { int i = rig_scroll + (ry - 142 - 2) / 22; if (i >= 0 && i < rig_nvis) { rig_select_vis(i); cfg_cat = 1; } }
-    else if (hit(rx, ry, 60, 352, 300, 28)) { if (rig_focus == 2) field_click(F_REG, dx0 + 60, 300, cfg_port, bx); rig_focus = 2; }
-    else if (hit(rx, ry, 370, 352, 60, 28)) {
+    else if (hit(rx, ry, 20, 142, 600, DLG_ROWS * 22 + 4)) { int i = rig_scroll + (ry - 142 - 2) / 22; if (i >= 0 && i < rig_nvis) { rig_select_vis(i); cfg_cat = 1; cfg_ptt_line = 0; } }
+    else if (hit(rx, ry, 60, 352, 230, 28)) { if (rig_focus == 2) field_click(F_REG, dx0 + 60, 230, cfg_port, bx); rig_focus = 2; }
+    else if (hit(rx, ry, 490, 352, 130, 28)) {          /* key the radio for one second */
+        if (tx_active()) snprintf(rig_status, sizeof rig_status, "Stop the transmission first");
+        else if (!rig_enabled && !rig_serial_ok()) snprintf(rig_status, sizeof rig_status, "Test PTT: choose CAT or Serial RTS/DTR and Apply first");
+        else {
+            int r = rig_ptt(1);
+            if (r == 0) msleep_ms(1000);
+            rig_ptt(0);
+            snprintf(rig_status, sizeof rig_status, r == 0 ? "Test PTT: keyed for 1 s - did the radio go to TX?" : "Test PTT failed");
+        }
+    }
+    else if (hit(rx, ry, 296, 352, 54, 28)) {
         if (rig_nports == 0) rig_scan_ports();
         if (rig_nports == 0) snprintf(rig_status, sizeof rig_status, "No serial ports found (/dev/ttyUSB*, /dev/ttyACM*)");
         else { int k = -1; for (int i = 0; i < rig_nports; i++) if (!strcmp(rig_ports[i], cfg_port)) k = i; snprintf(cfg_port, sizeof cfg_port, "%.90s", rig_ports[(k + 1) % rig_nports]); }
     }
-    else if (hit(rx, ry, 500, 352, 100, 28)) { int k = 0; for (int i = 0; i < 6; i++) if (rig_bauds[i] == cfg_baud) k = i; cfg_baud = rig_bauds[(k + 1) % 6]; }
+    else if (hit(rx, ry, 398, 352, 84, 28)) { int k = 0; for (int i = 0; i < 6; i++) if (rig_bauds[i] == cfg_baud) k = i; cfg_baud = rig_bauds[(k + 1) % 6]; }
     else if (hit(rx, ry, 170, 392, 170, 28)) { rig_dlg_close(); lvl_open(); }
-    else if (hit(rx, ry, 20, 452, 100, 28)) { cfg_cat = cfg_cat || rig_is_numeric(rig_filter); draw_rig_dialog(); flush_ui(); rig_do_apply(); }
-    else if (hit(rx, ry, 130, 452, 110, 28)) { if (tx_active()) snprintf(rig_status, sizeof rig_status, "Stop the transmission first"); else { cfg_cat = 0; rig_do_apply(); } }
+    else if (hit(rx, ry, 20, 452, 100, 28)) { cfg_cat = !cfg_ptt_line && (cfg_cat || rig_is_numeric(rig_filter)); draw_rig_dialog(); flush_ui(); rig_do_apply(); }
+    else if (hit(rx, ry, 130, 452, 110, 28)) { if (tx_active()) snprintf(rig_status, sizeof rig_status, "Stop the transmission first"); else { cfg_cat = 0; cfg_ptt_line = 0; rig_do_apply(); } }
     else if (hit(rx, ry, 250, 452, 80, 28)) rig_dlg_close();
 }
 static void rig_dlg_key(KeySym ks, const char *kb, int kl)
 {
     if (ks == XK_Escape) { rig_dlg_close(); return; }
     if (ks == XK_Tab || ks == XK_ISO_Left_Tab) { rig_focus = (rig_focus + 1) % 3; return; }
-    if (ks == XK_Return || ks == XK_KP_Enter) { cfg_cat = cfg_cat || rig_is_numeric(rig_filter); draw_rig_dialog(); flush_ui(); rig_do_apply(); return; }
+    if (ks == XK_Return || ks == XK_KP_Enter) { cfg_cat = !cfg_ptt_line && (cfg_cat || rig_is_numeric(rig_filter)); draw_rig_dialog(); flush_ui(); rig_do_apply(); return; }
     if (ks == XK_Up || ks == XK_Down || ks == XK_Prior || ks == XK_Next) {
         int i = rig_vis_index(), d = ks == XK_Up ? -1 : ks == XK_Down ? 1 : ks == XK_Prior ? -DLG_ROWS : DLG_ROWS;
-        rig_select_vis(i < 0 ? (d > 0 ? 0 : rig_nvis - 1) : i + d); if (cfg_model > 0) cfg_cat = 1;
+        rig_select_vis(i < 0 ? (d > 0 ? 0 : rig_nvis - 1) : i + d); if (cfg_model > 0) { cfg_cat = 1; cfg_ptt_line = 0; }
         return;
     }
     size_t mx; char *f = rig_field(&mx);
@@ -2245,8 +2269,14 @@ static void log_dlg_key(KeySym ks)
 }
 
 /* ------------------------------------------------------------- whole window */
+/* Audio menu: two columns, Input (RX) on the left with the channel row under it,
+ * Output (TX) on the right ("Same as input" first). */
+#define AM_X 104                    /* left edge of the menu */
+#define AM_COLW 310                 /* width of one column */
+#define AM_OX (AM_X + AM_COLW + 8)  /* left edge of the output column */
+#define AM_ROW0 108                 /* top of the first device row (under the headers) */
 /* input channel row under the devices: Both / Left / Right */
-#define CH_ROW_Y(n) (79 + (n) * 25 + 10)
+#define CH_ROW_Y(n) (AM_ROW0 + (n) * 25 + 10)
 static void draw_channel_row(void)
 {
     int y = CH_ROW_Y(audio_device_count);
@@ -2256,20 +2286,56 @@ static void draw_channel_row(void)
     for (int i = 0; i < 3; i++) button(186 + i * 74, y + 2, 68, 24, lab[i], cfg.in_ch == i);
 }
 
+static int audio_menu_h(void)
+{
+    int hi = audio_device_count * 25 + 8 + 40, ho = (out_device_count + 1) * 25 + 8 + 24;
+    return (AM_ROW0 - 78) + (hi > ho ? hi : ho);
+}
+
+/* index of the chosen output in out_devices, -1 = same as input, -2 = saved one not found */
+static int out_selected(void)
+{
+    if (!cfg.audio_out[0]) return -1;
+    for (int i = 0; i < out_device_count; i++) if (!strcmp(out_devices[i], cfg.audio_out)) return i;
+    return -2;
+}
+
+static void menu_row(int x, int i, const char *label, int sel_, const char *tag)
+{
+    int y = AM_ROW0 + i * 25;
+    if (sel_) ui_rrect(x + 4, y + 3, AM_COLW - 8, 23, 5, c.blue, 1);
+    int tw = tag ? ui_text_w(F_SMALLB, tag) + 12 : 0;
+    ui_text_fit(F_REG, x + 14, y + 19, label, c.text, AM_COLW - 24 - tw);
+    if (tag) ui_text(F_SMALLB, x + AM_COLW - tw - 4, y + 19, tag, sel_ ? RGB(200, 220, 255) : c.muted);
+}
+
 static void draw_audio_menu_overlay(void)
 {
     if (!audio_menu) return;
-    int menu_h = audio_device_count * 25 + 8 + 40;
-    ui_shadow(104, 78, 310, menu_h, 8, 16, 0.5);
-    ui_rrect(104, 78, 310, menu_h, 8, RGB(28, 33, 41), 1);
-    ui_rrect_line(104, 78, 310, menu_h, 8, RGB(60, 70, 84), 1);
+    int menu_h = audio_menu_h(), menu_w = 2 * AM_COLW + 8;
+    ui_shadow(AM_X, 78, menu_w, menu_h, 8, 16, 0.5);
+    ui_rrect(AM_X, 78, menu_w, menu_h, 8, RGB(28, 33, 41), 1);
+    ui_rrect_line(AM_X, 78, menu_w, menu_h, 8, RGB(60, 70, 84), 1);
+    ui_line(AM_OX - 4, 86, AM_OX - 4, 78 + menu_h - 8, RGB(60, 70, 84), 1);
+    ui_text(F_SMALLB, AM_X + 14, 100, "INPUT (RX)", c.muted);
+    ui_text(F_SMALLB, AM_OX + 14, 100, "OUTPUT (TX)", c.muted);
+    char lab[200];
     for (int i = 0; i < audio_device_count; i++) {
         int sel_ = i == audio_device_selected;
-        if (sel_) ui_rrect(108, 79 + i * 25 + 3, 302, 23, 5, c.blue, 1);
-        ui_text(F_REG, 118, 95 + i * 25 + 3, audio_devices[i], c.text);
-        if (sel_) ui_text(F_SMALLB, 380, 95 + i * 25 + 3, "in use", RGB(200, 220, 255));
+        audio_dev_label(audio_devices[i], lab, sizeof lab);
+        menu_row(AM_X, i, lab, sel_, sel_ ? "in use" : NULL);
     }
     draw_channel_row();
+    int os = out_selected();
+    menu_row(AM_OX, 0, "Same as input", os == -1, os == -1 ? "in use" : NULL);
+    for (int i = 0; i < out_device_count; i++) {
+        audio_dev_label(out_devices[i], lab, sizeof lab);
+        menu_row(AM_OX, i + 1, lab, os == i, os == i ? "in use" : NULL);
+    }
+    if (os == -2) {                                  /* saved device is unplugged: say so */
+        snprintf(lab, sizeof lab, "Not found: %s", cfg.audio_out);
+        ui_text_fit(F_SMALL, AM_OX + 14, AM_ROW0 + (out_device_count + 1) * 25 + 20, lab, c.yellow, AM_COLW - 28);
+    }
 }
 /* ------------------------------------------------------------ scanner --- */
 /* Goes round the SSTV frequencies (rig in DATA mode: D-L below 10 MHz, D-U above), stays
@@ -2444,8 +2510,9 @@ static void draw_status_bar(void)
     int ok = !strncmp(audio_status, "Audio OK", 8) || !strncmp(audio_status, "Test input", 10);
     ui_circle(16, height - 12.5, 4, ok ? c.green : c.yellow, 1);
     ui_text_fit(F_SMALL, 26, height - 8, audio_status, ok ? RGB(201, 209, 217) : c.yellow, width / 2 - 40);
-    ui_circle(width / 2 - 10, height - 12.5, 4, rig_enabled ? c.green : c.muted, 1);
-    ui_text_fit(F_SMALL, width / 2, height - 8, rig_status, rig_enabled ? RGB(201, 209, 217) : c.muted, width / 2 - 130);
+    int rig_on = rig_enabled || rig_serial_ok();
+    ui_circle(width / 2 - 10, height - 12.5, 4, rig_on ? c.green : c.muted, 1);
+    ui_text_fit(F_SMALL, width / 2, height - 8, rig_status, rig_on ? RGB(201, 209, 217) : c.muted, width / 2 - 130);
     end_buf();
 }static void draw_rx_msg(void)
 {
@@ -2513,12 +2580,16 @@ static void draw(void)
     ui_fill(0, 36, width, 1, RGB(38, 45, 55));
     ui_fill(0, 93, width, 1, RGB(38, 45, 55));
     ui_text(F_SMALL, 16, 63, "Audio input", c.muted);
-    button(104, 43, 260, 32, test_wav[0] ? "Test WAV input" : audio_menu ? "Select audio input" : (audio_device_selected >= 0 ? audio_devices[audio_device_selected] : "Choose audio input"), audio_menu);
+    button(104, 43, 260, 32, test_wav[0] ? "Test WAV input" : audio_menu ? "Select audio input / output" : (audio_device_selected >= 0 ? audio_devices[audio_device_selected] : "Choose audio input"), audio_menu);
+    if (cfg.audio_out[0] && !audio_menu) {           /* a separate TX sound card: show it under the button */
+        char o[160]; snprintf(o, sizeof o, "TX out: %s", cfg.audio_out);
+        ui_text_fit(F_SMALL, 110, 89, o, c.muted, 250);
+    }
     if (!audio_ok() && !audio_menu) ui_rrect_line(102, 41, 264, 36, 8, c.yellow, 0.9);
     ui_text(F_SMALL, 378, 63, "RX mode", c.muted);
     button(440, 43, 140, 32, rx_force < 0 ? "Auto (all modes)" : sstv_mode_at(rx_force)->name, rx_force >= 0);
     button(590, 43, 100, 32, "Save now", 0);
-    button(700, 43, 90, 32, cfg_cat ? "Radio" : "Radio: VOX", rig_enabled);
+    button(700, 43, 90, 32, cfg_ptt_line == 1 ? "Radio: RTS" : cfg_ptt_line == 2 ? "Radio: DTR" : cfg_cat ? "Radio" : "Radio: VOX", rig_enabled || rig_serial_ok());
     button(800, 43, 90, 32, cfg.nr ? "QRM filter" : "QRM filt off", cfg.nr);
     draw_scan_button();
     draw_rx_msg();
@@ -3287,7 +3358,7 @@ int main(int argc, char **argv)
     if (test_wav[0]) audio_start_file(test_wav, AUDIO_RATE, test_speed, on_audio, NULL, audio_status, sizeof audio_status);
     else for (int i = 0; i < audio_device_count; i++) if (cfg.audio[0] && !strcmp(audio_devices[i], cfg.audio)) { audio_select(i); break; }
 
-    if (!cli_rig && cfg_cat && cfg_model > 0) rig_apply();   /* start the saved radio link */
+    if (!cli_rig && ((cfg_cat && cfg_model > 0) || cfg_ptt_line)) rig_apply();   /* start the saved radio link */
     atomic_store(&tx_running, 1);
     pthread_create(&tx_thread, NULL, tx_worker, NULL);
 
@@ -3358,9 +3429,19 @@ int main(int argc, char **argv)
                         }
                         draw_audio_menu_overlay(); flush_ui(); continue;
                     }
-                    if (btn == 1 && bx >= 104 && bx <= 414 && by >= 75 && by < 75 + audio_device_count * 25 + 8) {
-                        int idx = (by - 79) / 25;
+                    if (btn == 1 && bx >= AM_X && bx < AM_OX - 4 && by >= AM_ROW0 && by < AM_ROW0 + audio_device_count * 25) {
+                        int idx = (by - AM_ROW0) / 25;
                         if (idx >= 0 && idx < audio_device_count) { test_wav[0] = 0; audio_select(idx); }
+                    }
+                    else if (btn == 1 && bx >= AM_OX - 4 && bx < AM_OX + AM_COLW && by >= AM_ROW0 && by < AM_ROW0 + (out_device_count + 1) * 25) {
+                        int idx = (by - AM_ROW0) / 25 - 1;           /* -1 = same as input */
+                        if (idx >= -1 && idx < out_device_count) {
+                            snprintf(cfg.audio_out, sizeof cfg.audio_out, "%s", idx < 0 ? "" : out_devices[idx]);
+                            config_save();
+                        }
+                    }
+                    else if (btn == 1 && bx >= AM_X && bx < AM_X + 2 * AM_COLW + 8 && by >= 78 && by < 78 + audio_menu_h()) {
+                        draw_audio_menu_overlay(); flush_ui(); continue;   /* a click on a header or gap keeps it open */
                     }
                     audio_menu = 0; draw(); continue;
                 }
@@ -3388,6 +3469,7 @@ int main(int argc, char **argv)
                 if (hit(bx, by, 104, 43, 260, 32)) {
                     if (tx_active()) continue;
                     audio_device_count = audio_list(audio_devices, 30);
+                    out_device_count = audio_out_list(out_devices, 30);
                     audio_menu = 1; draw_audio_menu_overlay(); flush_ui();
                 }
                 else if (hit(bx, by, 440, 43, 140, 32)) { rx_force = rx_force + 1 >= NMODEIDS ? -1 : rx_force + 1; apply_rx_force(); config_save(); draw(); }
