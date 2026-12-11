@@ -1679,8 +1679,10 @@ static void rig_dlg_close(void) { rig_dlg = 0; config_save(); tx_prepare(0); }
 static void rig_do_apply(void)
 {
     if (tx_active()) { snprintf(rig_status, sizeof rig_status, "Stop the transmission first"); return; }
+    if (rig_busy()) { snprintf(rig_status, sizeof rig_status, "Rig: busy, try again in a moment"); return; }
     if (cfg_model <= 0 && rig_nmodels == 0 && rig_is_numeric(rig_filter)) { cfg_model = atoi(rig_filter); snprintf(cfg_model_name, sizeof cfg_model_name, "model %d", cfg_model); }
-    rig_apply();
+    if (cfg_cat && cfg_model <= 0) { snprintf(rig_status, sizeof rig_status, "Select the radio model, then Apply"); config_save(); return; }
+    rig_apply_async();                               /* in the background: the window keeps answering */
     config_save();
 }
 /* dialog frame: shadow, surface, title + hint */
@@ -1706,10 +1708,8 @@ static void draw_rig_dialog(void)
     ui_text(F_SMALL, dx + 20, dy + 63, "Callsign", c.muted); field_box(dx + 90, dy + 44, 120, 28, cfg.call, rig_focus == 0);
     /* TX keying: VOX, CAT (rigctld), or the RTS / DTR line of the serial port (as FreeDV's Serial Port PTT) */
     ui_text(F_SMALL, dx + 222, dy + 63, "PTT", c.muted);
-    button(dx + 252, dy + 44, 64, 28, "VOX", !cfg_cat && !cfg_ptt_line);
-    button(dx + 322, dy + 44, 72, 28, "CAT", cfg_cat && !cfg_ptt_line);
-    button(dx + 400, dy + 44, 106, 28, "Serial RTS", cfg_ptt_line == 1);
-    button(dx + 512, dy + 44, 106, 28, "Serial DTR", cfg_ptt_line == 2);
+    static const char *pn[4] = {"VOX", "CAT", "RTS", "DTR"};
+    for (int i = 0; i < 4; i++) button(dx + 252 + i * 92, dy + 44, 86, 28, pn[i], cfg_ptt == i);
     char hd[80]; snprintf(hd, sizeof hd, "Radio model - type to search   (%d of %d)", rig_nvis, rig_nmodels);
     ui_text(F_SMALL, dx + 20, dy + 100, hd, c.muted);
     field_box(dx + 20, dy + 108, 600, 28, rig_filter, rig_focus == 1);
@@ -1731,18 +1731,25 @@ static void draw_rig_dialog(void)
         ui_rrect(dx + 612, ty, 5, th, 2, c.muted, 0.8);
     }
     ui_text(F_SMALL, dx + 20, dy + 340, "Selected", c.muted);
-    ui_text_fit(F_BOLD, dx + 80, dy + 340, cfg_model > 0 ? cfg_model_name : "(none)", c.cyan, 520);
+    ui_text_fit(F_BOLD, dx + 80, dy + 340, cfg_model > 0 ? cfg_model_name : "(none)", c.cyan, 290);
+    /* CAT (frequency, meters, scanning) on or off, apart from the PTT choice above, as in FreeDV */
+    ui_text(F_SMALL, dx + 386, dy + 340, "CAT", c.muted);
+    button(dx + 420, dy + 326, 70, 22, "Off", !cfg_cat);
+    button(dx + 496, dy + 326, 120, 22, "On (Hamlib)", cfg_cat);
     ui_text(F_SMALL, dx + 20, dy + 371, "Port", c.muted); field_box(dx + 60, dy + 352, 230, 28, cfg_port, rig_focus == 2);
     button(dx + 296, dy + 352, 54, 28, "Next", 0);
     ui_text(F_SMALL, dx + 360, dy + 371, "Baud", c.muted);
-    char bs[16]; snprintf(bs, sizeof bs, "%d", cfg_baud); button(dx + 398, dy + 352, 84, 28, bs, 0);
+    char bs[16]; if (cfg_baud > 0) snprintf(bs, sizeof bs, "%d", cfg_baud); else snprintf(bs, sizeof bs, "Default"); button(dx + 398, dy + 352, 84, 28, bs, 0);
     button(dx + 490, dy + 352, 130, 28, "Test PTT (1 s)", 0);
     col_t sc = strstr(rig_status, "OK") ? c.green : (strstr(rig_status, "fail") || strstr(rig_status, "not") || strstr(rig_status, "Select") || strstr(rig_status, "Stop")) ? c.yellow : c.muted;
     ui_text(F_SMALL, dx + 20, dy + 411, "TX level", c.muted);
     char lv_s[32]; snprintf(lv_s, sizeof lv_s, "%+.1f dB", cfg.tx_db);
     ui_text(F_BOLD, dx + 80, dy + 411, lv_s, c.text);
     button(dx + 170, dy + 392, 170, 28, "TX level wizard...", 0);
-    ui_text_fit(F_SMALL, dx + 352, dy + 411, "clean signal, just below the ALC", c.muted, DLG_W - 372);
+    /* lines kept high, e.g. a CAT interface powered from DTR (FreeDV's Force DTR / RTS) */
+    ui_text(F_SMALL, dx + 358, dy + 411, "Keep on", c.muted);
+    button(dx + 420, dy + 392, 96, 28, "DTR +V", cfg_force_dtr && cfg_ptt != PTT_DTR);
+    button(dx + 522, dy + 392, 96, 28, "RTS +V", cfg_force_rts && cfg_ptt != PTT_RTS);
     ui_circle(dx + 344, dy + 465, 4, sc, 1);
     ui_text_fit(F_SMALL, dx + 354, dy + 470, rig_status, sc, DLG_W - 374);
     button(dx + 20, dy + 452, 100, 28, "Apply", 1); button(dx + 130, dy + 452, 110, 28, "Disconnect", 0); button(dx + 250, dy + 452, 80, 28, "Close", 0);
@@ -1753,47 +1760,52 @@ static void draw_rig_dialog(void)
     if (btn != 1) return;
     int dx0 = (width - DLG_W) / 2;
     if (hit(rx, ry, 90, 44, 120, 28)) { if (rig_focus == 0) field_click(F_REG, dx0 + 90, 120, cfg.call, bx); rig_focus = 0; }
-    else if (hit(rx, ry, 252, 44, 64, 28)) {           /* VOX: takes effect at once (rigctld stopped, saved) */
+    else if (hit(rx, ry, 252, 44, 4 * 92 - 6, 28) && (rx - 252) % 92 < 86) {   /* PTT: VOX / CAT / RTS / DTR, takes effect at once */
+        int i = (rx - 252) / 92;
         if (tx_active()) snprintf(rig_status, sizeof rig_status, "Stop the transmission first");
-        else { cfg_cat = 0; cfg_ptt_line = 0; rig_filter[0] = 0; rig_refilter(); rig_do_apply(); }
-    }
-    else if (hit(rx, ry, 322, 44, 72, 28)) { cfg_cat = 1; cfg_ptt_line = 0; snprintf(rig_status, sizeof rig_status, "Select the radio model and port, then Apply"); }
-    else if (hit(rx, ry, 400, 44, 106, 28) || hit(rx, ry, 512, 44, 106, 28)) {   /* serial PTT: opens the port at once */
-        if (tx_active()) snprintf(rig_status, sizeof rig_status, "Stop the transmission first");
-        else { cfg_cat = 0; cfg_ptt_line = rx >= 512 ? 2 : 1; rig_do_apply(); }
+        else { cfg_ptt = i; if (i == PTT_CAT) cfg_cat = 1; rig_do_apply(); }
     }
     else if (hit(rx, ry, 20, 108, 600, 28)) { if (rig_focus == 1) field_click(F_REG, dx0 + 20, 600, rig_filter, bx); rig_focus = 1; }
-    else if (hit(rx, ry, 20, 142, 600, DLG_ROWS * 22 + 4)) { int i = rig_scroll + (ry - 142 - 2) / 22; if (i >= 0 && i < rig_nvis) { rig_select_vis(i); cfg_cat = 1; cfg_ptt_line = 0; } }
+    else if (hit(rx, ry, 20, 142, 600, DLG_ROWS * 22 + 4)) { int i = rig_scroll + (ry - 142 - 2) / 22; if (i >= 0 && i < rig_nvis) { rig_select_vis(i); cfg_cat = 1; } }
+    else if (hit(rx, ry, 420, 326, 70, 22)) {           /* CAT off */
+        if (cfg_ptt == PTT_CAT) snprintf(rig_status, sizeof rig_status, "PTT by CAT needs CAT: choose VOX, RTS or DTR first");
+        else if (tx_active()) snprintf(rig_status, sizeof rig_status, "Stop the transmission first");
+        else { cfg_cat = 0; rig_do_apply(); }
+    }
+    else if (hit(rx, ry, 496, 326, 120, 22)) { cfg_cat = 1; rig_do_apply(); }   /* CAT on */
     else if (hit(rx, ry, 60, 352, 230, 28)) { if (rig_focus == 2) field_click(F_REG, dx0 + 60, 230, cfg_port, bx); rig_focus = 2; }
     else if (hit(rx, ry, 490, 352, 130, 28)) {          /* key the radio for one second */
         if (tx_active()) snprintf(rig_status, sizeof rig_status, "Stop the transmission first");
-        else if (!rig_enabled && !rig_serial_ok()) snprintf(rig_status, sizeof rig_status, "Test PTT: choose CAT or Serial RTS/DTR and Apply first");
-        else {
-            int r = rig_ptt(1);
-            if (r == 0) msleep_ms(1000);
-            rig_ptt(0);
-            snprintf(rig_status, sizeof rig_status, r == 0 ? "Test PTT: keyed for 1 s - did the radio go to TX?" : "Test PTT failed");
-        }
+        else if (rig_busy()) snprintf(rig_status, sizeof rig_status, "Rig: busy, try again in a moment");
+        else if (cfg_ptt == PTT_VOX) snprintf(rig_status, sizeof rig_status, "Test PTT: PTT is VOX - choose CAT, RTS or DTR");
+        else if (!rig_enabled && !rig_serial_ok()) snprintf(rig_status, sizeof rig_status, "Test PTT: the radio link is not running - Apply first");
+        else rig_test_ptt_async();                   /* in the background: the window keeps answering */
     }
     else if (hit(rx, ry, 296, 352, 54, 28)) {
         if (rig_nports == 0) rig_scan_ports();
         if (rig_nports == 0) snprintf(rig_status, sizeof rig_status, "No serial ports found (/dev/ttyUSB*, /dev/ttyACM*)");
         else { int k = -1; for (int i = 0; i < rig_nports; i++) if (!strcmp(rig_ports[i], cfg_port)) k = i; snprintf(cfg_port, sizeof cfg_port, "%.90s", rig_ports[(k + 1) % rig_nports]); }
     }
-    else if (hit(rx, ry, 398, 352, 84, 28)) { int k = 0; for (int i = 0; i < 6; i++) if (rig_bauds[i] == cfg_baud) k = i; cfg_baud = rig_bauds[(k + 1) % 6]; }
+    else if (hit(rx, ry, 398, 352, 84, 28)) { int k = 0; for (int i = 0; i < RIG_NBAUDS; i++) if (rig_bauds[i] == cfg_baud) k = i; cfg_baud = rig_bauds[(k + 1) % RIG_NBAUDS]; }
     else if (hit(rx, ry, 170, 392, 170, 28)) { rig_dlg_close(); lvl_open(); }
-    else if (hit(rx, ry, 20, 452, 100, 28)) { cfg_cat = !cfg_ptt_line && (cfg_cat || rig_is_numeric(rig_filter)); draw_rig_dialog(); flush_ui(); rig_do_apply(); }
-    else if (hit(rx, ry, 130, 452, 110, 28)) { if (tx_active()) snprintf(rig_status, sizeof rig_status, "Stop the transmission first"); else { cfg_cat = 0; cfg_ptt_line = 0; rig_do_apply(); } }
+    else if (hit(rx, ry, 420, 392, 96, 28) || hit(rx, ry, 522, 392, 96, 28)) {   /* Keep on: DTR / RTS +V */
+        int dtr = rx < 522;
+        if ((dtr && cfg_ptt == PTT_DTR) || (!dtr && cfg_ptt == PTT_RTS)) snprintf(rig_status, sizeof rig_status, "%s is the PTT line: it cannot be kept on", dtr ? "DTR" : "RTS");
+        else if (tx_active()) snprintf(rig_status, sizeof rig_status, "Stop the transmission first");
+        else { if (dtr) cfg_force_dtr ^= 1; else cfg_force_rts ^= 1; if (cfg_cat || cfg_ptt == PTT_RTS || cfg_ptt == PTT_DTR) rig_do_apply(); else config_save(); }
+    }
+    else if (hit(rx, ry, 20, 452, 100, 28)) { cfg_cat = cfg_cat || cfg_ptt == PTT_CAT || rig_is_numeric(rig_filter); rig_do_apply(); }
+    else if (hit(rx, ry, 130, 452, 110, 28)) { if (tx_active()) snprintf(rig_status, sizeof rig_status, "Stop the transmission first"); else { cfg_cat = 0; cfg_ptt = PTT_VOX; rig_do_apply(); } }
     else if (hit(rx, ry, 250, 452, 80, 28)) rig_dlg_close();
 }
 static void rig_dlg_key(KeySym ks, const char *kb, int kl)
 {
     if (ks == XK_Escape) { rig_dlg_close(); return; }
     if (ks == XK_Tab || ks == XK_ISO_Left_Tab) { rig_focus = (rig_focus + 1) % 3; return; }
-    if (ks == XK_Return || ks == XK_KP_Enter) { cfg_cat = !cfg_ptt_line && (cfg_cat || rig_is_numeric(rig_filter)); draw_rig_dialog(); flush_ui(); rig_do_apply(); return; }
+    if (ks == XK_Return || ks == XK_KP_Enter) { cfg_cat = cfg_cat || cfg_ptt == PTT_CAT || rig_is_numeric(rig_filter); rig_do_apply(); return; }
     if (ks == XK_Up || ks == XK_Down || ks == XK_Prior || ks == XK_Next) {
         int i = rig_vis_index(), d = ks == XK_Up ? -1 : ks == XK_Down ? 1 : ks == XK_Prior ? -DLG_ROWS : DLG_ROWS;
-        rig_select_vis(i < 0 ? (d > 0 ? 0 : rig_nvis - 1) : i + d); if (cfg_model > 0) { cfg_cat = 1; cfg_ptt_line = 0; }
+        rig_select_vis(i < 0 ? (d > 0 ? 0 : rig_nvis - 1) : i + d); if (cfg_model > 0) cfg_cat = 1;
         return;
     }
     size_t mx; char *f = rig_field(&mx);
@@ -2589,7 +2601,7 @@ static void draw(void)
     ui_text(F_SMALL, 378, 63, "RX mode", c.muted);
     button(440, 43, 140, 32, rx_force < 0 ? "Auto (all modes)" : sstv_mode_at(rx_force)->name, rx_force >= 0);
     button(590, 43, 100, 32, "Save now", 0);
-    button(700, 43, 90, 32, cfg_ptt_line == 1 ? "Radio: RTS" : cfg_ptt_line == 2 ? "Radio: DTR" : cfg_cat ? "Radio" : "Radio: VOX", rig_enabled || rig_serial_ok());
+    button(700, 43, 90, 32, cfg_cat ? "Radio" : cfg_ptt == PTT_RTS ? "Radio: RTS" : cfg_ptt == PTT_DTR ? "Radio: DTR" : "Radio: VOX", rig_enabled || rig_serial_ok());
     button(800, 43, 90, 32, cfg.nr ? "QRM filter" : "QRM filt off", cfg.nr);
     draw_scan_button();
     draw_rx_msg();
@@ -3358,7 +3370,7 @@ int main(int argc, char **argv)
     if (test_wav[0]) audio_start_file(test_wav, AUDIO_RATE, test_speed, on_audio, NULL, audio_status, sizeof audio_status);
     else for (int i = 0; i < audio_device_count; i++) if (cfg.audio[0] && !strcmp(audio_devices[i], cfg.audio)) { audio_select(i); break; }
 
-    if (!cli_rig && ((cfg_cat && cfg_model > 0) || cfg_ptt_line)) rig_apply();   /* start the saved radio link */
+    if (!cli_rig && ((cfg_cat && cfg_model > 0) || cfg_ptt == PTT_RTS || cfg_ptt == PTT_DTR)) rig_apply_async();   /* start the saved radio link */
     atomic_store(&tx_running, 1);
     pthread_create(&tx_thread, NULL, tx_worker, NULL);
 
@@ -3581,6 +3593,14 @@ int main(int argc, char **argv)
         }
         if (cam_poll() && !covered && !edit_mode) { draw_tx_panel(); flush_ui(); }   /* webcam picture */
         if (lvl_tick() || (lvl_dlg && lvl_mode && ticks % 5 == 0)) redraw_dialog();   /* TX level wizard */
+        {   /* the background apply / PTT test changed the radio state: show it */
+            static char last_rs[sizeof rig_status]; static int last_busy;
+            int busy = rig_busy();
+            if (busy != last_busy || strcmp(last_rs, rig_status)) {
+                last_busy = busy; snprintf(last_rs, sizeof last_rs, "%s", rig_status);
+                if (rig_dlg) redraw_dialog(); else if (!covered) draw();
+            }
+        }
         if (++ticks % 5 == 0) {
             if (!audio_menu && !scan_menu && !rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg) { update_spectrum(); draw_tuning(); draw_log_bar(); draw_status_bar(); }
             int txnow = tx_active();

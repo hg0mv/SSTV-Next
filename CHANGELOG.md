@@ -2,9 +2,14 @@
 
 ## 1.1 (planned)
 
-- **PTT on RTS or DTR**: besides VOX and CAT the Radio dialog offers **Serial RTS** and
-  **Serial DTR**: the chosen line of the serial port keys the radio, without CAT (as FreeDV's
-  "Serial Port PTT"). **Test PTT** keys the radio for one second (also with CAT).
+- **Radio setup as in FreeDV**: **PTT** (*VOX*, *CAT*, *RTS*, *DTR*) and **CAT** (*Off* /
+  *On (Hamlib)*) are two separate choices. RTS/DTR key the radio with that line of the serial
+  port: through rigctld on the CAT port when CAT is on, by the program itself when it is off
+  (FreeDV's "Serial Port PTT"). **Baud: Default** (now the default) lets Hamlib use the radio
+  model's own rate (FT-857: 38400) instead of a fixed 9600. **Keep on: DTR +V / RTS +V**
+  holds a line high, e.g. for a CAT interface powered from DTR. **Test PTT** keys the radio for
+  one second. rigctld start and the PTT test run in the background: the window no longer
+  freezes while a silent radio times out.
 - **Separate audio output**: the *Audio input* menu has an **Output (TX)** column next to
   the input devices. *Same as input* keeps the old behaviour (the same sound card); any
   other playback device can be chosen for transmission (saved as `audio_out`). On Linux
