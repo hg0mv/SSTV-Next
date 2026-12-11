@@ -2,12 +2,13 @@
 
 ## 1.1 (planned)
 
-- **CAT as in FreeDV**: **Baud: Default** (now the default) lets Hamlib use the radio
-  model's own rate (FT-857: 38400) instead of a fixed 9600, and with CAT **PTT via CAT / RTS /
-  DTR** chooses how rigctld keys the radio (RTS/DTR: a line of the same COM port).
-- **PTT on RTS or DTR**: besides VOX and CAT the Radio dialog offers **Serial RTS** and
-  **Serial DTR**: the chosen line of the serial port keys the radio, without CAT (as FreeDV's
-  "Serial Port PTT"). **Test PTT** keys the radio for one second (also with CAT).
+- **Radio setup as in FreeDV**: **PTT** (*VOX*, *CAT*, *RTS*, *DTR*) and **CAT** (*Off* /
+  *On (Hamlib)*) are two separate choices. RTS/DTR key the radio with that line of the serial
+  port: through rigctld on the CAT port when CAT is on, by the program itself when it is off
+  (FreeDV's "Serial Port PTT"). **Baud: Default** (now the default) lets Hamlib use the radio
+  model's own rate (FT-857: 38400) instead of a fixed 9600. **Test PTT** keys the radio for
+  one second. rigctld start and the PTT test run in the background: the window no longer
+  freezes while a silent radio times out.
 - **Separate audio output**: the *Audio input* menu has an **Output (TX)** column next to
   the input devices. *Same as input* keeps the old behaviour (the same sound card); any
   other playback device can be chosen for transmission (saved as `audio_out`). On Linux

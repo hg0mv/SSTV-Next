@@ -12,12 +12,15 @@
 typedef struct { int id; char name[80]; } RigModel;
 
 /* settings (saved in the config file) */
-extern int  cfg_model, cfg_baud, cfg_cat;
-/* PTT on a serial line of cfg_port instead of CAT: 0 off (VOX or CAT), 1 RTS, 2 DTR */
-extern int  cfg_ptt_line;
-/* with CAT: how rigctld keys the radio: 0 CAT command, 1 RTS, 2 DTR of the CAT port
-   (as FreeDV's Hamlib "PTT uses"; Hamlib shares the one open port) */
-extern int  cfg_cat_ptt;
+extern int  cfg_model, cfg_baud, cfg_cat;   /* cfg_cat: CAT through rigctld on/off */
+/* How the radio is keyed, as in FreeDV:
+   PTT_VOX   - not at all (the radio's VOX)
+   PTT_CAT   - CAT command (needs cfg_cat)
+   PTT_RTS / PTT_DTR - that line of cfg_port, high = transmit. With CAT on, rigctld keys
+               it on the CAT port (Hamlib "PTT uses"); with CAT off we open the port
+               ourselves ("Use Serial Port PTT"). */
+enum { PTT_VOX = 0, PTT_CAT, PTT_RTS, PTT_DTR };
+extern int  cfg_ptt;
 extern char cfg_port[96], cfg_model_name[80];
 
 extern int  rig_enabled;             /* 1: PTT/CAT through rigctld */
@@ -34,7 +37,10 @@ void rig_load_models(void);
 void rig_scan_ports(void);
 
 void rig_use_external(const char *host, int port);   /* "-r host:port" */
-int  rig_apply(void);        /* (re)start the radio link from cfg_*; 0 = ok */
+int  rig_apply(void);        /* (re)start the radio link from cfg_*; 0 = ok (blocks: up to seconds) */
+void rig_apply_async(void);  /* the same in a background thread; rig_status shows the result */
+int  rig_busy(void);         /* an apply or PTT test is running */
+void rig_test_ptt_async(void);   /* key for 1 s in the background, result in rig_status */
 void rig_shutdown(void);     /* stop rigctld, close the socket */
 
 int  rig_cmd(const char *cmd);       /* 0 = "RPRT 0" */
