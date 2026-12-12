@@ -1,7 +1,7 @@
 SSTV Next - Windows version
 ===========================
 
-Analog (29 modes) and digital (HamDRM, EasyPal / QSSTV compatible) SSTV transceiver.
+Analog (29 modes + 6 MMSSTV narrow modes) and digital (HamDRM, EasyPal / QSSTV compatible) SSTV transceiver.
 
 Installation
 ------------

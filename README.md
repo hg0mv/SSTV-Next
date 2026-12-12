@@ -1,19 +1,26 @@
 # SSTV Next
 
-A standalone SSTV transceiver for Linux and Windows: all 29 common analog modes plus
+A standalone SSTV transceiver for Linux and Windows: all 29 common analog modes and the
+6 MMSSTV narrow modes, plus
 digital SSTV (HamDRM, compatible with EasyPal and QSSTV), with rig control through Hamlib,
 a template editor and an ADIF log.
 
 The radio control (rigctld), sound card handling and ADIF log come from
 [DigiPan Next](https://github.com/hg0mv), the BPSK31 program by the same author.
 
-**Status:** 1.0, the first stable release. On-air reports are welcome.
+**Status:** test version 1.01 (narrow modes). Tested with recordings and simulated channels;
+on-air reports are welcome.
 
 ![Main window](sstv_next_main_window.png)
 
 ## Features
 
 - **Analog SSTV, 29 modes**: Robot (colour, and B/W 8 s, 12 s, 24 s, 36 s), Scottie, Martin, PD, Wraase, Pasokon, FAX480.
+- **Narrow SSTV (MMSSTV compatible)**: MP73-N, MP110-N, MP140-N, MC110-N, MC140-N, MC180-N.
+  The whole signal stays between 1900 and 2300 Hz (sync 1900 Hz, picture 2044-2300 Hz), so
+  it fits a 500 Hz filter - for narrow bands such as 30 m. They have their own (FSK) header
+  instead of the VIS, which is sent and recognised, and are received with a separate,
+  narrower discriminator.
   Automatic mode detection from the VIS header, or from the sync pulses when the VIS was
   missed. Robust against QRM on the header, slant correction, QRM speck filter.
 - **Weak-signal reception**: the VIS header and the sync pulses are also detected with
@@ -118,31 +125,17 @@ Windows release, OpenJPEG `openjp2.dll` with `vcruntime140.dll`) are copied from
 
     ./sstv_next
 
-- **Audio input**: the menu has two columns. **Input (RX)**: the sound card the radio's audio
-  comes in on (`plughw:N,D` or `default`; the card's name is shown beside it). **Output (TX)**:
-  where the transmitted audio goes. *Same as input* (the default) uses the same sound card;
-  pick another device when the radio's input is on a different card. A separate output is
-  shown as "TX out: ..." under the button and saved as `audio_out` in the config.
-  Under the input devices: **Channel** - *Both* (mixed to mono, the default), *Left* or *Right*,
+- **Audio input**: choose the sound card connected to the radio (`plughw:N,0` or `default`).
+  Under the devices: **Channel** - *Both* (mixed to mono, the default), *Left* or *Right*,
   e.g. two receivers on the two channels of one sound card, or an SDR that puts two
   frequencies on its left and right output. A mono device simply gives its one channel.
   The test WAV input (`-f`) follows the same setting, so stereo recordings work too.
   The program works at 11025 Hz; plughw converts on any card.
 - **Radio**: rig model, serial port and speed. On the first start the callsign and rig
   settings are taken from DigiPan Next. The program runs its own rigctld on port 14533,
-  so it can run together with DigiPan Next. As in FreeDV, keying and CAT are two choices.
-  **PTT**: *VOX* (the radio's VOX), *CAT* (a CAT command), *RTS* or *DTR* (that line of the
-  serial port in *Port*, high = transmit). **CAT**: *On (Hamlib)* runs rigctld for frequency,
-  meters and scanning (choose the model, then Apply); *Off* = no CAT. RTS/DTR with CAT on:
-  rigctld keys that line of the CAT port (FreeDV's Hamlib "PTT uses"); with CAT off the
-  program opens the port itself (FreeDV's "Use Serial Port PTT"). **Baud** *Default* lets
-  Hamlib use the model's own rate, e.g. 38400 for the FT-857 (FreeDV's "Serial Rate:
-  default"); otherwise it must match the CAT rate set in the radio. **Keep on: DTR +V /
-  RTS +V** holds that line high all the time, e.g. for a CAT interface powered from DTR
-  (FreeDV's "Force DTR / RTS"; never the PTT line). **Test PTT** keys the
-  radio for one second. Starting rigctld and the PTT test run in the background, so the
-  window keeps answering. Without CAT the toolbar button reads "Radio: VOX", "Radio: RTS" or
-  "Radio: DTR".
+  so it can run together with DigiPan Next. PTT: **VOX / manual** (no CAT - the radio's
+  VOX keys it; takes effect at once and stops rigctld) or **CAT (rigctld)** (choose the
+  model and port, then Apply). The toolbar button reads "Radio: VOX" when CAT is off.
 - **Reception** is automatic. The mode comes from the VIS code; if the VIS was missed
   (weak signal, QSB, switched on in the middle of a picture), from the timing of the sync
   pulses after about 10 lines, with the mistuning measured from the sync pulses as well.
@@ -189,29 +182,6 @@ Windows release, OpenJPEG `openjp2.dll` with `vcruntime140.dll`) are copied from
     `@ N DAY MM HH:MM DUR` repeats every year: the Nth (1-5, L = last) MON..SUN of month
     MM, `WE` = the weekend (its Saturday); `@ MM-DD HH:MM DUR` is a fixed date. DUR is
     hours (`24h`) or days (`31d`). A note starting with `?` marks the event unverified.
-  - **DX spots**: the second tab of that box, **DX SPOTS**, lists the SSTV spots of the
-    world's DX clusters from the last 3 hours, newest first (time UTC, frequency, station,
-    comment, spotter, age; the mouse wheel scrolls). A spot is SSTV when its comment names
-    SSTV or an SSTV mode (PD120, Scottie, Martin M1, Robot 36, EasyPal, HamDRM, ...), or when
-    it is right on 14.230, 14.233, 21.340 or 28.680 MHz and the comment names no other mode
-    (shown as *on the SSTV frequency*). A dot on the tab shows that there are spots. A click
-    on a spot tunes the radio there (DATA mode: LSB below 10 MHz, USB above; needs CAT in
-    the Radio dialog) and fills the log's frequency, and the callsign when that is empty;
-    without CAT only the log fields are filled. The spots are read every minute from public
-    web feeds that carry the whole DX cluster network: HamQTH
-    (`https://www.hamqth.com/api/v2/spots`) and DX Summit (`https://www.dxsummit.fi/api/v1/spots`).
-    `spots_urls` in the settings takes other feeds (separated by spaces: JSON spot lists or
-    plain `DX de ...` cluster lines). The **spots: on / off** switch stops it.
-  - **Sending spots** (off by default): **send: on** in the DX SPOTS tab shows two buttons,
-    and only a click on them sends anything. **Spot me** (in place of *Rescan* while a
-    picture is being sent) spots your own call with the mode ("SSTV Scottie S2 CQ"), at most
-    once per 30 minutes and never while a contest of the calendar runs (self-spotting is
-    against contest rules and frowned upon on many clusters - use it sparingly). **Spot**
-    in the log bar spots the station in the *Call* field with the mode of its picture
-    (the same station at most once per 30 minutes). The frequency comes from CAT, else from
-    the *MHz* field. The spot goes to the DX cluster node `cluster_node` in the settings
-    (default `dxc.ve7cc.net:23`, any DXSpider / AR-Cluster / CC Cluster node that takes a
-    login with the callsign and no password); the result shows in the log bar.
   - **QRM filter**: replaces the coloured specks caused by voice QRM (SSB) from the
     neighbouring lines; thin lines and text are left alone. On by default.
   - **QRM on the header**: if voice partly covers the VIS, the program still finds the start
@@ -276,18 +246,6 @@ Windows release, OpenJPEG `openjp2.dll` with `vcruntime140.dll`) are copied from
   **Tune** sends a steady 1500 Hz tone for 10 s at the same level as a picture, for the
   antenna tuner and for setting the drive (ALC) and power; click it again (**Stop**) or
   press Esc to end it earlier.
-- **TX level wizard** (right click on **Tune**, or **TX level wizard...** in the Radio
-  dialog): sets the audio level of the transmission. **Automatic** (needs CAT) sends a steady
-  1500 Hz tone and raises its level 1 dB every 1.3 s while it reads the radio's ALC, power
-  and SWR meters through rigctld; it stops just below the point where the ALC starts to act
-  (radios without an ALC reading: where the output power stops growing), so the signal stays
-  clean at nearly the power set on the radio. High SWR (above 3) stops it at once, and the
-  tone is never on the air for more than 50 s. **Manual** (also with VOX) keeps the tone on
-  while you move the level (`<` `>`, the arrow keys or a click / drag on the bar) and watch
-  the ALC on the radio. **Apply** keeps the level (setting `tx_db`, -40..+6 dB; 0 dB is the
-  level of earlier versions, half of full scale), Esc stops the tone at once. If even +6 dB
-  is not enough, raise the sound card's output volume; if the ALC acts already at -40 dB,
-  turn it down.
 - **Webcam** (the **Cam** button at the end of the picture row, or **F3**): the camera's
   live picture goes into the transmit preview, cropped to the mode's size and with the
   template on it (about 8 pictures a second). **Snap** (or F3 again) keeps the current
@@ -359,7 +317,7 @@ standard, with a signal bit-identical to QSSTV's).
   (multipath) are handled. The received file is saved as it was sent in `~/sstv/rx/digital`, and the
   picture as PNG in the gallery. If the signal goes and some segments are missing, the part
   received is saved marked `_part`.
-- **Transmission**: after the 29 analog modes, the **Mode** button offers **Digital DRM**,
+- **Transmission**: after the analog modes (the narrow ones last), the **Mode** button offers **Digital DRM**,
   with two extra rows:
   - `DRM`: robustness mode (**A** for good signals, **B** general, **E** weak / fading
     signals), modulation (**4/16/64-QAM**), protection (**High**/**Norm**), bandwidth
@@ -408,15 +366,6 @@ SSTV Next collects nothing about you and has no telemetry. What it stores and se
   hours a plain download of `https://hg0mv.hu/sstv/contests.txt`. The request carries no
   callsign, setting or identifier, only the program name ("SSTV-Next"); like any web
   request, the server sees your IP address.
-- **DX spots** (on by default, **spots: off** in the DX SPOTS tab stops it): every minute a
-  plain download of the latest DX cluster spots from HamQTH (www.hamqth.com) and DX Summit
-  (www.dxsummit.fi). The requests carry no callsign, setting or identifier, only the
-  program name; the servers see your IP address. Nothing is sent to a cluster, and you are
-  not logged in anywhere. When switched off, no connection is made and the list is emptied.
-- **Sending spots** (off by default; **send: on** in the DX SPOTS tab): only when you click
-  **Spot me** or **Spot**, a telnet connection to the DX cluster node (default
-  dxc.ve7cc.net) logs in with your callsign and posts one spot, which the whole cluster
-  network then shows publicly with your callsign as the spotter.
 - **Picture upload** (off by default): when you switch it on, complete received pictures
   go to the FTP server you set up, and from there to your web page. A received picture
   may show other people's callsigns, names or photos: if you publish them on the web,
@@ -438,10 +387,19 @@ SSTV Next collects nothing about you and has no telemetry. What it stores and se
 | Wraase | SC2-60, SC2-120, SC2-180 |
 | Pasokon | P3, P5, P7 |
 | other | FAX480 (black and white) |
+| MMSSTV narrow | MP73-N, MP110-N, MP140-N (YCrCb, 320x256), MC110-N, MC140-N, MC180-N (RGB, 320x256) |
 
 Without a VIS, S3/S4 and M3/M4 cannot be told apart from S1/S2 and M1/M2 (same timing);
-the full-height variant is shown then. The MMSSTV-specific modes (MP, MR, ML, extended
+the full-height variant is shown then. The other MMSSTV-specific modes (MP, MR, ML, extended
 16-bit VIS) are not supported yet.
+
+The narrow modes follow the MMSSTV source code (sstv.cpp, Main.cpp): sync 1900 Hz, black
+2044 Hz, white 2300 Hz; MP-N lines are sync 9 ms, porch 1 ms, Y, R-Y, B-Y, Y (two picture
+rows, BT.601 studio-range YCrCb), MC-N lines sync 8 ms, porch 0.5 ms, R, G, B. Instead of the
+VIS: 1900 Hz 300 ms, 2100 Hz 100 ms, then the FSK characters 0x2D 0x15, the mode (MP73-N 02,
+MP110-N 04, MP140-N 05, MC110-N 14, MC140-N 15, MC180-N 16, hex) and its checksum, 22 ms a
+bit (1900 Hz = 1, 2100 Hz = 0). The FSK ID after a narrow picture starts from 1900 Hz, and the
+Tune button sends 2100 Hz in a narrow mode, so nothing leaves the 500 Hz.
 
 ## Source files
 
@@ -465,9 +423,6 @@ the full-height variant is shown then. The MMSSTV-specific modes (MP, MR, ML, ex
 | `config.c` | settings (`~/.config/sstvnext/config`) |
 | `ftp.c` | background FTP upload of received pictures |
 | `contests.c` | SSTV contest calendar: list format, web download, built-in list |
-| `spots.c` | SSTV spots from the DX cluster web feeds: parsing, SSTV filter, background download |
-| `spotpost.c` | one spot to a DX cluster node over telnet (Spot me / Spot) |
-| `netget.c` | plain HTTP(S) GET for the background downloads (libcurl at run time / WinHTTP) |
 | `anaglyph.c` | 3D: depth estimated from one photo, stereo views, red-cyan anaglyph |
 | `camera.c` | webcam: V4L2 (Linux), Media Foundation (Windows), own thread |
 | `ui.c` | drawing layer: framebuffer, anti-aliased shapes, TrueType text |

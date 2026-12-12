@@ -120,11 +120,13 @@ static void tchar(gen *g, int c)
 	for (int i = 0; i < 6; i++) tone(g, (c >> i) & 1 ? 1900.0 : 2100.0, BIT_S);
 }
 
-float *fskid_tx(const char *call, double fs, long *n)
+float *fskid_tx(const char *call, double fs, long *n) { return fskid_tx_ex(call, fs, 1500.0, n); }
+
+float *fskid_tx_ex(const char *call, double fs, double lead_hz, long *n)
 {
 	gen g = {0};
 	g.fs = fs;
-	tone(&g, 1500, 0.3);
+	tone(&g, lead_hz, 0.3);
 	tone(&g, 2100, 0.1);
 	tone(&g, 1900, BIT_S);                       /* start bit */
 	tchar(&g, 0x2A);

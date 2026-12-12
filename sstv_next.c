@@ -226,6 +226,7 @@ static int tx_kind;                                /* 0 picture, 1 repeat reques
 static atomic_int lvl_gain_cdb;                    /* level tone: TX level in 1/100 dB, changed while it is on the air */
 #define LVL_TONE_S 50.0         /* s; the longest level tone (the wizard needs about 35 s at most) */
 #define TUNE_HZ 1500.0          /* tune tone: black level, the middle of the SSTV band */
+#define TUNE_HZ_NARROW 2100.0   /* narrow modes: the middle of their 1900..2300 Hz band */
 #define TUNE_S  10.0            /* s; Tune or Esc stops it earlier */
 static char tx_bsr_text[4096]; static int tx_bsr_len;
 static int fix_idx = -1, fix_n; static int fix_list[4096]; static char fix_from[10];
@@ -639,8 +640,9 @@ static void tx_session(void)
     int drm = (tx_is_drm() || kind != 0) && kind != 3 && kind != 4;
     const sstv_mode *m = tx_mode();
     char mname[32];
-    if (kind == 3) snprintf(mname, sizeof mname, "tune tone %.0f Hz", TUNE_HZ);
-    else if (kind == 4) snprintf(mname, sizeof mname, "level tone %.0f Hz", TUNE_HZ);
+    double tune_hz = !tx_is_drm() && sstv_is_narrow(m) ? TUNE_HZ_NARROW : TUNE_HZ;
+    if (kind == 3) snprintf(mname, sizeof mname, "tune tone %.0f Hz", tune_hz);
+    else if (kind == 4) snprintf(mname, sizeof mname, "level tone %.0f Hz", tune_hz);
     else if (kind == 1) snprintf(mname, sizeof mname, "repeat request");
     else if (kind == 2) snprintf(mname, sizeof mname, "fix (%d segments)", fix_n);
     else if (drm) snprintf(mname, sizeof mname, "DRM %c %d-QAM", "ABE"[cfg.drm_rob], 4 << (2 * cfg.drm_qam));
@@ -659,7 +661,7 @@ static void tx_session(void)
         x = malloc(sizeof(float) * (size_t)n);
         if (x) for (long i = 0; i < n; i++) {
             double r = fmin(1.0, fmin(i, n - 1 - i) / (0.005 * AUDIO_RATE));   /* 5 ms ramps, no clicks */
-            x[i] = (float)(0.5 * r * sin(2 * M_PI * TUNE_HZ * i / AUDIO_RATE));
+            x[i] = (float)(0.5 * r * sin(2 * M_PI * tune_hz * i / AUDIO_RATE));
         }
     } else if (kind == 1) {                       /* ask for the missing segments */
         drm_params p = tx_drm_params();
@@ -701,7 +703,8 @@ static void tx_session(void)
         x = sstv_encode(m, img, &o, &n);
         if (x && cfg.fskid && cfg.call[0]) {      /* our callsign as FSK ID after the picture */
             long nf;
-            float *fid = fskid_tx(cfg.call, AUDIO_RATE, &nf);
+            /* narrow modes: 1900 Hz instead of 1500 Hz before it, the signal stays in 500 Hz (as MMSSTV) */
+            float *fid = fskid_tx_ex(cfg.call, AUDIO_RATE, sstv_is_narrow(m) ? 1900.0 : 1500.0, &nf);
             float *x2 = fid ? realloc(x, sizeof(float) * (n + nf)) : NULL;
             if (x2) { x = x2; memcpy(x + n, fid, sizeof(float) * nf); n += nf; }
             free(fid);
@@ -952,8 +955,9 @@ static void draw_picture(void)
         int na = !audio_ok();
         const char *m1 = na ? "No audio input selected" : "Waiting for an SSTV picture";
         ui_text(F_TITLE, cx - ui_text_w(F_TITLE, m1) / 2, cy + 66, m1, na ? c.yellow : c.text);
-        const char *m2 = na ? "Click \"Choose audio input\" above and pick the sound card of your radio"
-                            : "Automatic detection - all 29 analog modes and digital SSTV (HamDRM)";
+        char m2[96];
+        if (na) snprintf(m2, sizeof m2, "Click \"Choose audio input\" above and pick the sound card of your radio");
+        else snprintf(m2, sizeof m2, "Automatic detection - all %d analog modes and digital SSTV (HamDRM)", sstv_mode_count());
         ui_text(F_SMALL, cx - ui_text_w(F_SMALL, m2) / 2, cy + 88, m2, c.muted);
     }
     /* badges in the top margin */

@@ -6,10 +6,14 @@
 #include "image.h"
 
 /* Demodulated frequency stream + prefix sums for fast window averages */
-typedef struct {
+typedef struct sstv_fbuf {
     const float *f;
     long   n;
     double fs;
+    double fc;         /* centre of the discriminator's baseband (FM_CENTER, narrow NFM_CENTER) */
+    /* optional: the same audio through the narrow-mode discriminator, sample i at the same
+       time as sample i here; the narrow modes are looked for and decoded on it (NULL: here) */
+    const struct sstv_fbuf *nb;
     double *P, *Q;     /* prefix sums of f and f^2, length n+1 */
     /* optional tone powers (tones.h), NULL if not available: row r is centred on
        sample t0f + r * tstep of f; used to find weak VIS headers */
@@ -23,7 +27,8 @@ int  sstv_fbuf_init(sstv_fbuf *b, const float *f, long n, double fs);
 void sstv_fbuf_free(sstv_fbuf *b);
 
 typedef struct {
-    int    code;        /* VIS code, -1: some bits unreadable (QRM) */
+    int    code;        /* VIS code, -1: some bits unreadable (QRM); narrow: SSTV_NARROW_VIS | mode byte */
+    int    narrow;      /* the FSK header of the MMSSTV narrow modes, not a VIS */
     int    complete;    /* all bits read, parity ok, mode known */
     unsigned long long cand;   /* modes that fit the readable bits (bit i = mode index i) */
     double offset;      /* measured mistuning, Hz (leader - 1900) */
