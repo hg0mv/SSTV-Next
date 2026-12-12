@@ -8,8 +8,8 @@ a template editor and an ADIF log.
 The radio control (rigctld), sound card handling and ADIF log come from
 [DigiPan Next](https://github.com/hg0mv), the BPSK31 program by the same author.
 
-**Status:** test version 1.01 (narrow modes). Tested with recordings and simulated channels;
-on-air reports are welcome.
+**Status:** 1.1 in development (the latest release is 1.0). Tested with recordings and
+simulated channels; on-air reports are welcome.
 
 ![Main window](sstv_next_main_window.png)
 
