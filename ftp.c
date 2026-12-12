@@ -27,6 +27,7 @@ typedef int sock_t;
 #define sclose close
 #endif
 #include "ftp.h"
+#include "tls.h"
 
 #define QMAX     64          /* queued files; the oldest goes when it is full */
 #define TIMEOUT  20          /* s, every network step */
@@ -101,10 +102,11 @@ static sock_t connect_addr(const struct sockaddr *a, socklen_t alen)
     return s;
 }
 
-static int send_all(sock_t s, const char *p, size_t n)
+static int send_all(sock_t s, tls *t, const char *p, size_t n)
 {
     while (n > 0) {
-        int k = (int)send(s, p, (int)(n > 65536 ? 65536 : n), 0);
+        int m = (int)(n > 16384 ? 16384 : n);
+        int k = t ? tls_send(t, p, m) : (int)send(s, p, m, 0);
         if (k <= 0) return -1;
         p += k; n -= (size_t)k;
     }
@@ -115,6 +117,8 @@ static int send_all(sock_t s, const char *p, size_t n)
 
 typedef struct {
     sock_t s;
+    tls *tls;                            /* FTPS: the control connection's TLS */
+    const ftp_cfg *f;
     char buf[2048]; int len;
     char last[256];                      /* last reply line, for the status */
     char home[200], pwd[200];            /* folder after login, and the upload folder (PWD) */
@@ -136,7 +140,8 @@ static int read_line(conn *c, char *out, size_t n)
             return 0;
         }
         if (c->len >= (int)sizeof c->buf - 1) c->len = 0;            /* overlong line: drop */
-        int k = (int)recv(c->s, c->buf + c->len, (int)(sizeof c->buf - 1 - (size_t)c->len), 0);
+        int room = (int)(sizeof c->buf - 1 - (size_t)c->len);
+        int k = c->tls ? tls_recv(c->tls, c->buf + c->len, room) : (int)recv(c->s, c->buf + c->len, room, 0);
         if (k <= 0) return -1;
         c->len += k;
     }
@@ -163,7 +168,7 @@ static int cmd(conn *c, const char *fmt, ...)
     if (n < 0 || n >= (int)sizeof b - 2) return -1;
     if (strpbrk(b, "\r\n")) return -1;                              /* no command injection via names */
     memcpy(b + n, "\r\n", 3);
-    if (send_all(c->s, b, (size_t)n + 2) != 0) { snprintf(c->last, sizeof c->last, "connection lost"); return -1; }
+    if (send_all(c->s, c->tls, b, (size_t)n + 2) != 0) { snprintf(c->last, sizeof c->last, "connection lost"); return -1; }
     return reply(c);
 }
 
@@ -176,11 +181,29 @@ static void pwd_of(conn *c, char *out, size_t n)
     if (a && b && b > a + 1) snprintf(out, n, "%.*s", (int)(b - a - 1), a + 1);
 }
 
+static void hint(conn *c, const char *h)
+{
+    size_t l = strlen(c->last);
+    if (l + strlen(h) < sizeof c->last) memcpy(c->last + l, h, strlen(h) + 1);
+}
+
+/* TLS on the control connection */
+static int start_tls(conn *c)
+{
+    char err[200];
+    c->tls = tls_open((intptr_t)c->s, c->f->host, c->f->verify, NULL, err, sizeof err);
+    if (c->tls) return 0;
+    if (strstr(err, "certificate")) snprintf(c->last, sizeof c->last, "%.150s - or turn Cert check off", err);
+    else snprintf(c->last, sizeof c->last, "%.190s", err);
+    return -1;
+}
+
 static int ftp_open(conn *c, const ftp_cfg *f)
 {
     memset(c, 0, sizeof *c);
     c->s = BADSOCK;
-    char port[8]; snprintf(port, sizeof port, "%d", f->port > 0 && f->port < 65536 ? f->port : 21);
+    c->f = f;
+    char port[8]; snprintf(port, sizeof port, "%d", f->port > 0 && f->port < 65536 ? f->port : f->tls == 2 ? 990 : 21);
     struct addrinfo hints, *ai = NULL;
     memset(&hints, 0, sizeof hints);
     hints.ai_family = AF_UNSPEC; hints.ai_socktype = SOCK_STREAM;
@@ -191,11 +214,39 @@ static int ftp_open(conn *c, const ftp_cfg *f)
     }
     freeaddrinfo(ai);
     if (c->s == BADSOCK) { snprintf(c->last, sizeof c->last, "cannot connect to %.100s:%s", f->host, port); return -1; }
+    if (f->tls == 2 && start_tls(c) != 0) {                         /* implicit FTPS: TLS from the first byte */
+        if (!strstr(c->last, "certificate")) hint(c, " - plain FTP or FTPS on this port?");
+        return -1;
+    }
     int r = reply(c);
-    if (r != 220) return -1;
+    if (r != 220) {
+        if (r < 0 && f->tls == 1) hint(c, " - Implicit FTPS on this port?");
+        else if (r > 0 && !f->tls && (strstr(c->last, "TLS") || strstr(c->last, "SSL"))) hint(c, " - choose FTPS");
+        return -1;
+    }
+    if (f->tls == 1) {                                              /* explicit FTPS */
+        r = cmd(c, "AUTH TLS");
+        if (r != 234) {
+            if (r > 0) { char l[200]; snprintf(l, sizeof l, "%.190s", c->last); snprintf(c->last, sizeof c->last, "the server does not offer FTPS (AUTH TLS: %.150s)", l); }
+            return -1;
+        }
+        c->len = 0;                                                 /* nothing in clear text may be left over */
+        if (start_tls(c) != 0) return -1;
+    }
     r = cmd(c, "USER %s", f->user[0] ? f->user : "anonymous");
     if (r == 331 || r == 332) r = cmd(c, "PASS %s", f->pass);
-    if (r != 230 && r != 202) return -1;
+    if (r != 230 && r != 202) {
+        if (r > 0 && !f->tls && (strstr(c->last, "TLS") || strstr(c->last, "SSL"))) hint(c, " - choose FTPS");
+        return -1;
+    }
+    if (c->tls) {                                                   /* the pictures go encrypted too */
+        cmd(c, "PBSZ 0");
+        if (cmd(c, "PROT P") != 200) {
+            char l[200]; snprintf(l, sizeof l, "%.190s", c->last);
+            snprintf(c->last, sizeof c->last, "the server refuses encrypted data (PROT P: %.150s)", l);
+            return -1;
+        }
+    }
     if (cmd(c, "TYPE I") != 200) return -1;
     pwd_of(c, c->home, sizeof c->home);
     if (f->dir[0]) {                                                /* the folder, created when missing */
@@ -221,17 +272,26 @@ static int ftp_open(conn *c, const ftp_cfg *f)
 static void test_status(const conn *c, const ftp_cfg *f)
 {
     const char *where = c->pwd[0] ? c->pwd : f->dir[0] ? f->dir : c->home[0] ? c->home : "(login folder)";
+    char p[24];
+    if (c->tls) snprintf(p, sizeof p, "FTPS (%s)", tls_version(c->tls)); else snprintf(p, sizeof p, "FTP");
     if (c->made)
-        status(2, "FTP: created %s (login folder %s) - your web folder?", where, c->home[0] ? c->home : "?");
-    else status(0, "FTP: logged in - pictures go to %s", where);
+        status(2, "%s: created %s (login folder %s) - your web folder?", p, where, c->home[0] ? c->home : "?");
+    else status(0, "%s: logged in - pictures go to %s", p, where);
+}
+
+/* without a goodbye: after a failure */
+static void conn_drop(conn *c)
+{
+    if (c->tls) { tls_close(c->tls); c->tls = NULL; }
+    if (c->s != BADSOCK) sclose(c->s);
+    c->s = BADSOCK;
 }
 
 static void ftp_close(conn *c)
 {
     if (c->s == BADSOCK) return;
     cmd(c, "QUIT");
-    sclose(c->s);
-    c->s = BADSOCK;
+    conn_drop(c);
 }
 
 /* passive data connection: EPSV, then PASV; always to the server's own address (NAT) */
@@ -263,14 +323,31 @@ static int put_file(conn *c, const char *path, const char *name)
     if (d == BADSOCK) { fclose(f); return -1; }
     int r = cmd(c, "STOR %s", name);
     if (r != 125 && r != 150) { sclose(d); fclose(f); return r < 0 ? -1 : 1; }
+    tls *dt = NULL;
+    if (c->tls) {                                                   /* FTPS: the data connection is TLS too, continuing the session */
+        char err[200];
+        dt = tls_open((intptr_t)d, c->f->host, c->f->verify, c->tls, err, sizeof err);
+        if (!dt) {
+            sclose(d); fclose(f);
+            reply(c);                                               /* the server's word on the failed transfer */
+            snprintf(c->last, sizeof c->last, "data connection: %.180s", err);
+            return -1;
+        }
+    }
     char b[16384]; size_t k; int bad = 0;
-    while ((k = fread(b, 1, sizeof b, f)) > 0) if (send_all(d, b, k) != 0) { bad = 1; break; }
+    while ((k = fread(b, 1, sizeof b, f)) > 0) if (send_all(d, dt, b, k) != 0) { bad = 1; break; }
     fclose(f);
+    if (dt) tls_close(dt);
 #ifdef _WIN32
     shutdown(d, SD_SEND);
 #else
     shutdown(d, SHUT_WR);
 #endif
+    {   /* wait for the server's end: closing with unread bytes (a TLS session ticket,
+           its close_notify) would reset the connection and lose the file's tail */
+        char junk[512]; int g = 0;
+        while (g < 64 && recv(d, junk, sizeof junk, 0) > 0) g++;
+    }
     sclose(d);
     r = reply(c);
     if (bad || r < 0) return -1;
@@ -286,15 +363,17 @@ static const char *base_name(const char *p)
 
 /* ------------------------------------------------------------ worker */
 
+#define PRE(f) ((f)->tls ? "FTPS" : "FTP")
+
 static void hhmm(char *t, size_t n) { time_t now = time(NULL); struct tm lt; localtime_r(&now, &lt); strftime(t, n, "%H:%M", &lt); }
 
 static void session(const ftp_cfg *f, int test)
 {
     conn c;
-    status(1, "FTP: connecting to %s...", f->host);
+    status(1, "%s: connecting to %s...", PRE(f), f->host);
     if (ftp_open(&c, f) != 0) {
-        status(-1, "FTP: %s", c.last);
-        if (c.s != BADSOCK) sclose(c.s);
+        status(-1, "%s: %s", PRE(f), c.last);
+        conn_drop(&c);
         pthread_mutex_lock(&mx); fails++; retry_at = time(NULL) + (fails > 4 ? 300 : 30 << (fails - 1)); pthread_mutex_unlock(&mx);
         return;
     }
@@ -308,7 +387,7 @@ static void session(const ftp_cfg *f, int test)
         snprintf(path, sizeof path, "%s", q[idx]);
         pthread_mutex_unlock(&mx);
         const char *name = base_name(path);
-        status(1, "FTP: uploading %s", name);
+        status(1, "%s: uploading %s", PRE(f), name);
         int r = put_file(&c, path, name);
         if (r == 0 && f->latest) {                                  /* the newest one as latest.png too */
             int r2 = put_file(&c, path, "latest.tmp");
@@ -324,11 +403,11 @@ static void session(const ftp_cfg *f, int test)
         else if (r == 1 && same && ++qtry[qt % QMAX] >= MAXTRY) qt++;   /* the server keeps refusing it */
         pthread_mutex_unlock(&mx);
         if (r < 0 || r == 1) {
-            status(-1, "FTP: %s - %s", name, c.last);
+            status(-1, "%s: %s - %s", PRE(f), name, c.last);
             pthread_mutex_lock(&mx); fails++; retry_at = time(NULL) + (fails > 4 ? 300 : 30 << (fails - 1)); pthread_mutex_unlock(&mx);
             break;
         }
-        if (r == 0) { char t[8]; hhmm(t, sizeof t); status(0, "FTP: %s uploaded %s", name, t); sent++; }
+        if (r == 0) { char t[8]; hhmm(t, sizeof t); status(0, "%s: %s uploaded %s", PRE(f), name, t); sent++; }
     }
     ftp_close(&c);
 }
@@ -353,10 +432,9 @@ static void *worker(void *unused)
         else if (go || test) {
             if (!go) {                                              /* test only: do not upload the queue */
                 conn c;
-                status(1, "FTP: connecting to %s...", f.host);
-                if (ftp_open(&c, &f) == 0) test_status(&c, &f);
-                else status(-1, "FTP: %s", c.last);
-                if (c.s != BADSOCK) ftp_close(&c);
+                status(1, "%s: connecting to %s...", PRE(&f), f.host);
+                if (ftp_open(&c, &f) == 0) { test_status(&c, &f); ftp_close(&c); }
+                else { status(-1, "%s: %s", PRE(&f), c.last); conn_drop(&c); }
             } else session(&f, test);
         }
         pthread_mutex_lock(&mx);

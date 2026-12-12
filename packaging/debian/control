@@ -5,6 +5,7 @@ Maintainer: Vilmos Molnar (HG0MV) <qsl@hg0mv.hu>
 Build-Depends:
  debhelper-compat (= 13),
  libasound2-dev,
+ libssl-dev,
  libstb-dev,
  libx11-dev,
 Standards-Version: 4.7.0

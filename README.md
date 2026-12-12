@@ -71,7 +71,7 @@ application menu, or with `sstv_next` in a terminal. Remove it with
 
 ## Building on Linux
 
-Needs `libx11-dev`, `libasound2-dev` (Debian/Ubuntu package names), gcc and make.
+Needs `libx11-dev`, `libasound2-dev`, `libssl-dev` (Debian/Ubuntu package names), gcc and make.
 The stb libraries for PNG/JPEG and TrueType fonts are in `third_party/` (public domain).
 Fonts come from `/usr/share/fonts` (Ubuntu, DejaVu or Liberation); another UI font can be
 set with `SSTV_UI_FONT=/path/to/font.ttf`.
@@ -163,8 +163,17 @@ Windows release, OpenJPEG `openjp2.dll` with `vcruntime140.dll`) are copied from
     server; if it had to create the folder, it says so in yellow. An FTP account made for
     one folder (e.g. `sstv@yourdomain`) usually starts right in it: then leave *Folder*
     empty, else a `public_html/...` is created inside it, out of the web's sight. When the server cannot be reached the
-    pictures wait and are sent later (up to 64). Plain FTP (no TLS); the password is kept
-    in the settings file, which is readable only by you.
+    pictures wait and are sent later (up to 64). **Security**: *Plain FTP*, **FTPS** (FTP
+    over TLS, explicit: `AUTH TLS` on the normal port 21) or **Implicit FTPS** (TLS from the
+    first byte, port 990). With FTPS the password and the pictures go encrypted (the data
+    connections too, `PROT P`, continuing the control connection's TLS session as most
+    servers require). **Cert check** (on by default) accepts only a certificate that is
+    valid for the server name you gave; if your web host's certificate carries its own
+    name (e.g. `*.hosting-company.com`) instead of yours, either enter that name as the
+    server or turn the check off - the connection is still encrypted then, only the
+    server's identity is not proven. Linux uses OpenSSL, Windows its own TLS (SChannel)
+    and the certificates Windows trusts. The password is kept in the settings file, which
+    is readable only by you.
   - **Contest calendar**: the bottom of the RECEIVED panel lists the running and coming
     SSTV contests and events (times in UTC, "NOW - 18 h left", "in 4 d"); a click on a
     name opens its rules page. The list is downloaded in the background from
@@ -370,7 +379,8 @@ SSTV Next collects nothing about you and has no telemetry. What it stores and se
   go to the FTP server you set up, and from there to your web page. A received picture
   may show other people's callsigns, names or photos: if you publish them on the web,
   you are responsible for that page (in the EU, the GDPR applies to it), so add a privacy
-  notice and remove a picture when its sender asks. Plain FTP is not encrypted.
+  notice and remove a picture when its sender asks. Plain FTP is not encrypted; choose
+  FTPS if your host offers it.
 - **Webcam**: opened only after you press **Cam**, and closed on **Snap**; its pictures
   stay in the program until you send one.
 - **Rig control** talks only to rigctld on this computer (127.0.0.1). The Support button
@@ -421,7 +431,8 @@ Tune button sends 2100 Hz in a narrow mode, so nothing leaves the 500 Hz.
 | `jp2.c` | JPEG 2000 loading with the system OpenJPEG library |
 | `audio.c`, `rig.c`, `adif.c` | sound card, rigctld, ADIF log (from DigiPan Next) |
 | `config.c` | settings (`~/.config/sstvnext/config`) |
-| `ftp.c` | background FTP upload of received pictures |
+| `ftp.c` | background FTP / FTPS upload of received pictures |
+| `tls.c` | TLS client for FTPS: OpenSSL (Linux), SChannel (Windows) |
 | `contests.c` | SSTV contest calendar: list format, web download, built-in list |
 | `anaglyph.c` | 3D: depth estimated from one photo, stereo views, red-cyan anaglyph |
 | `camera.c` | webcam: V4L2 (Linux), Media Foundation (Windows), own thread |

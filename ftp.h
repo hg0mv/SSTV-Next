@@ -1,6 +1,7 @@
 /* ftp.h - uploads received pictures to an FTP server in the background
  *
- * Plain FTP, passive mode (EPSV, then PASV), binary. Every queued file is uploaded
+ * Plain FTP or FTPS (FTP over TLS: explicit with AUTH TLS, or implicit on port 990;
+ * the data connections are encrypted too, PROT P), passive mode (EPSV, then PASV), binary. Every queued file is uploaded
  * under its own name into the given folder (created when missing); with 'latest'
  * it is also stored as latest.png (through a temporary name, so a web page never
  * shows a half-written file). Failed uploads stay queued and are tried again later.
@@ -17,6 +18,8 @@ typedef struct {
     char pass[64];
     char dir[200];          /* folder on the server, e.g. /public_html/sstv ("" = login folder) */
     int  latest;            /* also store the newest picture as latest.png */
+    int  tls;               /* 0 plain FTP, 1 FTPS (AUTH TLS, explicit), 2 implicit FTPS */
+    int  verify;            /* FTPS: check the server's certificate (and its name) */
 } ftp_cfg;
 
 void ftp_start(void);                       /* the background thread */

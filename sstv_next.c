@@ -1467,10 +1467,11 @@ static void draw_gallery(void)
       char st[200]; int pend = 0, code = ftp_status(st, sizeof st, &pend);
       int on = cfg.ftp_on && cfg.ftp_host[0];
       char lb[24];
+      const char *fp = cfg.ftp_tls ? "FTPS" : "FTP";
       if (!on) snprintf(lb, sizeof lb, "Upload off");
-      else if (code < 0) snprintf(lb, sizeof lb, "FTP error");
-      else if (pend > 0) snprintf(lb, sizeof lb, "FTP %d...", pend);
-      else snprintf(lb, sizeof lb, "FTP on");
+      else if (code < 0) snprintf(lb, sizeof lb, "%s error", fp);
+      else if (pend > 0) snprintf(lb, sizeof lb, "%s %d...", fp, pend);
+      else snprintf(lb, sizeof lb, "%s on", fp);
       int bx = x + w - 100;
       ui_rrect(bx, y + 5, 90, 20, 6, c.panel2, 1);
       col_t dc = !on ? c.muted : code < 0 ? c.red : pend > 0 || code > 0 ? c.yellow : c.green;
@@ -1817,7 +1818,7 @@ static void rig_dlg_key(KeySym ks, const char *kb, int kl)
 }
 
 /* ------------------------------------------------------------- FTP dialog */
-#define FTPDLG_H 318
+#define FTPDLG_H 358
 static void ftp_apply(void)
 {
     ftp_cfg f; memset(&f, 0, sizeof f);
@@ -1827,9 +1828,19 @@ static void ftp_apply(void)
     snprintf(f.pass, sizeof f.pass, "%s", cfg.ftp_pass);
     snprintf(f.dir, sizeof f.dir, "%s", cfg.ftp_dir);
     f.latest = cfg.ftp_latest;
+    f.tls = cfg.ftp_tls; f.verify = cfg.ftp_verify;
     ftp_config(&f, cfg.ftp_on && cfg.ftp_host[0]);
 }
-static void ftp_take_port(void) { int p = atoi(ftp_port_s); cfg.ftp_port = p > 0 && p < 65536 ? p : 21; }
+static void ftp_take_port(void) { int p = atoi(ftp_port_s); cfg.ftp_port = p > 0 && p < 65536 ? p : cfg.ftp_tls == 2 ? 990 : 21; }
+/* plain / FTPS / implicit FTPS; the usual port goes with it unless another one was set */
+static void ftp_set_tls(int m)
+{
+    ftp_take_port();
+    if (m == 2 && cfg.ftp_port == 21) cfg.ftp_port = 990;
+    if (m != 2 && cfg.ftp_port == 990) cfg.ftp_port = 21;
+    cfg.ftp_tls = m;
+    snprintf(ftp_port_s, sizeof ftp_port_s, "%d", cfg.ftp_port);
+}
 static void ftp_dlg_open(void) { snprintf(ftp_port_s, sizeof ftp_port_s, "%d", cfg.ftp_port); ftp_focus = cfg.ftp_host[0] ? 4 : 0; ftp_dlg = 1; }
 static void ftp_dlg_close(void) { ftp_take_port(); config_save(); ftp_apply(); ftp_dlg = 0; }
 static char *ftp_field(int i, size_t *max)
@@ -1859,7 +1870,7 @@ static void draw_ftp_dialog(void)
 {
     if (!ftp_dlg) return;
     int dx = (width - DLG_W) / 2, dy = DLG_Y;
-    dialog_frame(dx, dy, DLG_W, FTPDLG_H, "Picture upload (FTP)", "Tab: next field    Esc: close");
+    dialog_frame(dx, dy, DLG_W, FTPDLG_H, cfg.ftp_tls ? "Picture upload (FTPS)" : "Picture upload (FTP)", "Tab: next field    Esc: close");
     ui_text(F_SMALL, dx + 20, dy + 63, "Upload", c.muted);
     button(dx + 90, dy + 44, 80, 28, "Off", !cfg.ftp_on); button(dx + 176, dy + 44, 250, 28, "On - every received picture", cfg.ftp_on);
     ui_text(F_SMALL, dx + 20, dy + 107, "Server", c.muted); field_box(dx + 90, dy + 88, 330, 28, cfg.ftp_host, ftp_focus == 0);
@@ -1867,16 +1878,22 @@ static void draw_ftp_dialog(void)
     ui_text(F_SMALL, dx + 20, dy + 147, "User", c.muted); field_box(dx + 90, dy + 128, 200, 28, cfg.ftp_user, ftp_focus == 2);
     ui_text(F_SMALL, dx + 310, dy + 147, "Password", c.muted); field_box_mask(dx + 380, dy + 128, 180, 28, cfg.ftp_pass, ftp_focus == 3);
     ui_text(F_SMALL, dx + 20, dy + 187, "Folder", c.muted); field_box(dx + 90, dy + 168, 470, 28, cfg.ftp_dir, ftp_focus == 4);
-    button(dx + 90, dy + 208, 170, 28, cfg.ftp_latest ? "latest.png: on" : "latest.png: off", cfg.ftp_latest);
-    ui_text_fit(F_SMALL, dx + 272, dy + 227, "the newest picture also as latest.png (for a web page)", c.muted, DLG_W - 292);
+    ui_text(F_SMALL, dx + 20, dy + 227, "Security", c.muted);
+    button(dx + 90, dy + 208, 100, 28, "Plain FTP", cfg.ftp_tls == 0);
+    button(dx + 196, dy + 208, 80, 28, "FTPS", cfg.ftp_tls == 1);
+    button(dx + 282, dy + 208, 130, 28, "Implicit FTPS", cfg.ftp_tls == 2);
+    if (cfg.ftp_tls) button(dx + 420, dy + 208, 140, 28, cfg.ftp_verify ? "Cert check: on" : "Cert check: off", cfg.ftp_verify);
+    button(dx + 90, dy + 248, 170, 28, cfg.ftp_latest ? "latest.png: on" : "latest.png: off", cfg.ftp_latest);
+    ui_text_fit(F_SMALL, dx + 272, dy + 267, "the newest picture also as latest.png (for a web page)", c.muted, DLG_W - 292);
     char st[200]; int pend = 0;
     int code = ftp_status(st, sizeof st, &pend);
     if (!st[0]) snprintf(st, sizeof st, "%s", cfg.ftp_on ? "Waiting for a picture" : "Uploading is off - the folder is created when missing");
     col_t sc = code < 0 ? c.red : code > 0 ? c.yellow : strstr(st, "go to") || strstr(st, "uploaded") ? c.green : c.muted;
-    ui_circle(dx + 24, dy + 258, 4, sc, 1);
-    ui_text_fit(F_SMALL, dx + 34, dy + 263, st, sc, DLG_W - 54);
-    button(dx + 20, dy + 276, 100, 28, "Save", 1); button(dx + 130, dy + 276, 100, 28, "Test", 0); button(dx + 240, dy + 276, 80, 28, "Close", 0);
-    ui_text_fit(F_SMALL, dx + 340, dy + 295, "Plain FTP; the password is kept in the settings file", c.muted, DLG_W - 360);
+    ui_circle(dx + 24, dy + 298, 4, sc, 1);
+    ui_text_fit(F_SMALL, dx + 34, dy + 303, st, sc, DLG_W - 54);
+    button(dx + 20, dy + 316, 100, 28, "Save", 1); button(dx + 130, dy + 316, 100, 28, "Test", 0); button(dx + 240, dy + 316, 80, 28, "Close", 0);
+    ui_text_fit(F_SMALL, dx + 340, dy + 335, cfg.ftp_tls ? "Password and pictures go encrypted"
+                                                          : "Not encrypted - choose FTPS if your host has it", c.muted, DLG_W - 360);
 }
 static void ftp_dlg_click(int bx, int by, int btn)
 {
@@ -1891,10 +1908,14 @@ static void ftp_dlg_click(int bx, int by, int btn)
     }
     if (hit(rx, ry, 90, 44, 80, 28)) { cfg.ftp_on = 0; ftp_take_port(); config_save(); ftp_apply(); }
     else if (hit(rx, ry, 176, 44, 250, 28)) { cfg.ftp_on = 1; ftp_take_port(); config_save(); ftp_apply(); }
-    else if (hit(rx, ry, 90, 208, 170, 28)) cfg.ftp_latest = !cfg.ftp_latest;
-    else if (hit(rx, ry, 20, 276, 100, 28)) { ftp_take_port(); config_save(); ftp_apply(); }
-    else if (hit(rx, ry, 130, 276, 100, 28)) { ftp_take_port(); config_save(); ftp_apply(); ftp_test(); }
-    else if (hit(rx, ry, 240, 276, 80, 28)) ftp_dlg_close();
+    else if (hit(rx, ry, 90, 208, 100, 28)) ftp_set_tls(0);
+    else if (hit(rx, ry, 196, 208, 80, 28)) ftp_set_tls(1);
+    else if (hit(rx, ry, 282, 208, 130, 28)) ftp_set_tls(2);
+    else if (cfg.ftp_tls && hit(rx, ry, 420, 208, 140, 28)) cfg.ftp_verify = !cfg.ftp_verify;
+    else if (hit(rx, ry, 90, 248, 170, 28)) cfg.ftp_latest = !cfg.ftp_latest;
+    else if (hit(rx, ry, 20, 316, 100, 28)) { ftp_take_port(); config_save(); ftp_apply(); }
+    else if (hit(rx, ry, 130, 316, 100, 28)) { ftp_take_port(); config_save(); ftp_apply(); ftp_test(); }
+    else if (hit(rx, ry, 240, 316, 80, 28)) ftp_dlg_close();
 }
 static int filt_host(char *ch) { return *ch > 32 && *ch <= 126; }
 static void ftp_dlg_key(KeySym ks, const char *kb, int kl)

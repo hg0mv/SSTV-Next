@@ -33,7 +33,7 @@ and mistuning and decoded again, and a file goes through HamDRM and back.
 3. Tools (Ubuntu):
 
         sudo apt install devscripts debhelper dput lintian \
-            libx11-dev libasound2-dev libstb-dev
+            libx11-dev libasound2-dev libssl-dev libstb-dev
 
         export DEBFULLNAME="Your Name"
         export DEBEMAIL="you@example.org"      # also in ~/.bashrc
