@@ -5,6 +5,8 @@
 #include <string.h>
 #include <sys/stat.h>
 #include "config.h"
+#include "spots.h"
+#include "spotpost.h"
 #include "rig.h"
 
 app_config cfg;
@@ -20,6 +22,7 @@ static void cfg_path(char *out, size_t n, const char *app, int mk)
 }
 
 /* keys shared with DigiPan (callsign, radio) and our own */
+static int ptt_seen;                    /* "ptt" (or the older "ptt_line") was in the file */
 static int load_file(const char *path, int ours)
 {
     FILE *f = fopen(path, "r"); if (!f) return -1;
@@ -32,10 +35,15 @@ static int load_file(const char *path, int ours)
         else if (!strcmp(k, "model")) cfg_model = atoi(v);
         else if (!strcmp(k, "name")) snprintf(cfg_model_name, sizeof cfg_model_name, "%.60s", v);
         else if (!strcmp(k, "port")) snprintf(cfg_port, sizeof cfg_port, "%.90s", v);
-        else if (!strcmp(k, "baud")) { cfg_baud = atoi(v); if (cfg_baud < 300 || cfg_baud > 4000000) cfg_baud = 9600; }
+        else if (!strcmp(k, "baud")) { cfg_baud = atoi(v); if (cfg_baud != 0 && (cfg_baud < 300 || cfg_baud > 4000000)) cfg_baud = 0; }   /* 0 = Hamlib default */
         else if (!strcmp(k, "cat")) cfg_cat = atoi(v) ? 1 : 0;
         else if (!ours) continue;
         else if (!strcmp(k, "audio")) snprintf(cfg.audio, sizeof cfg.audio, "%.120s", v);
+        else if (!strcmp(k, "force_dtr")) cfg_force_dtr = atoi(v) ? 1 : 0;
+        else if (!strcmp(k, "force_rts")) cfg_force_rts = atoi(v) ? 1 : 0;
+        else if (!strcmp(k, "ptt")) { cfg_ptt = atoi(v) >= PTT_VOX && atoi(v) <= PTT_DTR ? atoi(v) : PTT_VOX; ptt_seen = 1; }
+        else if (!strcmp(k, "ptt_line")) { if (!ptt_seen && atoi(v) >= 1 && atoi(v) <= 2) { cfg_ptt = atoi(v) == 2 ? PTT_DTR : PTT_RTS; ptt_seen = 1; } }   /* 1.1 test builds */
+        else if (!strcmp(k, "audio_out")) snprintf(cfg.audio_out, sizeof cfg.audio_out, "%.120s", v);
         else if (!strcmp(k, "in_channel")) cfg.in_ch = atoi(v) >= 0 && atoi(v) <= 2 ? atoi(v) : 0;
         else if (!strcmp(k, "rxdir")) snprintf(cfg.rx_dir, sizeof cfg.rx_dir, "%.250s", v);
         else if (!strcmp(k, "txdir")) snprintf(cfg.tx_dir, sizeof cfg.tx_dir, "%.250s", v);
@@ -47,6 +55,7 @@ static int load_file(const char *path, int ours)
         else if (!strcmp(k, "camera")) { cfg.cam = atoi(v); if (cfg.cam < 0 || cfg.cam > 63) cfg.cam = 0; }
         else if (!strcmp(k, "tpl_report")) cfg.tpl_report = atoi(v);
         else if (!strcmp(k, "txclk")) cfg.txclk = atoi(v);
+        else if (!strcmp(k, "tx_db")) { cfg.tx_db = atof(v); if (!(cfg.tx_db >= -40 && cfg.tx_db <= 6)) cfg.tx_db = 0; }
         else if (!strcmp(k, "tx3d")) { cfg.tx3d = atoi(v); if (cfg.tx3d < 0 || cfg.tx3d > 3) cfg.tx3d = 0; }
         else if (!strcmp(k, "scan_on")) cfg.scan_on = (unsigned)strtoul(v, NULL, 0);
         else if (!strcmp(k, "ftp_on")) cfg.ftp_on = atoi(v) ? 1 : 0;
@@ -58,6 +67,12 @@ static int load_file(const char *path, int ours)
         else if (!strcmp(k, "ftp_dir")) snprintf(cfg.ftp_dir, sizeof cfg.ftp_dir, "%.190s", v);
         else if (!strcmp(k, "contests_online")) cfg.contests_online = atoi(v) ? 1 : 0;
         else if (!strcmp(k, "contests_url")) snprintf(cfg.contests_url, sizeof cfg.contests_url, "%.190s", v);
+        else if (!strcmp(k, "spots_online")) cfg.spots_online = atoi(v) ? 1 : 0;
+        else if (!strcmp(k, "spots_urls")) snprintf(cfg.spots_urls, sizeof cfg.spots_urls, "%.290s", v);
+        else if (!strcmp(k, "cluster_spot")) cfg.cluster_spot = atoi(v) ? 1 : 0;
+        else if (!strcmp(k, "cluster_node")) snprintf(cfg.cluster_node, sizeof cfg.cluster_node, "%.120s", v);
+        else if (!strcmp(k, "self_spot_last")) cfg.self_spot_last = atol(v);
+        else if (!strcmp(k, "bottom_tab")) cfg.bottom_tab = atoi(v) == 1;
         else if (!strcmp(k, "clk")) {
             cfg.nclk = 0;
             for (const char *p = v; *p && cfg.nclk < 16; ) {
@@ -88,6 +103,9 @@ void config_load(void)
     cfg.ftp_port = 21; cfg.ftp_latest = 1;
     snprintf(cfg.contests_url, sizeof cfg.contests_url, "https://hg0mv.hu/sstv/contests.txt");
     cfg.contests_online = 1;
+    snprintf(cfg.spots_urls, sizeof cfg.spots_urls, "%s", SPOTS_DEFAULT_URLS);
+    cfg.spots_online = 1;
+    snprintf(cfg.cluster_node, sizeof cfg.cluster_node, "%s", SPOTPOST_DEFAULT_NODE);
     cfg.drm_rob = 1; cfg.drm_qam = 1; cfg.drm_prot = 1; cfg.drm_so = 1; cfg.drm_size = 0; cfg.drm_kb = 3;
     char p[400];
     cfg_path(p, sizeof p, "sstvnext", 0);
@@ -95,6 +113,7 @@ void config_load(void)
         cfg_path(p, sizeof p, "digipan", 0);
         load_file(p, 0);
     }
+    if (!ptt_seen) cfg_ptt = cfg_cat ? PTT_CAT : PTT_VOX;   /* before 1.1: CAT keyed by command, else VOX */
 }
 
 void config_save(void)
@@ -107,6 +126,8 @@ void config_save(void)
     fprintf(f, "call=%s\nmodel=%d\nname=%s\nport=%s\nbaud=%d\ncat=%d\n",
             cfg.call, cfg_model, cfg_model_name, cfg_port, cfg_baud, cfg_cat);
     fprintf(f, "in_channel=%d\n", cfg.in_ch);
+    fprintf(f, "audio_out=%s\n", cfg.audio_out);
+    fprintf(f, "ptt=%d\nforce_dtr=%d\nforce_rts=%d\n", cfg_ptt, cfg_force_dtr, cfg_force_rts);
     fprintf(f, "audio=%s\nrxdir=%s\ntxdir=%s\noverlay=%s\ntxmode=%s\nrxmode=%s\nnr=%d\ntemplate=%s\n",
             cfg.audio, cfg.rx_dir, cfg.tx_dir, cfg.overlay, cfg.tx_mode, cfg.rx_mode, cfg.nr, cfg.tpl);
     fprintf(f, "fskid=%d\n", cfg.fskid);
@@ -114,6 +135,7 @@ void config_save(void)
     fprintf(f, "scan_on=0x%x\n", cfg.scan_on);
     fprintf(f, "tx3d=%d\n", cfg.tx3d);
     fprintf(f, "camera=%d\n", cfg.cam);
+    fprintf(f, "tx_db=%.1f\n", cfg.tx_db);
     fprintf(f, "txclk=%d\nclk=", cfg.txclk);
     for (int i = 0; i < cfg.nclk; i++) fprintf(f, "%s%.0f", i ? "," : "", cfg.clk[i]);
     fprintf(f, "\n");
@@ -121,5 +143,8 @@ void config_save(void)
     fprintf(f, "ftp_on=%d\nftp_host=%s\nftp_port=%d\nftp_user=%s\nftp_pass=%s\nftp_dir=%s\nftp_latest=%d\n",
             cfg.ftp_on, cfg.ftp_host, cfg.ftp_port, cfg.ftp_user, cfg.ftp_pass, cfg.ftp_dir, cfg.ftp_latest);
     fprintf(f, "contests_url=%s\ncontests_online=%d\n", cfg.contests_url, cfg.contests_online);
+    if (strcmp(cfg.spots_urls, SPOTS_DEFAULT_URLS)) fprintf(f, "spots_urls=%s\n", cfg.spots_urls);   /* own feeds only: a new default reaches everyone else */
+    fprintf(f, "spots_online=%d\nbottom_tab=%d\n", cfg.spots_online, cfg.bottom_tab);
+    fprintf(f, "cluster_spot=%d\ncluster_node=%s\nself_spot_last=%ld\n", cfg.cluster_spot, cfg.cluster_node, cfg.self_spot_last);
     fclose(f);
 }

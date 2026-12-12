@@ -10,7 +10,10 @@
 
 typedef void (*audio_cb)(const float *x, int n, void *user);
 
-int   audio_list(char devs[][128], int max);       /* "default", "plughw:N,0" ... */
+int   audio_list(char devs[][128], int max);       /* capture: "default", "plughw:N,D" ... */
+int   audio_out_list(char devs[][128], int max);   /* playback devices, same naming */
+/* Text for a device in a list: on Linux "plughw:1,0  USB Audio CODEC", else the name. */
+void  audio_dev_label(const char *dev, char *o, size_t n);
 
 /* Input channel: 0 both mixed (mono), 1 left, 2 right - e.g. two receivers on the two
    channels of one sound card, or an SDR with two outputs. Takes effect at the next
@@ -27,7 +30,9 @@ void  audio_stop(void);
 float audio_level(void);                           /* RMS of the last block, 0..1 */
 int   audio_running(void);
 
-/* Playback (TX). If wav_path is set, writes a WAV file instead of playing. */
+/* Playback (TX). If wav_path is set, writes a WAV file instead of playing.
+   On Windows a capture device name ("Microphone (USB Audio CODEC)") is taken as
+   "the playback device of the same card"; a playback name is used as it is. */
 typedef struct audio_out audio_out;
 audio_out *audio_out_open(const char *device, const char *wav_path, unsigned rate, char *err, size_t ne);
 int        audio_out_write(audio_out *o, const float *x, int n);   /* 0 = ok */

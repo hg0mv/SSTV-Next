@@ -8,7 +8,8 @@
 
 typedef struct {
     char call[24];
-    char audio[128];        /* last used audio device */
+    char audio[128];        /* last used audio device (input, RX) */
+    char audio_out[128];    /* output (TX) device; "" = the same sound card as the input */
     int  in_ch;             /* input channel: 0 both (mono), 1 left, 2 right */
     char rx_dir[256];       /* received images are saved here */
     char tx_dir[256];       /* images offered for transmission */
@@ -34,7 +35,14 @@ typedef struct {
     char ftp_host[128], ftp_user[64], ftp_pass[64], ftp_dir[200];
     char contests_url[200];
     int  cam;                                  /* webcam: which one (index among those found) */
-    int  contests_online;                      /* download the contest list (default on) */                    /* the SSTV contest list on the web ("" = no download) */
+    int  contests_online;                      /* download the contest list (default on) */
+    int  spots_online;                         /* read SSTV spots from the DX cluster feeds (default on) */
+    char spots_urls[300];                      /* the feeds, separated by spaces ("" = none) */
+    int  cluster_spot;                         /* "Spot me" / "Spot" buttons: send spots to a DX cluster (default off) */
+    char cluster_node[128];                    /* host:port of the node (telnet, login with the callsign) */
+    long self_spot_last;                       /* time of the last own spot (at most one per 30 minutes) */
+    int  bottom_tab;                           /* the box under the pictures: 0 events, 1 spots */
+    double tx_db;                              /* TX audio level, dB: 0 = normal (half of full scale), -40..+6 */
 } app_config;
 
 extern app_config cfg;

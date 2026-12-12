@@ -89,6 +89,22 @@ int audio_list(char devs[][128], int max)
     return n;
 }
 
+int audio_out_list(char devs[][128], int max)
+{
+    int n = 0;
+    snprintf(devs[n++], 128, "default");
+    UINT nd = waveOutGetNumDevs();
+    for (UINT i = 0; i < nd && n < max; i++) {
+        WAVEOUTCAPSW c;
+        if (waveOutGetDevCapsW(i, &c, sizeof c) != MMSYSERR_NOERROR) continue;
+        to_utf8(c.szPname, devs[n], 128);
+        n++;
+    }
+    return n;
+}
+
+void audio_dev_label(const char *dev, char *o, size_t n) { snprintf(o, n, "%s", dev); }
+
 static UINT in_id(const char *device)
 {
     UINT nd = waveInGetNumDevs();
@@ -149,14 +165,43 @@ static void *capture_worker(void *unused)
     return NULL;
 }
 #else
-int audio_list(char devs[][128], int max)
+/* "default" + every PCM device of every card that can capture (or play back):
+   plughw:N,D (plug: rate/channel conversion). An HDMI output has no capture, a
+   webcam microphone no playback, so each list holds only what can work. */
+static int list_pcm(char devs[][128], int max, snd_pcm_stream_t stream)
 {
     int n = 0;
     snprintf(devs[n++], 128, "default");
     int card = -1;
-    while (snd_card_next(&card) == 0 && card >= 0 && n < max)
-        snprintf(devs[n++], 128, "plughw:%d,0", card);   /* plug: rate/channel conversion */
+    while (snd_card_next(&card) == 0 && card >= 0 && n < max) {
+        char hw[16]; snprintf(hw, sizeof hw, "hw:%d", card);
+        snd_ctl_t *ctl;
+        if (snd_ctl_open(&ctl, hw, 0) < 0) { snprintf(devs[n++], 128, "plughw:%d,0", card); continue; }
+        snd_pcm_info_t *info; snd_pcm_info_alloca(&info);
+        int dev = -1;
+        while (n < max && snd_ctl_pcm_next_device(ctl, &dev) == 0 && dev >= 0) {
+            snd_pcm_info_set_device(info, (unsigned)dev);
+            snd_pcm_info_set_subdevice(info, 0);
+            snd_pcm_info_set_stream(info, stream);
+            if (snd_ctl_pcm_info(ctl, info) < 0) continue;
+            snprintf(devs[n++], 128, "plughw:%d,%d", card, dev);
+        }
+        snd_ctl_close(ctl);
+    }
     return n;
+}
+
+int audio_list(char devs[][128], int max) { return list_pcm(devs, max, SND_PCM_STREAM_CAPTURE); }
+int audio_out_list(char devs[][128], int max) { return list_pcm(devs, max, SND_PCM_STREAM_PLAYBACK); }
+
+void audio_dev_label(const char *dev, char *o, size_t n)
+{
+    int card, d;
+    char *name = NULL;
+    if (sscanf(dev, "plughw:%d,%d", &card, &d) == 2 && snd_card_get_name(card, &name) == 0 && name) {
+        snprintf(o, n, "%s  %s", dev, name);
+        free(name);
+    } else snprintf(o, n, "%s", dev);
 }
 
 static void *capture_worker(void *unused)

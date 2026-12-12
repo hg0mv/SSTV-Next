@@ -13,15 +13,29 @@ is not digitally signed: "More info" -> "Run anyway".
 
 Setup
 -----
-1. Audio input: choose the sound card of the radio (for the FT-891 usually the input called
-   "USB Audio CODEC"). For transmission the program uses the output of the same sound card
-   (matched by the part of the name in brackets).
-2. Radio button: rig model (e.g. Yaesu FT-891), COM port, speed. The COM port number is in
-   Device Manager -> Ports (COM & LPT) ("Silicon Labs CP210x ..."). The program starts the
-   included Hamlib rigctld.exe in the background (hamlib folder).
+1. Audio input: the menu has two columns. Input (RX): choose the sound card of the radio
+   (for the FT-891 usually the input called "USB Audio CODEC"). Output (TX): with
+   "Same as input" (the default) the program uses the output of the same sound card (matched
+   by the part of the name in brackets); if that is not the right one, or the radio is on
+   another sound card, pick the output device here.
+2. Radio button, as in FreeDV two choices:
+   PTT: VOX, CAT (command), RTS or DTR (that line of the COM port in "Port").
+   CAT: On (Hamlib) = rig model (e.g. Yaesu FT-891), COM port, Baud, then Apply; the
+   program starts the included Hamlib rigctld.exe in the background (hamlib folder).
+   Off = no CAT (with RTS/DTR the program opens the COM port itself, like "Use Serial
+   Port PTT" in FreeDV). The COM port number is in Device Manager -> Ports (COM & LPT).
+   Baud "Default" = the radio model's own rate in Hamlib (FreeDV's "Serial Rate:
+   default"); otherwise it must match the CAT rate set in the radio's menu.
+   Keep on "DTR +V" / "RTS +V": that line stays high all the time, e.g. when the CAT
+   interface is powered from DTR (FreeDV: Force DTR). Without it such an interface
+   does not answer.
+   Test PTT keys the radio for 1 second. Close FreeDV first: one program per COM port.
 3. In the Windows sound settings set the input level of the sound card so that the "level"
-   in the TUNING panel shows about 20-50 %, and the output level so that the ALC just does
-   not move.
+   in the TUNING panel shows about 20-50 %.
+4. TX level: right click on Tune (or Radio -> TX level wizard...), then Automatic. With CAT
+   the program finds the level itself, just below the point where the radio's ALC starts to
+   act. Without CAT use Manual and watch the ALC meter on the radio. If even +6 dB is not
+   enough, raise the output volume of the "USB Audio CODEC" in the Windows sound settings.
 
 Where the files are
 -------------------

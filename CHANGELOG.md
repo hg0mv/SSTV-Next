@@ -2,10 +2,39 @@
 
 ## 1.1 (planned)
 
+- **Radio setup as in FreeDV**: **PTT** (*VOX*, *CAT*, *RTS*, *DTR*) and **CAT** (*Off* /
+  *On (Hamlib)*) are two separate choices. RTS/DTR key the radio with that line of the serial
+  port: through rigctld on the CAT port when CAT is on, by the program itself when it is off
+  (FreeDV's "Serial Port PTT"). **Baud: Default** (now the default) lets Hamlib use the radio
+  model's own rate (FT-857: 38400) instead of a fixed 9600. **Keep on: DTR +V / RTS +V**
+  holds a line high, e.g. for a CAT interface powered from DTR. **Test PTT** keys the radio for
+  one second. rigctld start and the PTT test run in the background: the window no longer
+  freezes while a silent radio times out.
+- **Separate audio output**: the *Audio input* menu has an **Output (TX)** column next to
+  the input devices. *Same as input* keeps the old behaviour (the same sound card); any
+  other playback device can be chosen for transmission (saved as `audio_out`). On Linux
+  the lists show every capture or playback device of every card (`plughw:N,D`) with the
+  card's name, so HDMI outputs no longer appear as inputs.
+- **TX level wizard** (as in FT-8 Next): right click on **Tune**, or **TX level wizard...** in
+  the Radio dialog. **Automatic** sends a steady tone and raises its level 1 dB at a time while
+  it reads the radio's ALC, power and SWR meters over CAT, and stops just below the point
+  where the ALC starts to act (or where the power stops growing): a clean signal at nearly the
+  set power. It stops at once on high SWR and after 50 s at most. **Manual** (also with VOX):
+  the tone stays on and the level is set by hand while watching the radio. The level
+  (`tx_db`, -40..+6 dB, 0 = the level of earlier versions) applies to every transmission.
 - **Webcam pictures**: **Cam** (F3) in the transmit panel shows the camera's live picture
   in the preview with the template; **Snap** keeps one, **Send** while live sends the newest
   picture; right click: next camera. Linux V4L2 (MJPEG or YUYV), Windows Media Foundation
   (loaded at run time, so the program still starts without it). No new libraries.
+- **DX spots**: a **DX SPOTS** tab next to the contest calendar lists the SSTV spots of the
+  world's DX clusters (HamQTH and DX Summit web feeds, every minute, last 3 hours), filtered
+  by the comment (SSTV, PD120, Scottie, EasyPal, ...) or the SSTV calling frequencies. A
+  click tunes the radio (CAT) and fills the log. **spots: on/off** stops the download; see
+  the README privacy section.
+- **Sending spots** (off by default, **send: on** in the DX SPOTS tab): **Spot me** while
+  sending (own call, at most once per 30 minutes, never during a contest) and **Spot** in the
+  log bar (the received station). Only a click sends; telnet to a cluster node
+  (`cluster_node`, default dxc.ve7cc.net:23).
 - **FTPS** (FTP over TLS) for the picture upload, so the password and pictures are encrypted.
 
 ## 1.01 (test version)
@@ -29,7 +58,7 @@
   folder), the row above shows "Picture 1 of 3". The version is no longer repeated in the
   status bar.
 
-## 1.0 (in preparation - the first stable release)
+## 1.0 (2026-12-10) - the first stable release
 
 ### New
 - **Privacy**: the contest list download can be switched off with the **web list: on/off**
@@ -57,7 +86,8 @@
   and for setting the drive (ALC) and power. Tune again (Stop) or Esc ends it.
 - **Fast black-and-white modes**: Robot 8 B/W (8 s) and Robot 12 B/W (12 s), 160x120,
   sending and receiving, with VIS (2 and 6) or recognised from the sync pulses; timings as
-  in MMSSTV and QSSTV. The transmit preview turns grey in these modes.
+  in MMSSTV and QSSTV. Robot 12 B/W goes out with the VIS byte 0x86 as MMSSTV and QSSTV
+  send it (odd parity), and that byte is received as Robot 12 B/W at once. The transmit preview turns grey in these modes.
 - **Robot 24 B/W and Robot 36 B/W** (320x240, 600 and 400 lines per minute, VIS 10 and 14):
   the slower black-and-white modes of the Robot 1200C, used in contests when signals are weak.
 - **Fades no longer split a picture**: when the signal is lost for 8 s and the same mode
@@ -73,6 +103,9 @@
   50-200 Hz and the picture came out too dark; now typically within 10 Hz).
 - **Fix**: Scottie S1 / DX and other modes without VIS could be decoded with no sync at
   all when the first pulse found was right at the start of the recording.
+- **Fix**: on a weak signal a correctly read VIS could be overruled by a wrong mode
+  (Scottie S2 became Wraase SC2-180 or PD90). Now only a mode whose VIS is two bits away
+  can replace a VIS that passed the parity check.
 - **Faster screen updates**: a key press or click redraws only the dialog or panel that
   changed, not the whole window.
 - **Linux packages**: `make install` / `make uninstall`, man pages for all six programs,
