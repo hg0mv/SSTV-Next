@@ -7,20 +7,19 @@ Build-Depends:
  libasound2-dev,
  libstb-dev,
  libx11-dev,
-Standards-Version: 4.7.0
+Standards-Version: 4.7.4
 Homepage: https://github.com/hg0mv/SSTV-Next
-Vcs-Browser: https://github.com/hg0mv/SSTV-Next
-Vcs-Git: https://github.com/hg0mv/SSTV-Next.git
-Rules-Requires-Root: no
+Vcs-Browser: https://github.com/hg0mv/SSTV-Next/tree/main/packaging/debian
+Vcs-Git: https://github.com/hg0mv/SSTV-Next.git [packaging/debian]
 
 Package: sstv-next
 Architecture: any
 Depends:
- fonts-dejavu-core | fonts-ubuntu | fonts-liberation2 | fonts-freefont-ttf,
+ fonts-dejavu-core | fonts-liberation2 | fonts-freefont-ttf,
  ${misc:Depends},
  ${shlibs:Depends},
 Recommends:
- libcurl4 | libcurl3-gnutls,
+ libcurl4t64 | libcurl3t64-gnutls,
  libhamlib-utils,
  libopenjp2-7,
 Description: SSTV transceiver for analog and digital (HamDRM) slow-scan television

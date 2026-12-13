@@ -121,5 +121,10 @@ Ubuntu's Debian import freeze).
 4. A sponsor checks and uploads it. It goes through the NEW queue (licence check by the
    ftp-masters, can take weeks), then into unstable, testing and the next Ubuntu release.
 
+The Debian upload uses a repacked tarball, version `1.0+ds`: `uscan` (from the
+`debian/watch` file) downloads the GitHub tag tarball and removes the files listed under
+`Files-Excluded` in `debian/copyright` (`third_party/`, `win/fonts/`, the NDS-500 PDF).
+The PPA can keep using the plain GitHub tarball.
+
 Things a sponsor will look at: `lintian -EviIL +pedantic` clean, the copyright file
 complete, no embedded library copies used (stb comes from `libstb-dev`), the autopkgtest.
