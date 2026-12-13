@@ -11,6 +11,7 @@
 #include <X11/Xlib.h>
 #include <X11/keysym.h>
 #include <X11/Xutil.h>
+#include <X11/Xatom.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdint.h>
@@ -198,6 +199,7 @@ static char ed_msg[120] = "";
 
 /* ---- dialogs / log ---- */
 static int rig_dlg = 0, rig_focus = 1, rig_scroll = 0, cli_rig = 0;
+static int rig_sb_drag = 0, rig_port_menu = 0;   /* dragging the model list's scroll bar; the port list is open */
 static int *rig_vis = NULL, rig_nvis = 0;
 static char rig_filter[48] = "";
 static char his_call[24] = "", lg_rs[8] = "595", lg_rr[8] = "595", lg_freq[16] = "";
@@ -1855,6 +1857,22 @@ static void rig_select_vis(int i)
     if (i < rig_scroll) rig_scroll = i;
     if (i >= rig_scroll + DLG_ROWS) rig_scroll = i - DLG_ROWS + 1;
 }
+/* the model list's scroll bar: track at the right edge of the list, the thumb follows the mouse */
+#define SB_X 604
+#define SB_W 16
+static int rig_sb_thumb(void) { int th = (DLG_ROWS * 22) * DLG_ROWS / (rig_nvis > 0 ? rig_nvis : 1); return th < 14 ? 14 : th; }
+static void rig_sb_set(int ry)       /* ry: dialog-relative y of the mouse */
+{
+    if (rig_nvis <= DLG_ROWS) return;
+    int th = rig_sb_thumb(), span = DLG_ROWS * 22 - th;
+    int pos = ry - (142 + 2) - th / 2;
+    if (pos < 0) pos = 0;
+    if (pos > span) pos = span;
+    rig_scroll = span > 0 ? (pos * (rig_nvis - DLG_ROWS) + span / 2) / span : 0;
+}
+#define PORT_ROWS 12
+static int port_menu_n(void) { return rig_nports < PORT_ROWS ? rig_nports : PORT_ROWS; }
+static int port_menu_y(void) { return 350 - port_menu_n() * 22 - 10; }   /* dialog-relative top, above the Port field */
 static int rig_is_numeric(const char *s) { if (!*s) return 0; for (; *s; s++) if (*s < '0' || *s > '9') return 0; return 1; }
 static char *rig_field(size_t *max)
 {
@@ -1870,7 +1888,7 @@ static void rig_dlg_open(void)
     rig_scroll = i >= 0 ? (i > 3 ? i - 3 : 0) : 0;
     if (rig_scroll > rig_nvis - DLG_ROWS) rig_scroll = rig_nvis - DLG_ROWS;
     if (rig_scroll < 0) rig_scroll = 0;
-    rig_focus = 1; rig_dlg = 1;
+    rig_focus = 1; rig_dlg = 1; rig_sb_drag = 0; rig_port_menu = 0;
 }
 static void rig_dlg_close(void) { rig_dlg = 0; config_save(); tx_prepare(0); }
 static void rig_do_apply(void)
@@ -1922,10 +1940,11 @@ static void draw_rig_dialog(void)
         ui_text(F_MONO, dx + 30, ly + 18 + r * 22, id, m->id == cfg_model ? RGB(220, 235, 255) : c.muted);
         ui_text_fit(F_REG, dx + 84, ly + 18 + r * 22, m->name, c.text, 520);
     }
-    if (rig_nvis > DLG_ROWS) {
-        int th = (DLG_ROWS * 22) * DLG_ROWS / rig_nvis; if (th < 14) th = 14;
+    if (rig_nvis > DLG_ROWS) {   /* scroll bar: the thumb can be dragged, a click on the track jumps */
+        int th = rig_sb_thumb();
         int ty = ly + 2 + (DLG_ROWS * 22 - th) * rig_scroll / (rig_nvis - DLG_ROWS);
-        ui_rrect(dx + 612, ty, 5, th, 2, c.muted, 0.8);
+        ui_rrect(dx + SB_X + 5, ly + 2, 6, DLG_ROWS * 22, 3, c.grid, 0.6);
+        ui_rrect(dx + SB_X + 4, ty, 8, th, 4, rig_sb_drag ? c.accent : c.muted, 0.9);
     }
     ui_text(F_SMALL, dx + 20, dy + 340, "Selected", c.muted);
     ui_text_fit(F_BOLD, dx + 80, dy + 340, cfg_model > 0 ? cfg_model_name : "(none)", c.cyan, 290);
@@ -1934,7 +1953,7 @@ static void draw_rig_dialog(void)
     button(dx + 420, dy + 326, 70, 22, "Off", !cfg_cat);
     button(dx + 496, dy + 326, 120, 22, "On (Hamlib)", cfg_cat);
     ui_text(F_SMALL, dx + 20, dy + 371, "Port", c.muted); field_box(dx + 60, dy + 352, 230, 28, cfg_port, rig_focus == 2);
-    button(dx + 296, dy + 352, 54, 28, "Next", 0);
+    button(dx + 296, dy + 352, 54, 28, "List", rig_port_menu);
     ui_text(F_SMALL, dx + 360, dy + 371, "Baud", c.muted);
     char bs[16]; if (cfg_baud > 0) snprintf(bs, sizeof bs, "%d", cfg_baud); else snprintf(bs, sizeof bs, "Default"); button(dx + 398, dy + 352, 84, 28, bs, 0);
     button(dx + 490, dy + 352, 130, 28, "Test PTT (1 s)", 0);
@@ -1950,12 +1969,30 @@ static void draw_rig_dialog(void)
     ui_circle(dx + 344, dy + 465, 4, sc, 1);
     ui_text_fit(F_SMALL, dx + 354, dy + 470, rig_status, sc, DLG_W - 374);
     button(dx + 20, dy + 452, 100, 28, "Apply", 1); button(dx + 130, dy + 452, 110, 28, "Disconnect", 0); button(dx + 250, dy + 452, 80, 28, "Close", 0);
+    if (rig_port_menu) {   /* the serial ports found, over the dialog above the Port field */
+        int n = port_menu_n(), my = dy + port_menu_y(), mw = 560;
+        ui_shadow(dx + 60, my, mw, n * 22 + 10, 8, 16, 0.5);
+        ui_rrect(dx + 60, my, mw, n * 22 + 10, 8, RGB(28, 33, 41), 1);
+        ui_rrect_line(dx + 60, my, mw, n * 22 + 10, 8, RGB(60, 70, 84), 1);
+        for (int i = 0; i < n; i++) {
+            int on = !strcmp(rig_ports[i], cfg_port), yy = my + 5 + i * 22;
+            if (on) ui_rrect(dx + 64, yy, mw - 8, 22, 5, c.blue, 1);
+            ui_text_fit(F_REG, dx + 74, yy + 16, rig_ports[i], c.text, mw - 28);
+        }
+    }
 }static void rig_dlg_click(int bx, int by, int btn)
 {
     int rx = bx - (width - DLG_W) / 2, ry = by - DLG_Y;
     if (btn == 4 || btn == 5) { rig_scroll += btn == 4 ? -3 : 3; if (rig_scroll > rig_nvis - DLG_ROWS) rig_scroll = rig_nvis - DLG_ROWS; if (rig_scroll < 0) rig_scroll = 0; return; }
     if (btn != 1) return;
     int dx0 = (width - DLG_W) / 2;
+    if (rig_port_menu) {                                /* a port from the list, or a click away closes it */
+        int n = port_menu_n(), my = port_menu_y();
+        rig_port_menu = 0;
+        if (hit(rx, ry, 60, my + 5, 560, n * 22)) { snprintf(cfg_port, sizeof cfg_port, "%.90s", rig_ports[(ry - my - 5) / 22]); caret_buf = NULL; }
+        return;
+    }
+    if (rig_nvis > DLG_ROWS && hit(rx, ry, SB_X, 142, SB_W + 2, DLG_ROWS * 22 + 4)) { rig_sb_drag = 1; rig_sb_set(ry); return; }
     if (hit(rx, ry, 90, 44, 120, 28)) { if (rig_focus == 0) field_click(F_REG, dx0 + 90, 120, cfg.call, bx); rig_focus = 0; }
     else if (hit(rx, ry, 252, 44, 4 * 92 - 6, 28) && (rx - 252) % 92 < 86) {   /* PTT: VOX / CAT / RTS / DTR, takes effect at once */
         int i = (rx - 252) / 92;
@@ -1979,9 +2016,13 @@ static void draw_rig_dialog(void)
         else rig_test_ptt_async();                   /* in the background: the window keeps answering */
     }
     else if (hit(rx, ry, 296, 352, 54, 28)) {
-        if (rig_nports == 0) rig_scan_ports();
-        if (rig_nports == 0) snprintf(rig_status, sizeof rig_status, "No serial ports found (/dev/ttyUSB*, /dev/ttyACM*)");
-        else { int k = -1; for (int i = 0; i < rig_nports; i++) if (!strcmp(rig_ports[i], cfg_port)) k = i; snprintf(cfg_port, sizeof cfg_port, "%.90s", rig_ports[(k + 1) % rig_nports]); }
+        rig_scan_ports();                               /* fresh: a cable may just have been plugged in */
+#ifdef _WIN32
+        if (rig_nports == 0) snprintf(rig_status, sizeof rig_status, "No serial (COM) ports found - type the port name");
+#else
+        if (rig_nports == 0) snprintf(rig_status, sizeof rig_status, "No serial ports found (/dev/ttyUSB*, /dev/ttyACM*, /dev/serial/by-id) - type or paste the path");
+#endif
+        else rig_port_menu = 1;
     }
     else if (hit(rx, ry, 398, 352, 84, 28)) { int k = 0; for (int i = 0; i < RIG_NBAUDS; i++) if (rig_bauds[i] == cfg_baud) k = i; cfg_baud = rig_bauds[(k + 1) % RIG_NBAUDS]; }
     else if (hit(rx, ry, 170, 392, 170, 28)) { rig_dlg_close(); lvl_open(); }
@@ -1997,7 +2038,8 @@ static void draw_rig_dialog(void)
 }
 static void rig_dlg_key(KeySym ks, const char *kb, int kl)
 {
-    if (ks == XK_Escape) { rig_dlg_close(); return; }
+    if (ks == XK_Escape) { if (rig_port_menu) rig_port_menu = 0; else rig_dlg_close(); return; }
+    rig_port_menu = 0;
     if (ks == XK_Tab || ks == XK_ISO_Left_Tab) { rig_focus = (rig_focus + 1) % 3; return; }
     if (ks == XK_Return || ks == XK_KP_Enter) { cfg_cat = cfg_cat || cfg_ptt == PTT_CAT || rig_is_numeric(rig_filter); rig_do_apply(); return; }
     if (ks == XK_Up || ks == XK_Down || ks == XK_Prior || ks == XK_Next) {
@@ -2581,6 +2623,7 @@ static const ScanFreq scan_list[] = {
     {14.233, 1}, {18.160, 1}, {21.340, 1}, {24.975, 1}, {28.680, 1},
 };
 #define NSCAN ((int)(sizeof scan_list / sizeof scan_list[0]))
+#define SCAN_MODE_H 30       /* the DATA / SSB row under the frequency list */
 #define SCAN_DWELL 12.0      /* s listening on a frequency */
 #define SCAN_QUIET 6.0       /* s of silence after a picture: the frequency is free */
 #define SCAN_OFFER 45.0      /* s the offer to send stays before scanning on */
@@ -2591,12 +2634,19 @@ static char scan_err[80] = "";
 
 static double now_s(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec * 1e-9; }
 
+/* the radio's mode for SSTV: the DATA (packet) modes by default, as the data input of most
+   radios is only live in them; plain USB/LSB for a radio wired to the mic input (e.g. FT-950) */
+static void rig_set_sstv_mode(int usb)
+{
+    if (cfg.tune_ssb) rig_cmd(usb ? "M USB 0\n" : "M LSB 0\n");
+    else rig_cmd(usb ? "M PKTUSB 0\n" : "M PKTLSB 0\n");
+}
 static int scan_tune(int i)
 {
     char cmd[64];
     snprintf(cmd, sizeof cmd, "F %.0f\n", scan_list[i].mhz * 1e6);
     if (rig_cmd(cmd) != 0) return -1;
-    rig_cmd(scan_list[i].usb ? "M PKTUSB 0\n" : "M PKTLSB 0\n");
+    rig_set_sstv_mode(scan_list[i].usb);
     snprintf(lg_freq, sizeof lg_freq, "%.5f", scan_list[i].mhz);
     freq_auto = 1;
     return 0;
@@ -2704,7 +2754,7 @@ static void spot_tune(const spot *sp)
     scan_stop();
     char cmd[64]; snprintf(cmd, sizeof cmd, "F %.0f\n", sp->khz * 1000.0);
     if (rig_cmd(cmd) != 0) { log_say("Spot: the radio does not answer (CAT)", 0); return; }
-    rig_cmd(mhz >= 10.0 ? "M PKTUSB 0\n" : "M PKTLSB 0\n");
+    rig_set_sstv_mode(mhz >= 10.0);
     snprintf(lg_freq, sizeof lg_freq, "%.5f", mhz); freq_auto = 1;
     snprintf(m, sizeof m, "Radio on %.4f MHz - spot of %s", mhz, sp->dx);
     log_say(m, 1);
@@ -2722,7 +2772,7 @@ static void draw_scan_button(void)
 static void draw_scan_menu(void)
 {
     if (!scan_menu) return;
-    int x = 900, y = 78, w = 190, h = NSCAN * 25 + 34;
+    int x = 900, y = 78, w = 190, h = NSCAN * 25 + 34 + SCAN_MODE_H;
     ui_shadow(x, y, w, h, 8, 16, 0.5);
     ui_rrect(x, y, w, h, 8, RGB(28, 33, 41), 1);
     ui_rrect_line(x, y, w, h, 8, RGB(60, 70, 84), 1);
@@ -2732,8 +2782,14 @@ static void draw_scan_menu(void)
         if (on) ui_rrect(x + 4, yy, w - 8, 23, 5, c.blue, 1);
         char b[40]; snprintf(b, sizeof b, "%.3f MHz", scan_list[i].mhz);
         ui_text(F_REG, x + 14, yy + 16, b, c.text);
-        ui_text(F_SMALLB, x + 130, yy + 16, scan_list[i].usb ? "D-U" : "D-L", on ? RGB(200, 220, 255) : c.muted);
+        ui_text(F_SMALLB, x + 130, yy + 16, cfg.tune_ssb ? (scan_list[i].usb ? "USB" : "LSB") : (scan_list[i].usb ? "D-U" : "D-L"), on ? RGB(200, 220, 255) : c.muted);
     }
+    /* the radio's mode when tuning: DATA (PKTUSB/PKTLSB) or plain SSB */
+    int my = y + 32 + NSCAN * 25;
+    ui_fill_a(x + 8, my - 4, w - 16, 1, RGB(255, 255, 255), 0.08);
+    ui_text(F_SMALL, x + 12, my + 17, "Mode", c.muted);
+    button(x + 52, my + 2, 64, 22, "DATA", !cfg.tune_ssb);
+    button(x + 120, my + 2, 60, 22, "SSB", cfg.tune_ssb);
 }
 
 static void draw_status_bar(void)
@@ -2746,7 +2802,12 @@ static void draw_status_bar(void)
     ui_text_fit(F_SMALL, 26, height - 8, audio_status, ok ? RGB(201, 209, 217) : c.yellow, width / 2 - 40);
     int rig_on = rig_enabled || rig_serial_ok();
     ui_circle(width / 2 - 10, height - 12.5, 4, rig_on ? c.green : c.muted, 1);
-    ui_text_fit(F_SMALL, width / 2, height - 8, rig_status, rig_on ? RGB(201, 209, 217) : c.muted, width / 2 - 130);
+    double fhz = rig_freq_now();
+    char rs[200];   /* with CAT running: the radio's frequency, read every 2 s */
+    if (fhz > 0 && !rig_busy() && strstr(rig_status, "CAT OK"))
+        snprintf(rs, sizeof rs, "Rig: %.60s - %.5f MHz", cfg_model_name[0] ? cfg_model_name : "CAT", fhz / 1e6);
+    else snprintf(rs, sizeof rs, "%s", rig_status);
+    ui_text_fit(F_SMALL, width / 2, height - 8, rs, rig_on ? RGB(201, 209, 217) : c.muted, width / 2 - 130);
     end_buf();
 }static void draw_rx_msg(void)
 {
@@ -3507,6 +3568,62 @@ static void usage(const char *prog)
                     "  as with Audio input > Decode WAV file...\n", prog);
 }
 
+/* ---- paste (Ctrl+V: the clipboard; middle click: the X selection) into the focused text
+   field, e.g. a /dev/serial/by-id/... path into the Port field. The text goes in as if
+   typed: the field's own filter applies; only the first line, printable ASCII. */
+static int paste_target(void)
+{
+    if (rig_dlg || ftp_dlg) return 1;
+    if (log_dlg || lvl_dlg) return 0;
+    return log_focus >= 0 || (edit_mode && (ed_focus == 1 || ed_focus == 2));
+}
+static void paste_text(const char *t, size_t n)
+{
+    char b[256]; int k = 0;
+    while (n > 0 && (*t == ' ' || *t == '\t' || *t == '\r' || *t == '\n')) { t++; n--; }
+    for (size_t i = 0; i < n && k < (int)sizeof b - 1; i++) {
+        unsigned char ch = (unsigned char)t[i];
+        if (ch == '\r' || ch == '\n') break;
+        if (ch == '\t') ch = ' ';
+        if (ch >= 32 && ch <= 126) b[k++] = (char)ch;
+    }
+    while (k > 0 && b[k - 1] == ' ') k--;
+    b[k] = 0;
+    if (!k || !paste_target()) return;
+    if (rig_dlg) { rig_dlg_key(NoSymbol, b, k); redraw_dialog(); }
+    else if (ftp_dlg) { ftp_dlg_key(NoSymbol, b, k); redraw_dialog(); }
+    else if (log_focus >= 0) { log_key(NoSymbol, b, k); draw_log_bar(); flush_ui(); }
+    else if (edit_mode) { ed_key(NoSymbol, b, k); draw_editor_tools(); draw_editor_canvas(); flush_ui(); }
+}
+#ifdef _WIN32
+static void paste_request(int primary)
+{
+    (void)primary;                                   /* Windows has only the clipboard */
+    char b[1024]; int n = winx_clipboard(b, sizeof b);
+    if (n > 0) paste_text(b, (size_t)n);
+}
+#else
+static Atom paste_prop, paste_utf8;
+static void paste_request(int primary)
+{
+    if (!paste_prop) { paste_prop = XInternAtom(dpy, "SSTVNEXT_PASTE", False); paste_utf8 = XInternAtom(dpy, "UTF8_STRING", False); }
+    Atom sel = primary ? XA_PRIMARY : XInternAtom(dpy, "CLIPBOARD", False);
+    XConvertSelection(dpy, sel, paste_utf8, paste_prop, win, CurrentTime);
+}
+static void paste_arrived(XSelectionEvent *se)
+{
+    if (se->property == None) {                      /* no UTF-8 offered: ask once more for plain text */
+        if (se->target == paste_utf8) XConvertSelection(dpy, se->selection, XA_STRING, paste_prop, win, CurrentTime);
+        return;
+    }
+    Atom type; int fmt; unsigned long n = 0, after = 0; unsigned char *data = NULL;
+    if (XGetWindowProperty(dpy, win, se->property, 0, 1024, True, AnyPropertyType, &type, &fmt, &n, &after, &data) == Success && data) {
+        if (fmt == 8 && n > 0) paste_text((const char *)data, n);
+        XFree(data);
+    }
+}
+#endif
+
 int main(int argc, char **argv)
 {
 #ifdef _WIN32
@@ -3596,6 +3713,7 @@ int main(int argc, char **argv)
     else for (int i = 0; i < audio_device_count; i++) if (cfg.audio[0] && !strcmp(audio_devices[i], cfg.audio)) { audio_select(i); break; }
 
     if (!cli_rig && ((cfg_cat && cfg_model > 0) || cfg_ptt == PTT_RTS || cfg_ptt == PTT_DTR)) rig_apply_async();   /* start the saved radio link */
+    rig_poll_start();
     atomic_store(&tx_running, 1);
     pthread_create(&tx_thread, NULL, tx_worker, NULL);
 
@@ -3614,6 +3732,7 @@ int main(int argc, char **argv)
             else if (e.type == KeyPress) {
                 char kb[16]; KeySym ks = NoSymbol;
                 int kl = XLookupString(&e.xkey, kb, (int)sizeof kb, &ks, NULL);
+                if ((ks == XK_v || ks == XK_V) && (e.xkey.state & ControlMask)) { if (paste_target()) paste_request(0); continue; }   /* Ctrl+V into the text field */
                 if (rig_dlg) { rig_dlg_key(ks, kb, kl); if (rig_dlg) redraw_dialog(); else draw(); continue; }
                 if (log_dlg) { log_dlg_key(ks); if (log_dlg) redraw_dialog(); else draw(); continue; }
                 if (ftp_dlg) { ftp_dlg_key(ks, kb, kl); if (ftp_dlg) redraw_dialog(); else draw(); continue; }
@@ -3621,22 +3740,29 @@ int main(int argc, char **argv)
                 if (log_focus >= 0) { log_key(ks, kb, kl); draw_log_bar(); flush_ui(); continue; }
                 if (edit_mode) { ed_key(ks, kb, kl); draw_editor_tools(); draw_editor_canvas(); draw_rx_status(); flush_ui(); continue; }
                 int txon = tx_active();
-                if (ks == XK_Escape) { if (txon) { atomic_store(&tx_abort, 1); draw(); } else if (view_img) { close_view(); draw(); } else quit = 1; }
+                /* Esc stops a transmission or closes the picture view; it never closes the program
+                   (a stray key must not end a running reception) - the window's X button does */
+                if (ks == XK_Escape) { if (txon) { atomic_store(&tx_abort, 1); draw(); } else if (view_img) { close_view(); draw(); } }
                 else if (ks == XK_F1) { tx_toggle(); draw(); }
                 else if (ks == XK_F2 && !txon) { reply_prepare(reply_source()); draw(); }
                 else if (!txon && ks == XK_Left && tx_nfiles) { tx_idx = (tx_idx + tx_nfiles - 1) % tx_nfiles; tx_prepare(1); draw_tx_panel(); }
                 else if (!txon && ks == XK_Right && tx_nfiles) { tx_idx = (tx_idx + 1) % tx_nfiles; tx_prepare(1); draw_tx_panel(); }
                 else if (!txon && ks == XK_F3) { if (cam_mode == 1) cam_snap(); else cam_live(cfg.cam); draw_tx_panel(); }
-                else if (!txon && ks == XK_q) quit = 1;
+                else if (!txon && (ks == XK_q || ks == XK_Q) && (e.xkey.state & ControlMask)) quit = 1;   /* Ctrl+Q, not a bare q */
             }
             else if (e.type == MotionNotify) {
                 while (XCheckTypedWindowEvent(dpy, win, MotionNotify, &e)) {}      /* only the newest position */
                 if (lvl_dlg) { lvl_motion(e.xmotion.x, e.xmotion.y); redraw_dialog(); }
+                else if (rig_dlg && rig_sb_drag) { rig_sb_set(e.xmotion.y - DLG_Y); redraw_dialog(); }
                 else if (edit_mode) ed_motion(e.xmotion.x, e.xmotion.y);
             }
-            else if (e.type == ButtonRelease) { if (edit_mode) ed_release(); }
+            else if (e.type == ButtonRelease) { if (rig_sb_drag) { rig_sb_drag = 0; if (rig_dlg) redraw_dialog(); } if (edit_mode) ed_release(); }
+#ifndef _WIN32
+            else if (e.type == SelectionNotify) paste_arrived(&e.xselection);
+#endif
             else if (e.type == ButtonPress) {
                 int bx = e.xbutton.x, by = e.xbutton.y, btn = (int)e.xbutton.button;
+                if (btn == 2 && paste_target()) { paste_request(1); continue; }   /* middle click: the X selection into the focused field */
                 if (rig_dlg) { rig_dlg_click(bx, by, btn); if (rig_dlg) redraw_dialog(); else draw(); continue; }
                 if (log_dlg) { log_dlg_click(bx, by, btn); if (log_dlg) redraw_dialog(); else draw(); continue; }
                 if (ftp_dlg) { ftp_dlg_click(bx, by, btn); if (ftp_dlg) redraw_dialog(); else draw(); continue; }
@@ -3646,6 +3772,13 @@ int main(int argc, char **argv)
                     if (btn == 1 && bx >= 900 && bx < 1090 && by >= 106 && i >= 0 && i < NSCAN) {
                         cfg.scan_on ^= 1u << i; config_save(); draw_scan_menu(); flush_ui(); continue;
                     }
+                    int my = 78 + 32 + NSCAN * 25;
+                    if (btn == 1 && by >= my + 2 && by < my + 24 && (hit(bx, by, 952, my + 2, 64, 22) || hit(bx, by, 1020, my + 2, 60, 22))) {
+                        cfg.tune_ssb = bx >= 1020; config_save();
+                        if (scan_state != SC_OFF && scan_i >= 0 && rig_enabled) rig_set_sstv_mode(scan_list[scan_i].usb);   /* at once */
+                        draw_scan_menu(); flush_ui(); continue;
+                    }
+                    if (btn == 1 && hit(bx, by, 900, 78, 190, NSCAN * 25 + 34 + SCAN_MODE_H)) continue;   /* inside the menu: stays open */
                     scan_menu = 0; draw(); continue;
                 }
                 if (hit(bx, by, 900, 43, 94, 32) && (btn == 1 || btn == 3)) {
@@ -3834,6 +3967,13 @@ int main(int argc, char **argv)
                 last_busy = busy; snprintf(last_rs, sizeof last_rs, "%s", rig_status);
                 if (rig_dlg) redraw_dialog(); else if (!covered) draw();
             }
+        }
+        {   /* the radio's frequency (read in the background): the log's MHz field follows it
+               unless a frequency was typed there */
+            rig_poll_hold(tx_active());
+            double fhz = rig_freq_now();
+            if (fhz > 0 && log_focus != 3 && (freq_auto || !lg_freq[0]) && fabs(atof(lg_freq) * 1e6 - fhz) > 5)
+                { snprintf(lg_freq, sizeof lg_freq, "%.5f", fhz / 1e6); freq_auto = 1; }
         }
         if (++ticks % 5 == 0) {
             if (!audio_menu && !scan_menu && !rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg) { update_spectrum(); draw_tuning(); draw_log_bar(); draw_status_bar(); }

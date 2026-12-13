@@ -89,6 +89,9 @@ typedef union {
 #define XK_F3            0xffc0
 #define XK_ISO_Left_Tab  0xfe20
 #define XK_q             0x0071
+#define XK_Q             0x0051
+#define XK_v             0x0076
+#define XK_V             0x0056
 
 #define DefaultScreen(d)    0
 #define DefaultVisual(d, s) (&winx_visual)
@@ -124,5 +127,7 @@ int  XCloseDisplay(Display *d);
 /* for ui.c: the window's 32 bit framebuffer (0x00RRGGBB, top-down) */
 uint32_t *winx_framebuffer(int w, int h);
 void      winx_blit(int x, int y, int w, int h);
+/* the clipboard's text as UTF-8 (Ctrl+V); its length, 0 if none */
+int       winx_clipboard(char *out, int n);
 
 #endif

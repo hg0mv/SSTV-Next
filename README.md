@@ -69,6 +69,16 @@ together with Hamlib's `rigctld` for CAT control. SSTV Next then starts from the
 application menu, or with `sstv_next` in a terminal. Remove it with
 `sudo apt remove sstv-next`.
 
+**Without the PPA**: every release, with its `.deb` for Ubuntu 24.04, the Windows zip and
+the source, is on the [Releases page](https://github.com/hg0mv/SSTV-Next/releases).
+Download the `.deb` and install it with apt, which also fetches what it needs
+(ALSA, X11, fonts, and the recommended Hamlib `rigctld`, OpenJPEG and curl):
+
+    sudo apt install ./sstv-next_1.0-1.ppa1.noble_amd64.deb
+
+(`sudo dpkg -i` works too, but does not install the dependencies; `sudo apt -f install`
+afterwards does.) A `.deb` installed this way is not updated automatically.
+
 ## Building on Linux
 
 Needs `libx11-dev`, `libasound2-dev`, `libssl-dev` (Debian/Ubuntu package names), gcc and make.
@@ -141,6 +151,15 @@ Windows release, OpenJPEG `openjp2.dll` with `vcruntime140.dll`) are copied from
   so it can run together with DigiPan Next. PTT: **VOX / manual** (no CAT - the radio's
   VOX keys it; takes effect at once and stops rigctld) or **CAT (rigctld)** (choose the
   model and port, then Apply). The toolbar button reads "Radio: VOX" when CAT is off.
+  **List** next to the port shows the serial ports found (`/dev/ttyUSB*`, `/dev/ttyACM*` and
+  the stable `/dev/serial/by-id/...` names; COM ports on Windows); a path can also be
+  pasted into the field with **Ctrl+V** (or the middle mouse button on Linux). The model
+  list scrolls with the wheel, the arrow keys or by dragging its scroll bar. With CAT on,
+  the radio's frequency is read every 2 seconds: the status bar shows it and the log's
+  MHz field follows it (unless a frequency was typed there).
+- **Keys**: **Esc** stops a transmission or closes a picture view, but never closes the
+  program; **Ctrl+Q** quits (or the window's close button). Ctrl+V pastes into the text
+  field being edited.
 - **Reception** is automatic. The mode comes from the VIS code; if the VIS was missed
   (weak signal, QSB, switched on in the middle of a picture), from the timing of the sync
   pulses after about 10 lines, with the mistuning measured from the sync pulses as well.
@@ -228,7 +247,9 @@ Windows release, OpenJPEG `openjp2.dll` with `vcruntime140.dll`) are copied from
       its last mode, so the sideband (LSB / USB) is not switched either.
     - *Audio through the microphone socket in plain USB / LSB*: here the DATA mode can
       even be harmful, as the radio then takes the audio from the rear (data) socket and
-      nothing goes out.
+      nothing goes out. For such a setup choose **Mode: SSB** at the bottom of the
+      frequency list (right click on Scan): the scanner, and a click on a spot, then set
+      plain `USB` / `LSB`.
     - *No CAT, VOX only*: no scanning; the program says that CAT is needed (Radio).
   - Click a picture in the gallery to view it large; **Live** goes back. Below it: the
     sender's callsign (FSK ID), SNR, mistuning, clock error, lines - stored in the PNG
