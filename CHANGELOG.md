@@ -75,6 +75,35 @@
 - The receiver works through a backlog of sound in steps of at most 93 ms, as with live
   sound (before: all at once), so a stalled moment or a fast WAV input decodes the same.
 
+### Fixed (feedback from David KI6ZHD)
+- **Esc no longer closes the program** from the main window; it still stops a transmission
+  and closes a picture view. Quitting is Ctrl+Q (before: a bare q) or the window's close
+  button.
+- **Scanner and spot clicks in plain USB/LSB**: a new **Mode: DATA / SSB** choice under the
+  scanner's frequency list (right click on Scan). DATA (PKTUSB/PKTLSB, as before) suits a
+  radio fed through its data socket; SSB is for radios such as the FT-950 that get the audio
+  on the microphone input and must stay in USB/LSB.
+- **The radio's frequency is read every 2 s** while CAT is on (not while transmitting): the
+  status bar shows it and the log's MHz field follows it, not only when a picture comes in.
+- **Linux: rigctld stopped right after Apply** (1.1 development builds): it was started from a
+  short-lived background thread, and the "die with the parent" signal is tied to that thread.
+  A single long-lived worker thread now starts it.
+- **Radio dialog**: the model list's scroll bar can be dragged (and a click on it jumps);
+  **List** next to the port shows the serial ports found, including the
+  `/dev/serial/by-id/...` names (replaces **Next**, which stepped through them one by one);
+  text can be pasted into the fields with **Ctrl+V**, on Linux also with the middle mouse
+  button (port, callsign, model search, FTP settings, log fields, template texts).
+- README: a link to the Releases page and how to install the `.deb` without the PPA.
+- **RX and TX mode lists**: a click on the RX mode or the transmit Mode button opens a list
+  of every mode to pick from (before: a click stepped to the next one); right click and the
+  wheel still step.
+- **Delete a received picture**: right click on a picture in the gallery: View / Delete
+  picture.
+- **The viewed picture's mode and time**: the line under a picture opened from the gallery
+  starts with its mode and the UTC time it came in.
+- **Contest calendar in local time**: the **UTC / Local time** switch in its header (also for
+  the DX spot times); saved as `cal_local`.
+
 ## 1.0 (2026-12-10) - the first stable release
 
 ### New

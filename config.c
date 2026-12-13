@@ -59,6 +59,8 @@ static int load_file(const char *path, int ours)
         else if (!strcmp(k, "tx_db")) { cfg.tx_db = atof(v); if (!(cfg.tx_db >= -40 && cfg.tx_db <= 6)) cfg.tx_db = 0; }
         else if (!strcmp(k, "tx3d")) { cfg.tx3d = atoi(v); if (cfg.tx3d < 0 || cfg.tx3d > 3) cfg.tx3d = 0; }
         else if (!strcmp(k, "scan_on")) cfg.scan_on = (unsigned)strtoul(v, NULL, 0);
+        else if (!strcmp(k, "tune_ssb")) cfg.tune_ssb = atoi(v);
+        else if (!strcmp(k, "cal_local")) cfg.cal_local = atoi(v);
         else if (!strcmp(k, "ftp_on")) cfg.ftp_on = atoi(v) ? 1 : 0;
         else if (!strcmp(k, "ftp_port")) { cfg.ftp_port = atoi(v); if (cfg.ftp_port <= 0 || cfg.ftp_port > 65535) cfg.ftp_port = 21; }
         else if (!strcmp(k, "ftp_latest")) cfg.ftp_latest = atoi(v) ? 1 : 0;
@@ -137,6 +139,8 @@ void config_save(void)
     fprintf(f, "fskid=%d\n", cfg.fskid);
     fprintf(f, "tpl_report=%d\n", cfg.tpl_report);
     fprintf(f, "scan_on=0x%x\n", cfg.scan_on);
+    fprintf(f, "tune_ssb=%d\n", cfg.tune_ssb);
+    fprintf(f, "cal_local=%d\n", cfg.cal_local);
     fprintf(f, "tx3d=%d\n", cfg.tx3d);
     fprintf(f, "camera=%d\n", cfg.cam);
     fprintf(f, "tx_db=%.1f\n", cfg.tx_db);

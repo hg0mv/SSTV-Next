@@ -31,6 +31,7 @@ typedef struct {
     int  tx3d;                                 /* 3D anaglyph from the TX photo: 0 off, 1..3 depth */
     int  txclk;                                /* correct our transmission by it */
     unsigned scan_on;                          /* scanner: bit i = frequency i of the list in use */
+    int  tune_ssb;                             /* scanner / spot click: plain USB/LSB instead of the DATA modes (PKTUSB/PKTLSB) */
     /* FTP upload of every received picture (the password is in this file: it is made 0600) */
     int  ftp_on, ftp_port, ftp_latest;
     int  ftp_tls, ftp_verify;                  /* 0 plain FTP, 1 FTPS (AUTH TLS), 2 implicit FTPS; check the certificate */
@@ -43,6 +44,7 @@ typedef struct {
     int  cluster_spot;                         /* "Spot me" / "Spot" buttons: send spots to a DX cluster (default off) */
     char cluster_node[128];                    /* host:port of the node (telnet, login with the callsign) */
     long self_spot_last;                       /* time of the last own spot (at most one per 30 minutes) */
+    int  cal_local;                            /* contest calendar and spot times in local time (default UTC) */
     int  bottom_tab;                           /* the box under the pictures: 0 events, 1 spots */
     double tx_db;                              /* TX audio level, dB: 0 = normal (half of full scale), -40..+6 */
 } app_config;

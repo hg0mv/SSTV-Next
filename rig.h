@@ -45,6 +45,9 @@ void rig_apply_async(void);  /* the same in a background thread; rig_status show
 int  rig_busy(void);         /* an apply or PTT test is running */
 void rig_test_ptt_async(void);   /* key for 1 s in the background, result in rig_status */
 void rig_shutdown(void);     /* stop rigctld, close the socket */
+void rig_poll_start(void);   /* read the frequency every 2 s in the background (CAT on) */
+void rig_poll_hold(int on);  /* 1: no reading now (transmitting) */
+double rig_freq_now(void);   /* the last frequency read, Hz; 0 = unknown / no CAT */
 
 int  rig_cmd(const char *cmd);       /* 0 = "RPRT 0" */
 int  rig_ptt(int on);                /* 0 = ok (also when no rig: VOX); serial line or CAT */

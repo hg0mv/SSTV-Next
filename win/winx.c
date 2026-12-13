@@ -198,6 +198,14 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM wp, LPARAM lp)
 	}
 	case WM_CHAR: {
 		unsigned cp = (unsigned)wp;
+		if (cp >= 1 && cp <= 26 && cp != 8 && cp != 9 && cp != 10 && cp != 13 && (GetKeyState(VK_CONTROL) & 0x8000)) {   /* Ctrl+letter: as Xlib, the letter with ControlMask */
+			e.type = KeyPress;
+			e.xkey.ks = 'a' + cp - 1;
+			e.xkey.len = 0;
+			e.xkey.state = mods();
+			push(&e);
+			return 0;
+		}
 		if (cp < 32 || cp == 127 || (cp >= 0xd800 && cp <= 0xdfff)) return 0;
 		e.type = KeyPress;
 		e.xkey.ks = cp < 0x100 ? cp : 0x01000000 + cp;
@@ -347,3 +355,19 @@ int XLookupString(XKeyEvent *e, char *buf, int n, KeySym *ks, XComposeStatus *st
 int XFlush(Display *d) { (void)d; GdiFlush(); return 1; }
 int XDestroyWindow(Display *d, Window w) { (void)d; DestroyWindow(w); hwnd = NULL; return 1; }
 int XCloseDisplay(Display *d) { (void)d; return 1; }
+
+int winx_clipboard(char *out, int n)
+{
+	int len = 0;
+	if (n <= 0 || !OpenClipboard(hwnd)) return 0;
+	HANDLE h = GetClipboardData(CF_UNICODETEXT);
+	const wchar_t *w = h ? (const wchar_t *)GlobalLock(h) : NULL;
+	if (w) {
+		len = WideCharToMultiByte(CP_UTF8, 0, w, -1, out, n, NULL, NULL);
+		len = len > 0 ? len - 1 : 0;                /* without the closing 0 */
+		GlobalUnlock(h);
+	}
+	CloseClipboard();
+	out[len < n ? len : n - 1] = 0;
+	return len;
+}

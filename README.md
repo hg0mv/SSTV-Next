@@ -69,6 +69,16 @@ together with Hamlib's `rigctld` for CAT control. SSTV Next then starts from the
 application menu, or with `sstv_next` in a terminal. Remove it with
 `sudo apt remove sstv-next`.
 
+**Without the PPA**: every release, with its `.deb` for Ubuntu 24.04, the Windows zip and
+the source, is on the [Releases page](https://github.com/hg0mv/SSTV-Next/releases).
+Download the `.deb` and install it with apt, which also fetches what it needs
+(ALSA, X11, fonts, and the recommended Hamlib `rigctld`, OpenJPEG and curl):
+
+    sudo apt install ./sstv-next_1.0-1.ppa1.noble_amd64.deb
+
+(`sudo dpkg -i` works too, but does not install the dependencies; `sudo apt -f install`
+afterwards does.) A `.deb` installed this way is not updated automatically.
+
 ## Building on Linux
 
 Needs `libx11-dev`, `libasound2-dev`, `libssl-dev` (Debian/Ubuntu package names), gcc and make.
@@ -141,6 +151,15 @@ Windows release, OpenJPEG `openjp2.dll` with `vcruntime140.dll`) are copied from
   so it can run together with DigiPan Next. PTT: **VOX / manual** (no CAT - the radio's
   VOX keys it; takes effect at once and stops rigctld) or **CAT (rigctld)** (choose the
   model and port, then Apply). The toolbar button reads "Radio: VOX" when CAT is off.
+  **List** next to the port shows the serial ports found (`/dev/ttyUSB*`, `/dev/ttyACM*` and
+  the stable `/dev/serial/by-id/...` names; COM ports on Windows); a path can also be
+  pasted into the field with **Ctrl+V** (or the middle mouse button on Linux). The model
+  list scrolls with the wheel, the arrow keys or by dragging its scroll bar. With CAT on,
+  the radio's frequency is read every 2 seconds: the status bar shows it and the log's
+  MHz field follows it (unless a frequency was typed there).
+- **Keys**: **Esc** stops a transmission or closes a picture view, but never closes the
+  program; **Ctrl+Q** quits (or the window's close button). Ctrl+V pastes into the text
+  field being edited.
 - **Reception** is automatic. The mode comes from the VIS code; if the VIS was missed
   (weak signal, QSB, switched on in the middle of a picture), from the timing of the sync
   pulses after about 10 lines, with the mistuning measured from the sync pulses as well.
@@ -149,8 +168,8 @@ Windows release, OpenJPEG `openjp2.dll` with `vcruntime140.dll`) are copied from
   waits until its expected end: when the same mode comes back in step, it continues in the
   same picture (the faded lines stay as a band of noise). If it does not come back, or a new
   VIS arrives (another station starts), the partial picture is saved marked `_part`.
-  - **RX mode**: "Auto (all modes)" by default; a fixed mode can be chosen (click: next,
-    right click / wheel: previous).
+  - **RX mode**: "Auto (all modes)" by default; a fixed mode can be chosen (click: a list of
+    all modes; right click / wheel: step back / forward).
   - **Save now**: closes and saves the picture being received.
   - **Reply** (or **F2**): gets the answer to the picture being viewed - or, when none is
     open, to the last one received - ready to send: the callsign from the picture (FSK ID
@@ -180,8 +199,9 @@ Windows release, OpenJPEG `openjp2.dll` with `vcruntime140.dll`) are copied from
     and the certificates Windows trusts. The password is kept in the settings file, which
     is readable only by you.
   - **Contest calendar**: the bottom of the RECEIVED panel lists the running and coming
-    SSTV contests and events (times in UTC, "NOW - 18 h left", "in 4 d"); a click on a
-    name opens its rules page. The list is downloaded in the background from
+    SSTV contests and events (times in UTC, "NOW - 18 h left", "in 4 d"); the **UTC /
+    Local time** switch in its header shows the times (also of the DX spots) in the
+    computer's own time zone. A click on a name opens its rules page. The list is downloaded in the background from
     `contests_url` in the settings (default `https://hg0mv.hu/sstv/contests.txt`, every
     12 hours; Linux uses libcurl when installed) and kept for offline use. The
     **web list: on / off** switch in the calendar's header stops the download (no
@@ -228,10 +248,13 @@ Windows release, OpenJPEG `openjp2.dll` with `vcruntime140.dll`) are copied from
       its last mode, so the sideband (LSB / USB) is not switched either.
     - *Audio through the microphone socket in plain USB / LSB*: here the DATA mode can
       even be harmful, as the radio then takes the audio from the rear (data) socket and
-      nothing goes out.
+      nothing goes out. For such a setup choose **Mode: SSB** at the bottom of the
+      frequency list (right click on Scan): the scanner, and a click on a spot, then set
+      plain `USB` / `LSB`.
     - *No CAT, VOX only*: no scanning; the program says that CAT is needed (Radio).
-  - Click a picture in the gallery to view it large; **Live** goes back. Below it: the
-    sender's callsign (FSK ID), SNR, mistuning, clock error, lines - stored in the PNG
+  - Click a picture in the gallery to view it large; **Live** goes back. Right click on a
+    picture: **View** or **Delete picture** (deletes the file, e.g. a false start). Below
+    the viewed picture: its mode, the time it came (UTC), the sender's callsign (FSK ID), SNR, mistuning, clock error, lines - stored in the PNG
     (text chunk `SSTVNext`), so they stay with the file. The gallery shows the SNR on every
     picture, and `Nx` on combined ones.
   - **Signal report** (SNR, offset, clock): measured on the sync pulses of every line. The
@@ -254,7 +277,7 @@ Windows release, OpenJPEG `openjp2.dll` with `vcruntime140.dll`) are copied from
     a template with only another callsign are recognised as different.
 - **Transmission**: choose a background from the pictures in `~/sstv/tx` (`<` `>` or the
   arrow keys), PNG/JPEG/BMP/PPM. The picture is cropped to the mode's size (from the centre).
-  **Mode**: click for the next mode, right click / wheel for the previous one. **Templ**
+  **Mode**: click for a list of all modes, right click / wheel steps back / forward. **Templ**
   selects the template put on the picture. **Send / F1** starts, **Esc** stops. PTT handling
   and the safety cut-offs are the same as in DigiPan Next.
   **Tune** sends a steady 1500 Hz tone for 10 s at the same level as a picture, for the

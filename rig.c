@@ -578,13 +578,33 @@ static void *ptt_test_worker(void *u)
     atomic_fetch_sub(&rig_busy_n, 1);
     return NULL;
 }
+/* One long-lived worker thread does the background jobs. It must not exit while rigctld
+   runs: rigctld is started with PR_SET_PDEATHSIG, and Linux sends that signal when the
+   *thread* that forked it ends - a short-lived thread per job killed rigctld right after
+   Apply. */
+static pthread_mutex_t job_mx = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t job_cv = PTHREAD_COND_INITIALIZER;
+static void *(*job_fn)(void *);
+static void *job_loop(void *u)
+{
+    (void)u;
+    for (;;) {
+        pthread_mutex_lock(&job_mx);
+        while (!job_fn) pthread_cond_wait(&job_cv, &job_mx);
+        void *(*fn)(void *) = job_fn; job_fn = NULL;
+        pthread_mutex_unlock(&job_mx);
+        fn(NULL);                                    /* clears rig_busy_n when done */
+    }
+    return NULL;
+}
 static void run_bg(void *(*fn)(void *))
 {
+    static int started, ok;
     int expect = 0;
     if (!atomic_compare_exchange_strong(&rig_busy_n, &expect, 1)) return;   /* one at a time */
-    pthread_t t;
-    if (pthread_create(&t, NULL, fn, NULL) != 0) { atomic_store(&rig_busy_n, 0); fn == apply_worker ? (void)rig_apply() : (void)0; return; }
-    pthread_detach(t);
+    if (!started) { started = 1; pthread_t t; ok = pthread_create(&t, NULL, job_loop, NULL) == 0; if (ok) pthread_detach(t); }
+    if (!ok) { fn(NULL); return; }                   /* no thread: do it here */
+    pthread_mutex_lock(&job_mx); job_fn = fn; pthread_cond_signal(&job_cv); pthread_mutex_unlock(&job_mx);
 }
 void rig_apply_async(void)
 {
@@ -596,6 +616,33 @@ void rig_test_ptt_async(void)
     snprintf(rig_status, sizeof rig_status, "Test PTT: keying ...");
     run_bg(ptt_test_worker);
 }
+
+/* ---- the radio's frequency, read every 2 s in the background for the main window; not
+   while transmitting (rig_poll_hold), nor while an apply or PTT test has the radio ---- */
+static atomic_llong rig_freq_q = 0;
+static atomic_int rig_hold = 0;
+static void *poll_worker(void *u)
+{
+    (void)u;
+    for (;;) {
+        msleep_ms(2000);
+        if (!rig_enabled) { atomic_store(&rig_freq_q, 0); continue; }
+        if (atomic_load(&rig_hold) || rig_busy()) continue;
+        double hz;
+        if (rig_get_freq(&hz) == 0) atomic_store(&rig_freq_q, (long long)(hz + 0.5));
+    }
+    return NULL;
+}
+void rig_poll_start(void)
+{
+    static int started;
+    if (started) return;
+    started = 1;
+    pthread_t t;
+    if (pthread_create(&t, NULL, poll_worker, NULL) == 0) pthread_detach(t);
+}
+void rig_poll_hold(int on) { atomic_store(&rig_hold, on); }
+double rig_freq_now(void) { return rig_enabled ? (double)atomic_load(&rig_freq_q) : 0.0; }
 
 void rig_shutdown(void)
 {
