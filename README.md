@@ -168,8 +168,8 @@ Windows release, OpenJPEG `openjp2.dll` with `vcruntime140.dll`) are copied from
   waits until its expected end: when the same mode comes back in step, it continues in the
   same picture (the faded lines stay as a band of noise). If it does not come back, or a new
   VIS arrives (another station starts), the partial picture is saved marked `_part`.
-  - **RX mode**: "Auto (all modes)" by default; a fixed mode can be chosen (click: next,
-    right click / wheel: previous).
+  - **RX mode**: "Auto (all modes)" by default; a fixed mode can be chosen (click: a list of
+    all modes; right click / wheel: step back / forward).
   - **Save now**: closes and saves the picture being received.
   - **Reply** (or **F2**): gets the answer to the picture being viewed - or, when none is
     open, to the last one received - ready to send: the callsign from the picture (FSK ID
@@ -199,8 +199,9 @@ Windows release, OpenJPEG `openjp2.dll` with `vcruntime140.dll`) are copied from
     and the certificates Windows trusts. The password is kept in the settings file, which
     is readable only by you.
   - **Contest calendar**: the bottom of the RECEIVED panel lists the running and coming
-    SSTV contests and events (times in UTC, "NOW - 18 h left", "in 4 d"); a click on a
-    name opens its rules page. The list is downloaded in the background from
+    SSTV contests and events (times in UTC, "NOW - 18 h left", "in 4 d"); the **UTC /
+    Local time** switch in its header shows the times (also of the DX spots) in the
+    computer's own time zone. A click on a name opens its rules page. The list is downloaded in the background from
     `contests_url` in the settings (default `https://hg0mv.hu/sstv/contests.txt`, every
     12 hours; Linux uses libcurl when installed) and kept for offline use. The
     **web list: on / off** switch in the calendar's header stops the download (no
@@ -251,8 +252,9 @@ Windows release, OpenJPEG `openjp2.dll` with `vcruntime140.dll`) are copied from
       frequency list (right click on Scan): the scanner, and a click on a spot, then set
       plain `USB` / `LSB`.
     - *No CAT, VOX only*: no scanning; the program says that CAT is needed (Radio).
-  - Click a picture in the gallery to view it large; **Live** goes back. Below it: the
-    sender's callsign (FSK ID), SNR, mistuning, clock error, lines - stored in the PNG
+  - Click a picture in the gallery to view it large; **Live** goes back. Right click on a
+    picture: **View** or **Delete picture** (deletes the file, e.g. a false start). Below
+    the viewed picture: its mode, the time it came (UTC), the sender's callsign (FSK ID), SNR, mistuning, clock error, lines - stored in the PNG
     (text chunk `SSTVNext`), so they stay with the file. The gallery shows the SNR on every
     picture, and `Nx` on combined ones.
   - **Signal report** (SNR, offset, clock): measured on the sync pulses of every line. The
@@ -275,7 +277,7 @@ Windows release, OpenJPEG `openjp2.dll` with `vcruntime140.dll`) are copied from
     a template with only another callsign are recognised as different.
 - **Transmission**: choose a background from the pictures in `~/sstv/tx` (`<` `>` or the
   arrow keys), PNG/JPEG/BMP/PPM. The picture is cropped to the mode's size (from the centre).
-  **Mode**: click for the next mode, right click / wheel for the previous one. **Templ**
+  **Mode**: click for a list of all modes, right click / wheel steps back / forward. **Templ**
   selects the template put on the picture. **Send / F1** starts, **Esc** stops. PTT handling
   and the safety cut-offs are the same as in DigiPan Next.
   **Tune** sends a steady 1500 Hz tone for 10 s at the same level as a picture, for the

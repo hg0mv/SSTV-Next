@@ -44,6 +44,7 @@ typedef struct {
     int  cluster_spot;                         /* "Spot me" / "Spot" buttons: send spots to a DX cluster (default off) */
     char cluster_node[128];                    /* host:port of the node (telnet, login with the callsign) */
     long self_spot_last;                       /* time of the last own spot (at most one per 30 minutes) */
+    int  cal_local;                            /* contest calendar and spot times in local time (default UTC) */
     int  bottom_tab;                           /* the box under the pictures: 0 events, 1 spots */
     double tx_db;                              /* TX audio level, dB: 0 = normal (half of full scale), -40..+6 */
 } app_config;

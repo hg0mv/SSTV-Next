@@ -94,6 +94,15 @@
   text can be pasted into the fields with **Ctrl+V**, on Linux also with the middle mouse
   button (port, callsign, model search, FTP settings, log fields, template texts).
 - README: a link to the Releases page and how to install the `.deb` without the PPA.
+- **RX and TX mode lists**: a click on the RX mode or the transmit Mode button opens a list
+  of every mode to pick from (before: a click stepped to the next one); right click and the
+  wheel still step.
+- **Delete a received picture**: right click on a picture in the gallery: View / Delete
+  picture.
+- **The viewed picture's mode and time**: the line under a picture opened from the gallery
+  starts with its mode and the UTC time it came in.
+- **Contest calendar in local time**: the **UTC / Local time** switch in its header (also for
+  the DX spot times); saved as `cal_local`.
 
 ## 1.0 (2026-12-10) - the first stable release
 

@@ -167,6 +167,7 @@ static int rx_force = -1;             /* -1: auto, else index into the mode tabl
 typedef struct { char path[300]; image *thumb; char snr[12]; } GalItem;
 static GalItem gal[NGAL];
 static int ngal = 0, gal_scroll = 0;
+static int gal_menu = 0, gal_menu_x, gal_menu_y;   /* right click on a picture: 1 + its index */
 
 /* ---- transmit ---- */
 static char tx_files[512][300];
@@ -1017,11 +1018,21 @@ static void draw_rx_status(void)
         if (view_meta[0]) {             /* reception data stored with the picture */
             char v[64], t[40];
             int x = LX + 2, ty = y + 22;
+            if (img_meta_get(view_meta, "mode", v, sizeof v)) {   /* the mode and when it came */
+                for (int i = 0; i < NMODEIDS; i++) if (!strcmp(MODE_ID(i), v)) { snprintf(v, sizeof v, "%s", sstv_mode_at(i)->name); break; }
+                x += kv(x, ty, "", v, c.cyan) - 5;
+            }
+            if (img_meta_get(view_meta, "utc", v, sizeof v) && strlen(v) >= 16) {   /* 2026-12-13T17:42:05Z */
+                static const char *mon[12] = {"Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"};
+                int mo = atoi(v + 5);
+                snprintf(t, sizeof t, "%s %d %.5sZ", mo >= 1 && mo <= 12 ? mon[mo - 1] : "", atoi(v + 8), v + 11);
+                x += ui_text(F_SMALLB, x, ty, t, c.text) + 16;
+            }
             if (img_meta_get(view_meta, "call", v, sizeof v)) x += kv(x, ty, "from", v, c.accent2);
             if (img_meta_get(view_meta, "snr", v, sizeof v)) { double d = atof(v); snprintf(t, sizeof t, "%.0f dB", d > 30 ? 30 : d); x += kv(x, ty, "SNR", t, d < 5 ? c.yellow : c.text); }
             if (img_meta_get(view_meta, "offset", v, sizeof v)) { snprintf(t, sizeof t, "%+.0f Hz", atof(v)); x += kv(x, ty, "offset", t, fabs(atof(v)) > 50 ? c.yellow : c.text); }
-            if (img_meta_get(view_meta, "ppm", v, sizeof v)) { snprintf(t, sizeof t, "%+.0f ppm", atof(v)); x += kv(x, ty, "clock", t, c.text); }
-            if (img_meta_get(view_meta, "lines", v, sizeof v)) x += kv(x, ty, "lines", v, c.text);
+            if (x < LX + LPW - 300 && img_meta_get(view_meta, "ppm", v, sizeof v)) { snprintf(t, sizeof t, "%+.0f ppm", atof(v)); x += kv(x, ty, "clock", t, c.text); }
+            if (x < LX + LPW - 290 && img_meta_get(view_meta, "lines", v, sizeof v)) x += kv(x, ty, "lines", v, c.text);
             if (img_meta_get(view_meta, "combined", v, sizeof v)) x += kv(x, ty, "combined", v, c.accent);
         } else ui_text(F_SMALL, LX + 4, y + 22, "Saved picture - receiving goes on in the background", c.muted);
         if (!tx_active()) button(LX + LPW - 170, y + 4, 82, 28, "Reply", 0);
@@ -1347,6 +1358,8 @@ static int spot_n, spot_scroll, spot_seen_new;
 static int spot_ly[CAL_MAX];
 static spot spot_row[CAL_MAX];
 static void draw_spots(int x, int y, int w, int h);
+static int cal_tz_x, cal_tz_w;   /* the UTC / Local time switch */
+static void cal_tm(time_t t, struct tm *o) { if (cfg.cal_local) localtime_r(&t, o); else gmtime_r(&t, o); }
 static void draw_calendar(int x, int y, int w, int h)
 {
     cal_n = 0; spot_n = 0;
@@ -1369,8 +1382,13 @@ static void draw_calendar(int x, int y, int w, int h)
             tab_w[i] = tw; tx += tw + 18;
         }
     }
-    int ux = x + w - 12 - ui_text_w(F_SMALL, "UTC");
-    ui_text(F_SMALL, ux, y + 18, "UTC", c.muted);
+    {   /* UTC or local time: a click switches */
+        const char *tz = cfg.cal_local ? "Local time" : "UTC";
+        cal_tz_w = ui_text_w(F_SMALL, tz) + 14; cal_tz_x = x + w - 12 - cal_tz_w + 7;
+        ui_rrect_line(cal_tz_x - 7, y + 4, cal_tz_w, 19, 5, c.grid, 1);
+        ui_text(F_SMALL, cal_tz_x, y + 18, tz, cfg.cal_local ? c.text : c.muted);
+    }
+    int ux = cal_tz_x - 7;
     {   /* download from the web: on / off (off: the program makes no connection for it) */
         int on = cfg.bottom_tab ? cfg.spots_online : cfg.contests_online;
         const char *sw = cfg.bottom_tab ? (on ? "spots: on" : "spots: off") : (on ? "web list: on" : "web list: off");
@@ -1394,7 +1412,7 @@ static void draw_calendar(int x, int y, int w, int h)
     for (int i = 0; i < n; i++) {
         int ly = y + 38 + i * 20, run = ev[i].start <= now;
         char d[40], left[48];
-        struct tm t; gmtime_r(&ev[i].start, &t);
+        struct tm t; cal_tm(ev[i].start, &t);
         if (run) {
             int cw = chip(x + 12, ly - 13, "NOW", RGB(255, 255, 255), c.red);
             snprintf(d, sizeof d, "%s", ""); (void)cw;
@@ -1435,7 +1453,7 @@ static void draw_spots(int x, int y, int w, int h)
         const spot *s = &all[spot_scroll + i];
         int ly = y + 38 + i * 20;
         char t[16], f[24], right[64];
-        struct tm tm; gmtime_r(&s->t, &tm); strftime(t, sizeof t, "%H:%M", &tm);
+        struct tm tm; cal_tm(s->t, &tm); strftime(t, sizeof t, "%H:%M", &tm);
         snprintf(f, sizeof f, "%.1f", s->khz);
         long age = (long)(now - s->t); if (age < 0) age = 0;
         char sp[32]; short_span(age, sp, sizeof sp);
@@ -2769,6 +2787,103 @@ static void draw_scan_button(void)
     end_buf();
 }
 
+/* ---- mode menu: a click on the RX or TX mode button opens every mode at once (right
+   click / wheel on the button still steps through them one by one) */
+static int mode_menu = 0;                 /* 0 closed, 1 RX mode, 2 TX mode */
+#define MM_COLS 3
+#define MM_CW 150
+#define MM_RH 24
+static int mm_n(void) { return NMODEIDS + 1; }   /* RX: Auto + modes; TX: modes + DRM */
+static int mm_rows(void) { return (mm_n() + MM_COLS - 1) / MM_COLS; }
+static int mm_w(void) { return MM_COLS * MM_CW + 16; }
+static int mm_h(void) { return mm_rows() * MM_RH + 40; }
+static int mm_x(void)
+{
+    int x = mode_menu == 1 ? 440 : RX0() + 264 + 22 + 44;
+    if (x + mm_w() > width - 8) x = width - 8 - mm_w();
+    return x < 8 ? 8 : x;
+}
+static int mm_y(void)
+{
+    int y = mode_menu == 1 ? 78 : TXP_Y + 96;
+    if (y + mm_h() > height - 30) y = height - 30 - mm_h();
+    return y < 8 ? 8 : y;
+}
+static const char *mm_label(int k)
+{
+    if (mode_menu == 1) return k == 0 ? "Auto (all modes)" : sstv_mode_at(k - 1)->name;
+    return k == NMODEIDS ? "Digital DRM" : sstv_mode_at(k)->name;
+}
+static int mm_current(void) { return mode_menu == 1 ? rx_force + 1 : tx_mode_i; }
+static void draw_mode_menu(void)
+{
+    if (!mode_menu) return;
+    int x = mm_x(), y = mm_y(), w = mm_w(), h = mm_h();
+    ui_shadow(x, y, w, h, 8, 16, 0.5);
+    ui_rrect(x, y, w, h, 8, RGB(28, 33, 41), 1);
+    ui_rrect_line(x, y, w, h, 8, RGB(60, 70, 84), 1);
+    ui_text(F_SMALL, x + 12, y + 20, mode_menu == 1 ? "Receive mode" : "Transmit mode", c.muted);
+    int cur = mm_current();
+    for (int k = 0; k < mm_n(); k++) {
+        int cx = x + 8 + (k / mm_rows()) * MM_CW, cy = y + 30 + (k % mm_rows()) * MM_RH;
+        if (k == cur) ui_rrect(cx, cy, MM_CW - 4, MM_RH - 2, 5, c.blue, 1);
+        ui_text_fit(F_REG, cx + 8, cy + 16, mm_label(k), c.text, MM_CW - 16);
+    }
+}
+/* a click with the menu open: picks a mode or closes it; 1 = a mode was chosen */
+static int mode_menu_click(int bx, int by)
+{
+    int x = mm_x(), y = mm_y(), which = mode_menu;
+    mode_menu = 0;
+    if (bx < x + 8 || by < y + 30) return 0;
+    int col = (bx - x - 8) / MM_CW, row = (by - y - 30) / MM_RH;
+    if (col >= MM_COLS || row >= mm_rows()) return 0;
+    int k = col * mm_rows() + row;
+    if (k >= mm_n()) return 0;
+    if (which == 1) { rx_force = k - 1; apply_rx_force(); }
+    else { if (tx_active()) return 0; tx_mode_set(k); tx_prepare(0); }
+    config_save();
+    return 1;
+}
+/* ---- right click on a received picture: View / Delete picture (a false start, a noisy one) */
+#define GM_W 170
+#define GM_H 90
+static void open_view(const char *path);
+static void close_view(void);
+static void draw_gal_menu(void)
+{
+    if (!gal_menu || gal_menu > ngal) return;
+    int x = gal_menu_x, y = gal_menu_y;
+    ui_shadow(x, y, GM_W, GM_H, 8, 16, 0.5);
+    ui_rrect(x, y, GM_W, GM_H, 8, RGB(28, 33, 41), 1);
+    ui_rrect_line(x, y, GM_W, GM_H, 8, RGB(60, 70, 84), 1);
+    const char *b = strrchr(gal[gal_menu - 1].path, '/');
+    ui_text_fit(F_SMALL, x + 12, y + 20, b ? b + 1 : gal[gal_menu - 1].path, c.muted, GM_W - 24);
+    ui_text(F_REG, x + 16, y + 50, "View", c.text);
+    ui_text(F_REG, x + 16, y + 76, "Delete picture", c.red);
+}
+static void gal_reload(void)
+{
+    for (int i = 0; i < ngal; i++) image_free(gal[i].thumb);
+    ngal = 0; gal_scroll = 0;
+    gal_load_dir();
+}
+static void gal_menu_click(int bx, int by)
+{
+    int i = gal_menu - 1, x = gal_menu_x, y = gal_menu_y;
+    gal_menu = 0;
+    if (i < 0 || i >= ngal || bx < x || bx >= x + GM_W) return;
+    if (by >= y + 32 && by < y + 58) { open_view(gal[i].path); return; }
+    if (by >= y + 58 && by < y + GM_H) {
+        char path[300]; snprintf(path, sizeof path, "%s", gal[i].path);
+        if (view_img && !strcmp(view_path, path)) close_view();
+        if (remove(path) == 0) {
+            const char *b = strrchr(path, '/');
+            char m[120]; snprintf(m, sizeof m, "Deleted %.90s", b ? b + 1 : path); log_say(m, 1);
+        } else log_say("Could not delete the picture", 0);
+        gal_reload();
+    }
+}
 static void draw_scan_menu(void)
 {
     if (!scan_menu) return;
@@ -2898,6 +3013,8 @@ static void draw(void)
     if (rig_dlg || log_dlg || ftp_dlg || lvl_dlg) ui_dim(0, 0, width, height, 0.55);
     draw_audio_menu_overlay();
     draw_scan_menu();
+    draw_mode_menu();
+    draw_gal_menu();
     draw_rig_dialog();
     draw_log_dialog();
     draw_ftp_dialog();
@@ -3501,7 +3618,7 @@ static int right_click(int x, int y, int btn)
         else if (cam_mode && !tx_nfiles && (hit(x, y, cx, TXP_Y + 28, 34, 28) || hit(x, y, cx + 40, TXP_Y + 28, 34, 28))) tx_prepare(1);
         else if (hit(x, y, cx, TXP_Y + 28, 34, 28) && tx_nfiles) { tx_idx = (tx_idx + tx_nfiles - 1) % tx_nfiles; tx_prepare(1); }
         else if (hit(x, y, cx + 40, TXP_Y + 28, 34, 28) && tx_nfiles) { tx_idx = (tx_idx + 1) % tx_nfiles; tx_prepare(1); }
-        else if (hit(x, y, cx + 44, TXP_Y + 66, 120, 28)) { tx_mode_set(tx_mode_i + 1); config_save(); tx_prepare(0); }
+        else if (hit(x, y, cx + 44, TXP_Y + 66, 120, 28)) { mode_menu = 2; return 1; }
         else if (hit(x, y, cx + 44, TXP_Y + 104, 26, 28)) tpl_step(-1);
         else if (hit(x, y, cx + 78 + nw, TXP_Y + 104, 26, 28)) tpl_step(1);
         else if (hit(x, y, cx + cw - 64, TXP_Y + 104, 64, 28)) { edit_open(); return 1; }
@@ -3523,6 +3640,7 @@ static int right_click(int x, int y, int btn)
             draw_log_bar(); if (!edit_mode) draw_tx_panel();
             return 3;
         }
+        if (hit(x, y, cal_tz_x - 7, cal_sw_y, cal_tz_w, 19)) { cfg.cal_local = !cfg.cal_local; config_save(); return 3; }   /* UTC / local */
         if (hit(x, y, cal_sw_x, cal_sw_y, cal_sw_w, 19)) {        /* web list / spots on / off */
             if (cfg.bottom_tab) { cfg.spots_online = !cfg.spots_online; spots_online(cfg.spots_online); }
             else { cfg.contests_online = !cfg.contests_online; contests_online(cfg.contests_online); }
@@ -3542,10 +3660,17 @@ static int right_click(int x, int y, int btn)
     if (y >= GAL_Y && y < log_bar_y() - 12 && x >= X) {
         if (btn == 4) { if (gal_scroll > 0) gal_scroll--; return 3; }
         if (btn == 5) { if ((gal_scroll + gal_rows()) * gal_cols() < ngal) gal_scroll++; return 3; }
-        if (btn != 1) return 3;
+        if (btn != 1 && btn != 3) return 3;
         int k = (x - X - 8) / (TW + 8), r = (y - GAL_Y - 26) / (TH + 8);
         if (k >= 0 && k < gal_cols() && r >= 0 && r < gal_rows() && y >= GAL_Y + 26) {
             int i = gal_scroll * gal_cols() + r * gal_cols() + k;
+            if (i < ngal && btn == 3) {                  /* right click: View / Delete */
+                if (edit_mode) return 3;
+                gal_menu = i + 1; gal_menu_x = x; gal_menu_y = y;
+                if (gal_menu_x + GM_W > width - 8) gal_menu_x = width - 8 - GM_W;
+                if (gal_menu_y + GM_H > height - 30) gal_menu_y = height - 30 - GM_H;
+                return 1;
+            }
             if (i < ngal) { if (edit_mode) ed_add_picture(gal[i].path); else open_view(gal[i].path); return 1; }
         }
         return 3;
@@ -3739,6 +3864,7 @@ int main(int argc, char **argv)
                 if (lvl_dlg) { lvl_dlg_key(ks); if (lvl_dlg) redraw_dialog(); else draw(); continue; }
                 if (log_focus >= 0) { log_key(ks, kb, kl); draw_log_bar(); flush_ui(); continue; }
                 if (edit_mode) { ed_key(ks, kb, kl); draw_editor_tools(); draw_editor_canvas(); draw_rx_status(); flush_ui(); continue; }
+                if (mode_menu || gal_menu) { mode_menu = gal_menu = 0; draw(); continue; }   /* any key closes the menu */
                 int txon = tx_active();
                 /* Esc stops a transmission or closes the picture view; it never closes the program
                    (a stray key must not end a running reception) - the window's X button does */
@@ -3767,6 +3893,8 @@ int main(int argc, char **argv)
                 if (log_dlg) { log_dlg_click(bx, by, btn); if (log_dlg) redraw_dialog(); else draw(); continue; }
                 if (ftp_dlg) { ftp_dlg_click(bx, by, btn); if (ftp_dlg) redraw_dialog(); else draw(); continue; }
                 if (lvl_dlg) { lvl_dlg_click(bx, by, btn); if (lvl_dlg) redraw_dialog(); else draw(); continue; }
+                if (mode_menu) { mode_menu_click(bx, by); draw(); continue; }   /* the RX / TX mode list */
+                if (gal_menu) { if (btn == 1) gal_menu_click(bx, by); else gal_menu = 0; draw(); continue; }
                 if (scan_menu) {                          /* frequency list of the scanner */
                     int i = (by - 78 - 28) / 25;
                     if (btn == 1 && bx >= 900 && bx < 1090 && by >= 106 && i >= 0 && i < NSCAN) {
@@ -3849,7 +3977,7 @@ int main(int argc, char **argv)
                     out_device_count = audio_out_list(out_devices, 30);
                     audio_menu = 1; draw_audio_menu_overlay(); flush_ui();
                 }
-                else if (hit(bx, by, 440, 43, 140, 32)) { rx_force = rx_force + 1 >= NMODEIDS ? -1 : rx_force + 1; apply_rx_force(); config_save(); draw(); }
+                else if (hit(bx, by, 440, 43, 140, 32)) { mode_menu = 1; draw(); }
                 else if (hit(bx, by, 590, 43, 100, 32)) live_stop(lv);
                 else if (hit(bx, by, 700, 43, 90, 32)) { rig_dlg_open(); draw(); }
                 else if (hit(bx, by, 800, 43, 90, 32)) { cfg.nr = !cfg.nr; live_set_nr(lv, cfg.nr); config_save(); draw(); }
@@ -3875,7 +4003,7 @@ int main(int argc, char **argv)
             last_rep.valid = 1; last_rep.snr = st.snr; last_rep.offset = st.offset;
             last_rep.ppm = isnan(own_clock()) ? st.clock_ppm : st.clock_ppm - own_clock();
             last_rep.syncs = st.syncs; last_rep.lines = st.lines_total; last_rep.call[0] = 0;
-            if (!view_img) { tx_render(); if (!(rig_dlg || log_dlg || ftp_dlg || lvl_dlg || audio_menu || scan_menu) && !edit_mode) draw_tx_panel(); }   /* %S %O %K %Q in the reply */
+            if (!view_img) { tx_render(); if (!(rig_dlg || log_dlg || ftp_dlg || lvl_dlg || audio_menu || scan_menu || mode_menu || gal_menu) && !edit_mode) draw_tx_panel(); }   /* %S %O %K %Q in the reply */
         }
         int stchg = memcmp(&st, &rx_st, sizeof st) != 0;
         int drmchg = st.drm_sync != rx_st.drm_sync || strcmp(st.drm_call, rx_st.drm_call) || strcmp(st.drm_info, rx_st.drm_info);
@@ -3883,8 +4011,8 @@ int main(int argc, char **argv)
         if (st.state == LIVE_RX && st.mode) snprintf(last_mode_name, sizeof last_mode_name, "%s", st.mode->name);
         else if (st.drm_sync) snprintf(last_mode_name, sizeof last_mode_name, "DRM");
         if (newpic) { image_free(rx_img); rx_img = ni; }
-        int covered = rig_dlg || log_dlg || ftp_dlg || lvl_dlg || audio_menu || scan_menu;     /* a dialog or menu lies over the panels */
-        if (scan_tick(&st) && !rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg) { draw_scan_button(); draw_rx_msg(); if (scan_menu) draw_scan_menu(); }
+        int covered = rig_dlg || log_dlg || ftp_dlg || lvl_dlg || audio_menu || scan_menu || mode_menu || gal_menu;     /* a dialog or menu lies over the panels */
+        if (scan_tick(&st) && !rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg) { draw_scan_button(); draw_rx_msg(); if (scan_menu) draw_scan_menu(); if (mode_menu) { draw_mode_menu(); flush_ui(); } if (gal_menu) { draw_gal_menu(); flush_ui(); } }
         if (started && view_img) { close_view(); if (!covered) draw(); }
         else if (!covered) {
             if ((newpic || drmchg) && !view_img && !edit_mode) draw_picture();
@@ -3916,7 +4044,7 @@ int main(int argc, char **argv)
             tx_set_msg(m);
             if (!covered && !edit_mode) draw_tx_panel();
         }
-        if (wav_pick_poll() | wav_poll()) { if (!(rig_dlg || log_dlg || ftp_dlg || lvl_dlg || audio_menu || scan_menu)) draw(); }
+        if (wav_pick_poll() | wav_poll()) { if (!(rig_dlg || log_dlg || ftp_dlg || lvl_dlg || audio_menu || scan_menu || mode_menu || gal_menu)) draw(); }
         char saved[300]; int got = 0;
         while (live_take_saved(lv, saved, sizeof saved)) {
             gal_add(saved, 1); gal_scroll = 0; got = 1;
@@ -3956,7 +4084,7 @@ int main(int argc, char **argv)
         {   /* %T in the template: new minute, new preview */
             static int last_min = -1;
             time_t now = time(NULL); int mn = (int)(now / 60);
-            if (mn != last_min) { if (last_min >= 0 && !drag) { tx_render(); if (!rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg && !audio_menu && !scan_menu) { if (edit_mode) draw_editor_canvas(); else draw_tx_panel(); } } last_min = mn; }
+            if (mn != last_min) { if (last_min >= 0 && !drag) { tx_render(); if (!rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg && !audio_menu && !scan_menu && !mode_menu && !gal_menu) { if (edit_mode) draw_editor_canvas(); else draw_tx_panel(); } } last_min = mn; }
         }
         if (cam_poll() && !covered && !edit_mode) { draw_tx_panel(); flush_ui(); }   /* webcam picture */
         if (lvl_tick() || (lvl_dlg && lvl_mode && ticks % 5 == 0)) redraw_dialog();   /* TX level wizard */
@@ -3976,9 +4104,9 @@ int main(int argc, char **argv)
                 { snprintf(lg_freq, sizeof lg_freq, "%.5f", fhz / 1e6); freq_auto = 1; }
         }
         if (++ticks % 5 == 0) {
-            if (!audio_menu && !scan_menu && !rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg) { update_spectrum(); draw_tuning(); draw_log_bar(); draw_status_bar(); }
+            if (!audio_menu && !scan_menu && !mode_menu && !gal_menu && !rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg) { update_spectrum(); draw_tuning(); draw_log_bar(); draw_status_bar(); }
             int txnow = tx_active();
-            if ((txnow || was_tx) && !audio_menu && !scan_menu && !rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg && !edit_mode) { draw_tx_panel(); if (txnow != was_tx) draw_rx_msg(); }
+            if ((txnow || was_tx) && !audio_menu && !scan_menu && !mode_menu && !gal_menu && !rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg && !edit_mode) { draw_tx_panel(); if (txnow != was_tx) draw_rx_msg(); }
             was_tx = txnow;
             flush_ui();
         }
