@@ -45,7 +45,15 @@
   sending (own call, at most once per 30 minutes, never during a contest) and **Spot** in the
   log bar (the received station). Only a click sends; telnet to a cluster node
   (`cluster_node`, default dxc.ve7cc.net:23).
-- **FTPS** (FTP over TLS) for the picture upload, so the password and pictures are encrypted.
+- **FTPS** (FTP over TLS) for the picture upload, so the password and pictures are encrypted:
+  **Security** *Plain FTP* / *FTPS* (explicit, `AUTH TLS`, port 21) / *Implicit FTPS* (port
+  990) in the upload dialog. The data connections are encrypted too (`PROT P`) and continue
+  the control connection's TLS session (vsftpd, ProFTPD and others insist on it). **Cert
+  check** (on by default) verifies the server's certificate and name; it can be turned off
+  for a host whose certificate carries another name. Linux: OpenSSL (new build dependency
+  `libssl-dev`); Windows: SChannel, the TLS built into Windows, so no extra DLL. Plain FTP
+  works as before; the error messages hint at the right choice (e.g. a server that demands
+  TLS, or implicit FTPS on the port).
 
 ### Changed
 - **Clearer first start**: without an audio input the status, the empty picture area and the

@@ -61,6 +61,8 @@ static int load_file(const char *path, int ours)
         else if (!strcmp(k, "ftp_on")) cfg.ftp_on = atoi(v) ? 1 : 0;
         else if (!strcmp(k, "ftp_port")) { cfg.ftp_port = atoi(v); if (cfg.ftp_port <= 0 || cfg.ftp_port > 65535) cfg.ftp_port = 21; }
         else if (!strcmp(k, "ftp_latest")) cfg.ftp_latest = atoi(v) ? 1 : 0;
+        else if (!strcmp(k, "ftp_tls")) { cfg.ftp_tls = atoi(v); if (cfg.ftp_tls < 0 || cfg.ftp_tls > 2) cfg.ftp_tls = 0; }
+        else if (!strcmp(k, "ftp_verify")) cfg.ftp_verify = atoi(v) ? 1 : 0;
         else if (!strcmp(k, "ftp_host")) snprintf(cfg.ftp_host, sizeof cfg.ftp_host, "%.120s", v);
         else if (!strcmp(k, "ftp_user")) snprintf(cfg.ftp_user, sizeof cfg.ftp_user, "%.60s", v);
         else if (!strcmp(k, "ftp_pass")) snprintf(cfg.ftp_pass, sizeof cfg.ftp_pass, "%.60s", v);
@@ -100,7 +102,7 @@ void config_load(void)
     cfg.nr = 1;
     cfg.fskid = 1;
     cfg.scan_on = 0x2B6;      /* 3.735 7.165 14.230 14.233 21.340 28.680 */
-    cfg.ftp_port = 21; cfg.ftp_latest = 1;
+    cfg.ftp_port = 21; cfg.ftp_latest = 1; cfg.ftp_verify = 1;
     snprintf(cfg.contests_url, sizeof cfg.contests_url, "https://hg0mv.hu/sstv/contests.txt");
     cfg.contests_online = 1;
     snprintf(cfg.spots_urls, sizeof cfg.spots_urls, "%s", SPOTS_DEFAULT_URLS);
@@ -140,8 +142,8 @@ void config_save(void)
     for (int i = 0; i < cfg.nclk; i++) fprintf(f, "%s%.0f", i ? "," : "", cfg.clk[i]);
     fprintf(f, "\n");
     fprintf(f, "drm=%d,%d,%d,%d,%d,%d,%d\n", cfg.drm_rob, cfg.drm_qam, cfg.drm_prot, cfg.drm_so, cfg.drm_size, cfg.drm_kb, cfg.drm_rs);
-    fprintf(f, "ftp_on=%d\nftp_host=%s\nftp_port=%d\nftp_user=%s\nftp_pass=%s\nftp_dir=%s\nftp_latest=%d\n",
-            cfg.ftp_on, cfg.ftp_host, cfg.ftp_port, cfg.ftp_user, cfg.ftp_pass, cfg.ftp_dir, cfg.ftp_latest);
+    fprintf(f, "ftp_on=%d\nftp_host=%s\nftp_port=%d\nftp_user=%s\nftp_pass=%s\nftp_dir=%s\nftp_latest=%d\nftp_tls=%d\nftp_verify=%d\n",
+            cfg.ftp_on, cfg.ftp_host, cfg.ftp_port, cfg.ftp_user, cfg.ftp_pass, cfg.ftp_dir, cfg.ftp_latest, cfg.ftp_tls, cfg.ftp_verify);
     fprintf(f, "contests_url=%s\ncontests_online=%d\n", cfg.contests_url, cfg.contests_online);
     if (strcmp(cfg.spots_urls, SPOTS_DEFAULT_URLS)) fprintf(f, "spots_urls=%s\n", cfg.spots_urls);   /* own feeds only: a new default reaches everyone else */
     fprintf(f, "spots_online=%d\nbottom_tab=%d\n", cfg.spots_online, cfg.bottom_tab);
