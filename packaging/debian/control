@@ -20,6 +20,7 @@ Depends:
  ${misc:Depends},
  ${shlibs:Depends},
 Recommends:
+ zenity | kdialog,
  libcurl4t64 | libcurl3t64-gnutls,
  libhamlib-utils,
  libopenjp2-7,

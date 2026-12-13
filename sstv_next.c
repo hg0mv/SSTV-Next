@@ -49,9 +49,11 @@
 #include "txlevel.h"
 #ifdef _WIN32
 #include <shellapi.h>
+#include <commdlg.h>
 #else
 #include <sys/wait.h>
 #endif
+#include <sys/stat.h>
 
 #define APP        "SSTV Next " SSTVNEXT_VERSION
 #define SUPPORT_URL "https://ko-fi.com/hg0mv"
@@ -80,8 +82,9 @@ static int audio_device_count = 0, audio_device_selected = -1, audio_menu = 0;
 static char out_devices[32][128];                 /* playback (TX) devices; cfg.audio_out "" = same as input */
 static int out_device_count = 0;
 static char audio_status[160] = "Audio input not connected";
-static int audio_ok(void) { return !strncmp(audio_status, "Audio OK", 8) || !strncmp(audio_status, "Test input", 10); }
-static char test_wav[300] = "", tx_wav[300] = "";
+static int audio_ok(void) { return !strncmp(audio_status, "Audio OK", 8) || !strncmp(audio_status, "Test input", 10) || !strncmp(audio_status, "WAV file", 8); }
+static char test_wav[512] = "", tx_wav[300] = "";   /* test_wav: the WAV file being decoded instead of the sound card */
+static int wav_arg_fast;                 /* the WAV came as a bare argument (dropped on the program): decode it fast */
 static double test_speed = 1.0;
 static pthread_mutex_t spec_mutex = PTHREAD_MUTEX_INITIALIZER;
 static float spec_ring[SPEC_RING];
@@ -622,7 +625,6 @@ static int cam_poll(void)
 
 static const char *tx_device(void)
 {
-    if (test_wav[0]) return "default";
     if (cfg.audio_out[0]) return cfg.audio_out;     /* chosen separately in the audio menu */
     if (audio_device_selected < 0) return "default";
     return audio_devices[audio_device_selected];   /* same sound card as the input */
@@ -818,9 +820,13 @@ static int on_x_io_error(Display *d) { (void)d; rig_ptt(0); _exit(1); }   /* nev
 
 /* ================================================================ receive */
 
+static atomic_int wav_fast;            /* a WAV file is fed as fast as the receiver takes it */
+
 static void on_audio(const float *x, int n, void *u)
 {
     (void)u;
+    if (atomic_load(&wav_fast))           /* (the feeding thread waits, never the sound card) */
+        for (int k = 0; k < 2000 && live_backlog(lv) > AUDIO_RATE / 2; k++) msleep_ms(1);
     live_push(lv, x, n);
     pthread_mutex_lock(&spec_mutex);
     for (int i = 0; i < n; i++) spec_ring[(spec_wr + (unsigned long)i) & (SPEC_RING - 1)] = x[i];
@@ -1511,6 +1517,192 @@ static char *log_field_ptr(int idx, size_t *mx)
     }
 }
 static void log_say(const char *m, int ok) { snprintf(log_msg, sizeof log_msg, "%s", m); log_msg_ok = ok; log_msg_until = time(NULL) + 6; }
+
+/* ---- Decode WAV file...: a recording goes through the same receiver as the sound card
+ * (all analog modes and HamDRM, gallery, combining), as fast as the computer can do it.
+ * Picture times come from the recording (file time - length). Afterwards the sound card
+ * that was in use is opened again. */
+static int wav_prev_dev = -1, wav_pics, wav_pct = -1, wav_phase;  /* phase 0 feeding, 1 finishing */
+static long wav_len;
+static double wav_finish_at;
+static double now_s(void);
+
+static const char *wav_base(const char *p)
+{
+    const char *b = strrchr(p, '/'), *bw = strrchr(p, '\\');
+    if (bw && (!b || bw > b)) b = bw;
+    return b ? b + 1 : p;
+}
+
+static const char *wav_label(void)
+{
+    static char l[64];
+    long pos, len; int st = audio_file_state(&pos, &len);
+    if (!atomic_load(&wav_fast)) return "Test WAV input";     /* -f: paced like a sound card */
+    if (st == AF_LOADING) return "Loading WAV file...";
+    if (wav_phase || (len > 0 && pos >= len)) return "WAV file: finishing";
+    if (len > 0) { snprintf(l, sizeof l, "Decoding WAV file %d%%", (int)(100.0 * pos / len)); return l; }
+    return "WAV file input";
+}
+
+static void wav_start(const char *path, double speed)
+{
+    if (!test_wav[0]) wav_prev_dev = audio_device_selected;
+    snprintf(test_wav, sizeof test_wav, "%s", path);
+    wav_pics = 0; wav_pct = -1; wav_phase = 0; wav_len = 0;
+    atomic_store(&wav_fast, speed <= 0);
+    live_set_file_clock(lv, 0);
+    live_set_clock(lv, NAN);                     /* the recorder's sound card, not ours */
+    live_reset(lv);
+    audio_start_file(path, AUDIO_RATE, speed, on_audio, NULL, audio_status, sizeof audio_status);
+    char m[120]; snprintf(m, sizeof m, "Decoding %.80s ...", wav_base(path));
+    log_say(m, 1);
+}
+
+/* back to the sound card; msg NULL: the user chose another input */
+static void wav_end(const char *msg, int ok)
+{
+    if (!test_wav[0]) return;
+    test_wav[0] = 0;
+    atomic_store(&wav_fast, 0);
+    audio_stop();
+    live_set_file_clock(lv, 0);
+    live_set_clock(lv, own_clock());
+    if (msg) {
+        live_reset(lv);
+        if (wav_prev_dev < 0)                    /* started with the WAV: the saved sound card */
+            for (int i = 0; i < audio_device_count; i++) if (cfg.audio[0] && !strcmp(audio_devices[i], cfg.audio)) wav_prev_dev = i;
+        if (wav_prev_dev >= 0 && wav_prev_dev < audio_device_count) audio_select(wav_prev_dev);
+        else snprintf(audio_status, sizeof audio_status, "Audio input not connected");
+        log_say(msg, ok);
+        log_msg_until = time(NULL) + 30;         /* the result stays a while */
+    }
+    wav_prev_dev = -1;
+}
+
+/* called all the time from the main loop; 1: draw again */
+static int wav_poll(void)
+{
+    if (!test_wav[0]) return 0;
+    long pos, len; int st = audio_file_state(&pos, &len);
+    char m[120];
+    if (st == AF_ERROR) {
+        snprintf(m, sizeof m, "Cannot read %.60s: not a WAV file (PCM or float)", wav_base(test_wav));
+        wav_end(m, 0); return 1;
+    }
+    if (st != AF_PLAYING) return 0;
+    if (!wav_len && len > 0) {                   /* loaded: the recording's own times */
+        wav_len = len;
+        struct stat sb;
+        if (stat(test_wav, &sb) == 0 && sb.st_mtime > (time_t)(len / AUDIO_RATE))
+            live_set_file_clock(lv, (double)sb.st_mtime - (double)len / AUDIO_RATE);
+    }
+    if (!atomic_load(&wav_fast)) return 0;       /* -f test input: runs on like a sound card */
+    int chg = 0;
+    if (wav_phase == 0) {
+        int pct = len > 0 ? (int)(100.0 * (pos < len ? pos : len) / len) : 0;
+        if (pct != wav_pct) { wav_pct = pct; chg = 1; }
+        /* 20 s of silence after the end: pictures cut off by the end are finished */
+        if (pos >= len + 20L * AUDIO_RATE) {     /* (the receiver is at most 0.5 s behind) */
+            live_stop(lv); wav_phase = 1; wav_finish_at = now_s() + 0.7; chg = 1;
+        }
+    } else if (now_s() >= wav_finish_at) {
+        snprintf(m, sizeof m, "%.70s decoded: %d picture%s", wav_base(test_wav), wav_pics, wav_pics == 1 ? "" : "s");
+        wav_end(m, wav_pics > 0); return 1;
+    }
+    return chg;
+}
+
+/* the file dialog: Windows' own; on Linux zenity or kdialog (run in a thread, the
+   window keeps drawing). The answer is taken by wav_pick_poll(). */
+static atomic_int pick_state;                    /* 0 none, 1 open, 2 answered, 3 no dialog program */
+static char pick_out[512];
+
+#ifdef _WIN32
+static void wav_pick(void)
+{
+    wchar_t file[1024] = L"", dir[300] = L"";
+    if (cfg.wav_dir[0]) MultiByteToWideChar(CP_UTF8, 0, cfg.wav_dir, -1, dir, 300);
+    OPENFILENAMEW o; memset(&o, 0, sizeof o);
+    o.lStructSize = sizeof o; o.hwndOwner = win;
+    o.lpstrFilter = L"WAV recordings (*.wav)\0*.wav\0All files (*.*)\0*.*\0";
+    o.lpstrFile = file; o.nMaxFile = 1024;
+    o.lpstrInitialDir = dir[0] ? dir : NULL;
+    o.lpstrTitle = L"Decode WAV file";
+    o.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_EXPLORER | OFN_HIDEREADONLY;
+    pick_out[0] = 0;
+    if (GetOpenFileNameW(&o)) WideCharToMultiByte(CP_UTF8, 0, file, -1, pick_out, sizeof pick_out, NULL, NULL);
+    atomic_store(&pick_state, 2);
+}
+#else
+static int run_picker(char *const argv[], char *out, size_t n)   /* exit code, 127: not installed */
+{
+    int fd[2];
+    if (pipe(fd)) return 127;
+    pid_t pid = fork();
+    if (pid == 0) {
+        dup2(fd[1], 1); close(fd[0]); close(fd[1]);
+        execvp(argv[0], argv);
+        _exit(127);
+    }
+    close(fd[1]);
+    size_t k = 0; ssize_t r;
+    while (pid > 0 && (r = read(fd[0], out + k, n - 1 - k)) > 0) { k += (size_t)r; if (k >= n - 1) break; }
+    close(fd[0]);
+    out[k] = 0;
+    while (k && (out[k - 1] == '\n' || out[k - 1] == '\r')) out[--k] = 0;
+    int stc = 127;
+    if (pid > 0 && waitpid(pid, &stc, 0) == pid) stc = WIFEXITED(stc) ? WEXITSTATUS(stc) : 1;
+    return stc;
+}
+
+static void *pick_thread(void *u)
+{
+    (void)u;
+    char dir[300], fn[320];
+    const char *h = getenv("HOME");
+    snprintf(dir, sizeof dir, "%s", cfg.wav_dir[0] ? cfg.wav_dir : h && *h ? h : ".");
+    snprintf(fn, sizeof fn, "--filename=%s/", dir);
+    char *z[] = {"zenity", "--file-selection", "--title=Decode WAV file", fn,
+                 "--file-filter=WAV recordings | *.wav *.WAV *.Wav", "--file-filter=All files | *", NULL};
+    char *kd[] = {"kdialog", "--title", "Decode WAV file", "--getopenfilename", dir, "*.wav *.WAV *.Wav|WAV recordings", NULL};
+    int r = run_picker(z, pick_out, sizeof pick_out);
+    if (r == 127) r = run_picker(kd, pick_out, sizeof pick_out);
+    if (r == 127) { pick_out[0] = 0; atomic_store(&pick_state, 3); return NULL; }
+    if (r != 0) pick_out[0] = 0;                 /* cancelled */
+    atomic_store(&pick_state, 2);
+    return NULL;
+}
+
+static void wav_pick(void)
+{
+    if (atomic_load(&pick_state) == 1) return;
+    atomic_store(&pick_state, 1);
+    pthread_t t;
+    if (pthread_create(&t, NULL, pick_thread, NULL) == 0) pthread_detach(t);
+    else atomic_store(&pick_state, 0);
+}
+#endif
+
+/* 1: something changed on the screen */
+static int wav_pick_poll(void)
+{
+    int st = atomic_load(&pick_state);
+    if (st < 2) return 0;
+    atomic_store(&pick_state, 0);
+    if (st == 3) {
+        log_say("No file dialog found: install zenity (or kdialog), or start: sstv_next recording.wav", 0);
+        return 1;
+    }
+    if (!pick_out[0]) return 0;                  /* cancelled */
+    snprintf(cfg.wav_dir, sizeof cfg.wav_dir, "%.250s", pick_out);
+    char *b = (char *)wav_base(cfg.wav_dir);
+    if (b > cfg.wav_dir) b[-1] = 0;
+    config_save();
+    if (tx_active()) { log_say("Transmitting - decode the WAV file afterwards", 0); return 1; }
+    wav_start(pick_out, 0);
+    return 1;
+}
 /* ---- spots to the DX cluster: only on a click, "send: on" in the DX SPOTS tab (off by default) */
 static long self_spot_prev = -1;
 static char rspot_last[24]; static time_t rspot_t; static int rspot_pending;   /* the last received station spotted */    /* the 30 min clock before a self-spot that is on its way (failed: back) */
@@ -2314,6 +2506,8 @@ static void log_dlg_key(KeySym ks)
 #define AM_ROW0 108                 /* top of the first device row (under the headers) */
 /* input channel row under the devices: Both / Left / Right */
 #define CH_ROW_Y(n) (AM_ROW0 + (n) * 25 + 10)
+#define WAV_ROW_H 36                /* the "Decode WAV file..." row under the channel row */
+#define WAV_ROW_Y(n) (CH_ROW_Y(n) + 34)
 static void draw_channel_row(void)
 {
     int y = CH_ROW_Y(audio_device_count);
@@ -2321,11 +2515,14 @@ static void draw_channel_row(void)
     ui_line(112, y - 4, 406, y - 4, RGB(60, 70, 84), 1);
     ui_text(F_SMALL, 118, y + 19, "Channel", c.muted);
     for (int i = 0; i < 3; i++) button(186 + i * 74, y + 2, 68, 24, lab[i], cfg.in_ch == i);
+    int wy = WAV_ROW_Y(audio_device_count);
+    ui_line(112, wy - 4, 406, wy - 4, RGB(60, 70, 84), 1);
+    button(118, wy + 2, 288, 26, test_wav[0] ? "Stop decoding the WAV file" : "Decode WAV file...", 0);
 }
 
 static int audio_menu_h(void)
 {
-    int hi = audio_device_count * 25 + 8 + 40, ho = (out_device_count + 1) * 25 + 8 + 24;
+    int hi = audio_device_count * 25 + 8 + 40 + WAV_ROW_H, ho = (out_device_count + 1) * 25 + 8 + 24;
     return (AM_ROW0 - 78) + (hi > ho ? hi : ho);
 }
 
@@ -2358,7 +2555,7 @@ static void draw_audio_menu_overlay(void)
     ui_text(F_SMALLB, AM_OX + 14, 100, "OUTPUT (TX)", c.muted);
     char lab[200];
     for (int i = 0; i < audio_device_count; i++) {
-        int sel_ = i == audio_device_selected;
+        int sel_ = i == audio_device_selected && !test_wav[0];
         audio_dev_label(audio_devices[i], lab, sizeof lab);
         menu_row(AM_X, i, lab, sel_, sel_ ? "in use" : NULL);
     }
@@ -2544,7 +2741,7 @@ static void draw_status_bar(void)
     begin_buf(0, height - 25, width, 25);
     fill(0, height - 25, width, 25, c.inset);
     ui_fill(0, height - 25, width, 1, RGB(33, 39, 48));
-    int ok = !strncmp(audio_status, "Audio OK", 8) || !strncmp(audio_status, "Test input", 10);
+    int ok = audio_ok();
     ui_circle(16, height - 12.5, 4, ok ? c.green : c.yellow, 1);
     ui_text_fit(F_SMALL, 26, height - 8, audio_status, ok ? RGB(201, 209, 217) : c.yellow, width / 2 - 40);
     int rig_on = rig_enabled || rig_serial_ok();
@@ -2617,7 +2814,7 @@ static void draw(void)
     ui_fill(0, 36, width, 1, RGB(38, 45, 55));
     ui_fill(0, 93, width, 1, RGB(38, 45, 55));
     ui_text(F_SMALL, 16, 63, "Audio input", c.muted);
-    button(104, 43, 260, 32, test_wav[0] ? "Test WAV input" : audio_menu ? "Select audio input / output" : (audio_device_selected >= 0 ? audio_devices[audio_device_selected] : "Choose audio input"), audio_menu);
+    button(104, 43, 260, 32, test_wav[0] ? wav_label() : audio_menu ? "Select audio input / output" : (audio_device_selected >= 0 ? audio_devices[audio_device_selected] : "Choose audio input"), audio_menu);
     if (cfg.audio_out[0] && !audio_menu) {           /* a separate TX sound card: show it under the button */
         char o[160]; snprintf(o, sizeof o, "TX out: %s", cfg.audio_out);
         ui_text_fit(F_SMALL, 110, 89, o, c.muted, 250);
@@ -3297,7 +3494,7 @@ static int right_click(int x, int y, int btn)
 
 static void usage(const char *prog)
 {
-    fprintf(stderr, "Usage: %s [-r host:port|none] [-c CALLSIGN] [-l log.adi] [-f test.wav [-s speed]] [-x tx.wav]\n"
+    fprintf(stderr, "Usage: %s [-r host:port|none] [-c CALLSIGN] [-l log.adi] [-f test.wav [-s speed]] [-x tx.wav] [recording.wav]\n"
                     "  The radio is normally set up in the program (Radio button): the program then\n"
                     "  starts and stops Hamlib's rigctld by itself and remembers the settings.\n"
                     "  -r  use an already running rigctld instead ('none' = no PTT control / VOX)\n"
@@ -3305,7 +3502,9 @@ static void usage(const char *prog)
                     "  -l  ADIF log file (default ~/sstvnext_log.adi)\n"
                     "  -f  test: play a WAV recording into the receiver instead of the sound card\n"
                     "  -s  test: speed of -f (e.g. 10 = ten times real time)\n"
-                    "  -x  test: transmit into a WAV file instead of the sound card\n", prog);
+                    "  -x  test: transmit into a WAV file instead of the sound card\n"
+                    "  A WAV file name alone (or a WAV dropped on the program's icon) is decoded at once,\n"
+                    "  as with Audio input > Decode WAV file...\n", prog);
 }
 
 int main(int argc, char **argv)
@@ -3334,6 +3533,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "-f") && i + 1 < argc) snprintf(test_wav, sizeof test_wav, "%.290s", argv[++i]);
         else if (!strcmp(argv[i], "-s") && i + 1 < argc) test_speed = atof(argv[++i]);
         else if (!strcmp(argv[i], "-x") && i + 1 < argc) snprintf(tx_wav, sizeof tx_wav, "%.290s", argv[++i]);
+        else if (argv[i][0] != '-' && !test_wav[0]) { snprintf(test_wav, sizeof test_wav, "%s", argv[i]); wav_arg_fast = 1; }   /* a WAV dropped on the program */
         else { usage(argv[0]); return strcmp(argv[i], "-h") ? 1 : 0; }
     }
     adif_open();
@@ -3392,7 +3592,7 @@ int main(int argc, char **argv)
 
     audio_device_count = audio_list(audio_devices, 30);
     audio_set_channel(cfg.in_ch);
-    if (test_wav[0]) audio_start_file(test_wav, AUDIO_RATE, test_speed, on_audio, NULL, audio_status, sizeof audio_status);
+    if (test_wav[0]) { char p2[512]; snprintf(p2, sizeof p2, "%s", test_wav); wav_start(p2, wav_arg_fast ? 0 : test_speed); }
     else for (int i = 0; i < audio_device_count; i++) if (cfg.audio[0] && !strcmp(audio_devices[i], cfg.audio)) { audio_select(i); break; }
 
     if (!cli_rig && ((cfg_cat && cfg_model > 0) || cfg_ptt == PTT_RTS || cfg_ptt == PTT_DTR)) rig_apply_async();   /* start the saved radio link */
@@ -3460,15 +3660,22 @@ int main(int argc, char **argv)
                         int ch = (bx - 186) / 74;
                         if (ch != cfg.in_ch) {
                             cfg.in_ch = ch; config_save(); audio_set_channel(ch);
-                            if (test_wav[0]) audio_start_file(test_wav, AUDIO_RATE, test_speed, on_audio, NULL, audio_status, sizeof audio_status);
+                            if (test_wav[0]) { char p2[512]; snprintf(p2, sizeof p2, "%s", test_wav); wav_start(p2, atomic_load(&wav_fast) ? 0 : test_speed); }
                             else if (audio_device_selected >= 0) audio_select(audio_device_selected);
                             live_reset(lv);
                         }
                         draw_audio_menu_overlay(); flush_ui(); continue;
                     }
+                    int wy = WAV_ROW_Y(audio_device_count) + 2;
+                    if (btn == 1 && by >= wy && by < wy + 26 && bx >= 118 && bx < 118 + 288) {   /* Decode WAV file... */
+                        audio_menu = 0;
+                        if (test_wav[0]) wav_end("WAV file decoding stopped", 1);
+                        else { draw(); wav_pick(); wav_pick_poll(); }
+                        draw(); continue;
+                    }
                     if (btn == 1 && bx >= AM_X && bx < AM_OX - 4 && by >= AM_ROW0 && by < AM_ROW0 + audio_device_count * 25) {
                         int idx = (by - AM_ROW0) / 25;
-                        if (idx >= 0 && idx < audio_device_count) { test_wav[0] = 0; audio_select(idx); }
+                        if (idx >= 0 && idx < audio_device_count) { wav_end(NULL, 0); audio_select(idx); }
                     }
                     else if (btn == 1 && bx >= AM_OX - 4 && bx < AM_OX + AM_COLW && by >= AM_ROW0 && by < AM_ROW0 + (out_device_count + 1) * 25) {
                         int idx = (by - AM_ROW0) / 25 - 1;           /* -1 = same as input */
@@ -3531,7 +3738,7 @@ int main(int argc, char **argv)
         int newpic = live_snapshot(lv, &rx_gen, &ni, &st);
         int started = st.state == LIVE_RX && rx_st.state != LIVE_RX;
         if (st.state != LIVE_RX && rx_st.state == LIVE_RX && st.mode) {      /* analog picture finished */
-            clock_learn(&st);
+            if (!test_wav[0]) clock_learn(&st);     /* a recording: not our sound card's clock */
             last_rep.valid = 1; last_rep.snr = st.snr; last_rep.offset = st.offset;
             last_rep.ppm = isnan(own_clock()) ? st.clock_ppm : st.clock_ppm - own_clock();
             last_rep.syncs = st.syncs; last_rep.lines = st.lines_total; last_rep.call[0] = 0;
@@ -3576,10 +3783,12 @@ int main(int argc, char **argv)
             tx_set_msg(m);
             if (!covered && !edit_mode) draw_tx_panel();
         }
+        if (wav_pick_poll() | wav_poll()) { if (!(rig_dlg || log_dlg || ftp_dlg || lvl_dlg || audio_menu || scan_menu)) draw(); }
         char saved[300]; int got = 0;
         while (live_take_saved(lv, saved, sizeof saved)) {
             gal_add(saved, 1); gal_scroll = 0; got = 1;
-            if (!strstr(saved, "_part.")) ftp_queue(saved);   /* only complete pictures go to the web */
+            if (test_wav[0]) wav_pics++;           /* from a recording: not uploaded as just received */
+            else if (!strstr(saved, "_part.")) ftp_queue(saved);   /* only complete pictures go to the web */
         }
         if (got && !covered) draw_gallery();
         {   /* the calendar: a new list arrived, or a minute passed (the "in 3 h" texts) */

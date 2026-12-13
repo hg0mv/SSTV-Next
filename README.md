@@ -129,7 +129,12 @@ Windows release, OpenJPEG `openjp2.dll` with `vcruntime140.dll`) are copied from
   Under the devices: **Channel** - *Both* (mixed to mono, the default), *Left* or *Right*,
   e.g. two receivers on the two channels of one sound card, or an SDR that puts two
   frequencies on its left and right output. A mono device simply gives its one channel.
-  The test WAV input (`-f`) follows the same setting, so stereo recordings work too.
+  **Decode WAV file...** at the bottom of the menu feeds a recording to the receiver instead
+  of the sound card, as fast as the computer can: any sample rate, mono or stereo (the
+  Channel setting applies), all modes and HamDRM. The pictures go to the gallery, named
+  after the time in the recording; afterwards the sound card is opened again. The file
+  dialog is zenity or kdialog on Linux, Windows' own on Windows. `sstv_next recording.wav`
+  does the same at start.
   The program works at 11025 Hz; plughw converts on any card.
 - **Radio**: rig model, serial port and speed. On the first start the callsign and rig
   settings are taken from DigiPan Next. The program runs its own rigctld on port 14533,
@@ -353,6 +358,7 @@ standard, with a signal bit-identical to QSSTV's).
 
 ### Testing without a radio
 
+    ./sstv_next recording.wav             # decode a recording (as Audio input > Decode WAV file...)
     ./sstv_next -f recording.wav -s 10    # feed a WAV recording to the receiver, 10x speed
     ./sstv_next -x tx.wav                 # transmission goes to a WAV file instead of the sound card
     ./sstv_dec tx.wav                     # decode for checking (-r: without the QRM filter)

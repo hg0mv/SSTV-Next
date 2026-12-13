@@ -47,6 +47,7 @@ static int load_file(const char *path, int ours)
         else if (!strcmp(k, "in_channel")) cfg.in_ch = atoi(v) >= 0 && atoi(v) <= 2 ? atoi(v) : 0;
         else if (!strcmp(k, "rxdir")) snprintf(cfg.rx_dir, sizeof cfg.rx_dir, "%.250s", v);
         else if (!strcmp(k, "txdir")) snprintf(cfg.tx_dir, sizeof cfg.tx_dir, "%.250s", v);
+        else if (!strcmp(k, "wav_dir")) snprintf(cfg.wav_dir, sizeof cfg.wav_dir, "%.250s", v);
         else if (!strcmp(k, "overlay")) snprintf(cfg.overlay, sizeof cfg.overlay, "%.60s", v);
         else if (!strcmp(k, "txmode")) snprintf(cfg.tx_mode, sizeof cfg.tx_mode, "%.12s", v);
         else if (!strcmp(k, "rxmode")) snprintf(cfg.rx_mode, sizeof cfg.rx_mode, "%.12s", v);
@@ -132,6 +133,7 @@ void config_save(void)
     fprintf(f, "ptt=%d\nforce_dtr=%d\nforce_rts=%d\n", cfg_ptt, cfg_force_dtr, cfg_force_rts);
     fprintf(f, "audio=%s\nrxdir=%s\ntxdir=%s\noverlay=%s\ntxmode=%s\nrxmode=%s\nnr=%d\ntemplate=%s\n",
             cfg.audio, cfg.rx_dir, cfg.tx_dir, cfg.overlay, cfg.tx_mode, cfg.rx_mode, cfg.nr, cfg.tpl);
+    fprintf(f, "wav_dir=%s\n", cfg.wav_dir);
     fprintf(f, "fskid=%d\n", cfg.fskid);
     fprintf(f, "tpl_report=%d\n", cfg.tpl_report);
     fprintf(f, "scan_on=0x%x\n", cfg.scan_on);

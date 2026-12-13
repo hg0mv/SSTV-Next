@@ -28,6 +28,7 @@
 #include "fskid.h"
 
 #define RING        (1 << 19)     /* capture -> engine, ~47 s at 11025 Hz */
+#define SLICE       1024          /* most samples worked on in one step (~93 ms) */
 #define NSAVED      8
 #define NREC        8           /* receptions kept for combining */
 #define REC_MAX_AGE (3 * 3600)  /* s */
@@ -41,6 +42,8 @@ struct live {
     pthread_mutex_t rmx;
     float *ring;
     unsigned long wr, rd;
+    double file_t0;      /* recording start (WAV input) for picture times; 0: the clock (under omx) */
+    long long fed;       /* samples taken since the last reset (engine) */
 
     /* engine only */
     fmdemod *dm;
@@ -223,6 +226,13 @@ static void publish(live *l, image *img, const live_status *st)
     pthread_mutex_unlock(&l->omx);
 }
 
+/* the time now: the clock, or for a WAV recording the time in the recording */
+static time_t lnow(live *l)
+{
+    pthread_mutex_lock(&l->omx); double t0 = l->file_t0; pthread_mutex_unlock(&l->omx);
+    return t0 > 0 ? (time_t)(t0 + l->fed / l->fs) : time(NULL);
+}
+
 /* reception data stored in the PNG (imgio: tEXt "SSTVNext") */
 static void make_meta(live *l, const live_status *st, const sstv_rxinfo *info, char *out, size_t n)
 {
@@ -255,7 +265,7 @@ static void push_saved(live *l, const char *path)
  * reception, and shown. The new reception is kept for the next time. */
 static void combine_recent(live *l, const image *img, const sstv_mode *m, const char *path, const char *meta)
 {
-    time_t now = time(NULL);
+    time_t now = lnow(l);
     image *use[NREC + 1];
     const float *uq[NREC + 1];
     int dx[NREC + 1], dy[NREC + 1], idx[NREC + 1], n = 0;
@@ -344,7 +354,7 @@ static void save_image(live *l, const image *img, const sstv_mode *m, int partia
         memcpy(l->last_img->px, img->px, (size_t)img->w * img->h * 3);
         snprintf(l->last_path, sizeof l->last_path, "%s", path);
         snprintf(l->last_meta, sizeof l->last_meta, "%s", meta ? meta : "");
-        l->last_saved = time(NULL);
+        l->last_saved = lnow(l);
         set_msg(l, msg);
         combine_recent(l, img, m, path, meta ? meta : "");
         return;
@@ -362,7 +372,7 @@ static void start_rx(live *l, const sstv_mode *m, double t0, double off, int vis
     l->off = off;
     l->search_from = (long)t0;
     l->vchk = 0;
-    l->started = time(NULL);
+    l->started = lnow(l);
     l->last_work = 0;
     live_status st; memset(&st, 0, sizeof st);
     st.state = LIVE_RX; st.mode = m; st.vis = vis; st.offset = isnan(off) ? 0 : off; st.snr = NAN;
@@ -598,7 +608,7 @@ static void fskid_cb(void *user, const char *call)
 {
     live *l = user;
     heard(l, call, 1);
-    if (l->last_img && l->last_path[0] && time(NULL) - l->last_saved <= 20 && !strstr(l->last_meta, ";call=")) {
+    if (l->last_img && l->last_path[0] && lnow(l) - l->last_saved <= 20 && !strstr(l->last_meta, ";call=")) {
         size_t o = strlen(l->last_meta);
         snprintf(l->last_meta + o, sizeof l->last_meta - o, ";call=%s", call);
         img_save_png_meta(l->last_path, l->last_img, l->last_meta);
@@ -629,7 +639,7 @@ static void drm_done(void *user, const char *name, const uint8_t *data, long len
     pthread_mutex_lock(&l->omx); snprintf(dir, sizeof dir, "%s", l->dir); pthread_mutex_unlock(&l->omx);
     char ddir[300]; snprintf(ddir, sizeof ddir, "%.250s/digital", dir);
     mkdir_p(ddir);
-    time_t now = time(NULL); struct tm g; gmtime_r(&now, &g);
+    time_t now = lnow(l); struct tm g; gmtime_r(&now, &g);
     char ts[32]; strftime(ts, sizeof ts, "%Y%m%d_%H%M%SZ", &g);
     char raw[600];
     snprintf(raw, sizeof raw, "%s/%s_%s%.200s", ddir, ts, partial ? "part_" : "", name);
@@ -731,10 +741,13 @@ static void *engine(void *arg)
     float *tmp = malloc(RING * sizeof(float));
     struct timespec nap = { 0, 20000000 };
     while (atomic_load(&l->run)) {
-        /* take everything the capture thread has delivered */
+        /* take what the capture thread has delivered, at most SLICE at a time: a backlog
+           (a WAV file fed fast) is worked through in the same steps as live sound */
         pthread_mutex_lock(&l->rmx);
         unsigned long avail = l->wr - l->rd;
         if (avail > RING) { l->rd = l->wr - RING; avail = RING; }     /* overrun: keep the newest */
+        int more = avail > SLICE;
+        if (more) avail = SLICE;
         for (unsigned long i = 0; i < avail; i++) tmp[i] = l->ring[(l->rd + i) & (RING - 1)];
         l->rd += avail;
         pthread_mutex_unlock(&l->rmx);
@@ -753,9 +766,10 @@ static void *engine(void *arg)
             ts_free(l->ts); l->ts = ts_new(l->fs, fmdemod_delay(l->dm));
             l->abs0 = 0; l->tn = 0; l->tbase = 0;
             drm_rx_reset(&l->drm);
+            if (rst) l->fed = 0;
         }
         l->muted_now = muted;
-        if (muted) { nanosleep(&nap, NULL); continue; }
+        if (muted) { if (!more) nanosleep(&nap, NULL); continue; }
 
         for (unsigned long i = 0; i < avail; i++) {
             float f = fmdemod_process(l->dm, tmp[i]);
@@ -763,6 +777,7 @@ static void *engine(void *arg)
             fskid_process(&l->fid, f);
             tone_row(l, tmp[i]);
         }
+        l->fed += (long long)avail;
         if (avail) {
             /* the digital receiver starts its clock tracking from our own clock error */
             pthread_mutex_lock(&l->omx); double own = l->own_ppm; pthread_mutex_unlock(&l->omx);
@@ -781,7 +796,7 @@ static void *engine(void *arg)
             atomic_store(&l->stop_req, 0);
             if (l->n - l->last_work >= (long)(0.1 * l->fs)) { l->last_work = l->n; work_idle(l); }
         }
-        nanosleep(&nap, NULL);
+        if (!more) nanosleep(&nap, NULL);
     }
     free(tmp);
     return NULL;
@@ -846,6 +861,17 @@ void live_set_clock(live *l, double ppm) { pthread_mutex_lock(&l->omx); l->own_p
 void live_set_nr(live *l, int on) { atomic_store(&l->nr, on); }
 void live_stop(live *l) { atomic_store(&l->stop_req, 1); }
 void live_reset(live *l) { atomic_store(&l->reset_req, 1); }
+
+long live_backlog(live *l)
+{
+    pthread_mutex_lock(&l->rmx); long b = (long)(l->wr - l->rd); pthread_mutex_unlock(&l->rmx);
+    return b;
+}
+
+void live_set_file_clock(live *l, double t0)
+{
+    pthread_mutex_lock(&l->omx); l->file_t0 = t0; pthread_mutex_unlock(&l->omx);
+}
 
 void live_set_force(live *l, const sstv_mode *m)
 {

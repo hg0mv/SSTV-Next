@@ -23,9 +23,17 @@ void  audio_set_channel(int ch);
 /* Starts (or restarts) capture from an ALSA device. status gets a message. */
 int   audio_start(const char *device, unsigned rate, audio_cb cb, void *user,
                   char *status, size_t ns);
-/* Feeds a WAV file instead of a sound card, at 'speed' x real time. */
+/* Feeds a WAV file instead of a sound card, at 'speed' x real time (0: as fast as the
+   callback returns - it holds the feed back while the receiver is busy). Any PCM/float
+   WAV, any sample rate (resampled to 'rate'), the input channel setting applies.
+   Loading runs in the feeding thread: see audio_file_state(). After the end the feed
+   goes on with silence. */
 int   audio_start_file(const char *path, unsigned rate, double speed, audio_cb cb, void *user,
                        char *status, size_t ns);
+enum { AF_NONE = 0, AF_LOADING, AF_PLAYING, AF_ERROR };
+/* AF_* of the WAV input; pos = samples fed so far (silence after the end counted too),
+   len = samples in the file (0 while loading) */
+int   audio_file_state(long *pos, long *len);
 void  audio_stop(void);
 float audio_level(void);                           /* RMS of the last block, 0..1 */
 int   audio_running(void);

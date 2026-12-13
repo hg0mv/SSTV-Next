@@ -15,6 +15,7 @@ sstv_next \- SSTV transceiver for analog and digital (HamDRM) slow-scan televisi
 .IR speed ]]
 .RB [ \-x
 .IR tx.wav ]
+.RI [ recording.wav ]
 .SH DESCRIPTION
 .B sstv_next
 receives and transmits slow-scan television pictures through the sound card.
@@ -59,6 +60,11 @@ Test: playback speed of
 .TP
 .BI \-x " file.wav"
 Test: transmit into a WAV file instead of the sound card.
+.TP
+.I recording.wav
+Decode a recording at start, as fast as possible, as
+.B Audio input > Decode WAV file...
+does: the pictures go to the gallery, then the saved sound card is opened.
 .SH FILES
 .TP
 .I ~/.config/sstvnext/config

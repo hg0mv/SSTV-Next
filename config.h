@@ -13,6 +13,7 @@ typedef struct {
     int  in_ch;             /* input channel: 0 both (mono), 1 left, 2 right */
     char rx_dir[256];       /* received images are saved here */
     char tx_dir[256];       /* images offered for transmission */
+    char wav_dir[256];      /* where "Decode WAV file..." opened a recording last ("" = home) */
     char overlay[64];       /* text put on the TX image, %M = my call */
     char tx_mode[16];       /* mode id, e.g. "s2" */
     char rx_mode[16];       /* "auto" or a mode id (receive without VIS) */
