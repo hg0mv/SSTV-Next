@@ -13,6 +13,12 @@ simulated channels; on-air reports are welcome.
 
 ![Main window](sstv_next_main_window.png)
 
+**How SSTV Next is made:** HG0MV designs the program and tests it on the air. Much of the
+code is written by an AI coding assistant (Anthropic's Claude) under his direction; the
+commits show it as co-author. Every change is checked with simulated and recorded signals
+and by testers in real QSOs. The full source is here under the GPLv3, so anyone can review
+it.
+
 ## Features
 
 - **Analog SSTV, 29 modes**: Robot (colour, and B/W 8 s, 12 s, 24 s, 36 s), Scottie, Martin, PD, Wraase, Pasokon, FAX480.
