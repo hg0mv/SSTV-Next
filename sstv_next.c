@@ -1538,6 +1538,7 @@ static const char *wav_label(void)
 {
     static char l[64];
     long pos, len; int st = audio_file_state(&pos, &len);
+    if (!atomic_load(&wav_fast)) return "Test WAV input";     /* -f: paced like a sound card */
     if (st == AF_LOADING) return "Loading WAV file...";
     if (wav_phase || (len > 0 && pos >= len)) return "WAV file: finishing";
     if (len > 0) { snprintf(l, sizeof l, "Decoding WAV file %d%%", (int)(100.0 * pos / len)); return l; }
