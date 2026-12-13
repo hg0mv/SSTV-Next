@@ -39,8 +39,11 @@ static void *the_user = NULL;
 /* file source */
 static float *file_buf = NULL;
 static long file_n = 0;
-static double file_speed = 1.0;
+static double file_speed = 1.0;              /* 0: as fast as the receiver takes it */
 static unsigned file_rate = 11025;
+static char file_path[512];
+static atomic_int file_state;                /* AF_* (audio.h) */
+static atomic_long file_pos, file_len;
 
 static void nap(long ns) { struct timespec ts = { ns / 1000000000L, ns % 1000000000L }; nanosleep(&ts, NULL); }
 
@@ -235,24 +238,80 @@ static void *capture_worker(void *unused)
 
 #endif
 
+/* WAV -> mono float at file_rate: read, low-pass (when it comes down) and resample */
+static int file_load(void)
+{
+    double fs; long n;
+    float *x = wav_read_ch(file_path, &fs, &n, in_chan);
+    if (!x || n < 1 || fs < 1000) { free(x); return -1; }
+    const unsigned rate = file_rate;
+    long m = (long)((double)n * rate / fs);
+    float *y = malloc((size_t)(m > 0 ? m : 1) * sizeof(float));
+    if (!y) { free(x); return -1; }
+    double *h = NULL, sum = 0; int N = 1, M = 0;
+    if (fs > rate * 1.01) {
+        /* anti-alias low-pass (Blackman windowed sinc, 0.45 * new rate), worked out only
+           at the input samples the resampler uses */
+        N = (int)(fs / rate * 32) | 1; M = N - 1;
+        double fc = 0.45 * rate / fs;
+        h = malloc((size_t)N * sizeof(double));
+        if (!h) { free(x); free(y); return -1; }
+        for (int i = 0; i < N; i++) {
+            double k = i - M / 2.0;
+            h[i] = (k == 0 ? 2 * fc : sin(2 * M_PI * fc * k) / (M_PI * k)) *
+                   (0.42 - 0.5 * cos(2 * M_PI * i / M) + 0.08 * cos(4 * M_PI * i / M));
+            sum += h[i];
+        }
+    }
+    for (long i = 0; i < m; i++) {
+        if (!(i & 0xffff) && !atomic_load(&audio_run)) { free(h); free(x); free(y); return -2; }
+        double s = i * fs / rate; long k = (long)s; double fr = s - k, v[2];
+        for (int q = 0; q < 2; q++) {
+            long c = k + q < n ? k + q : n - 1;
+            if (!h) { v[q] = x[c]; continue; }
+            double acc = 0;
+            for (int j = 0; j < N; j++) { long t = c + j - M / 2; if (t >= 0 && t < n) acc += h[j] * x[t]; }
+            v[q] = acc / sum;
+        }
+        y[i] = (float)(v[0] * (1 - fr) + v[1] * fr);
+    }
+    free(h); free(x);
+    file_buf = y; file_n = m;
+    atomic_store(&file_len, m);
+    return 0;
+}
+
 static void *file_worker(void *unused)
 {
     (void)unused;
+    int r = file_load();
+    if (r) { atomic_store(&file_state, r == -1 ? AF_ERROR : AF_NONE); return NULL; }
+    atomic_store(&file_state, AF_PLAYING);
     const int blk = 512;
     struct timespec t0; clock_gettime(CLOCK_MONOTONIC, &t0);
     long pos = 0;
     while (atomic_load(&audio_run)) {
-        /* pace: pos samples should have been delivered by now */
-        struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
-        double el = (t.tv_sec - t0.tv_sec) + (t.tv_nsec - t0.tv_nsec) * 1e-9;
-        long due = (long)(el * file_rate * file_speed);
-        if (pos >= due) { nap(5000000); continue; }
+        if (file_speed > 0) {
+            /* pace: pos samples should have been delivered by now */
+            struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
+            double el = (t.tv_sec - t0.tv_sec) + (t.tv_nsec - t0.tv_nsec) * 1e-9;
+            long due = (long)(el * file_rate * file_speed);
+            if (pos >= due) { nap(5000000); continue; }
+        }   /* else the callback holds us back while the receiver is busy */
         float tmp[512];
         for (int i = 0; i < blk; i++, pos++)
             tmp[i] = pos < file_n ? file_buf[pos] : 0.0f;   /* silence after the end */
         deliver(tmp, blk);
+        atomic_store(&file_pos, pos);
     }
     return NULL;
+}
+
+int audio_file_state(long *pos, long *len)
+{
+    if (pos) *pos = atomic_load(&file_pos);
+    if (len) *len = atomic_load(&file_len);
+    return atomic_load(&file_state);
 }
 
 static void stop_thread(void)
@@ -280,6 +339,7 @@ void audio_stop(void)
 #endif
     pthread_mutex_unlock(&pcm_mutex);
     free(file_buf); file_buf = NULL; file_n = 0;
+    atomic_store(&file_state, AF_NONE); atomic_store(&file_pos, 0); atomic_store(&file_len, 0);
 }
 
 int audio_running(void) { return atomic_load(&audio_thread_up); }
@@ -364,43 +424,18 @@ int audio_start_file(const char *path, unsigned rate, double speed, audio_cb cb,
 {
     audio_stop();
     the_cb = cb; the_user = user;
-    double fs; long n;
-    float *x = wav_read_ch(path, &fs, &n, in_chan);
-    if (!x) { snprintf(status, ns, "Cannot read %.100s", path); return -1; }
-    if (fs > rate * 1.01) {
-        /* anti-alias low-pass (Blackman windowed sinc, 0.45 * new rate) before decimating */
-        int N = (int)(fs / rate * 32) | 1, M = N - 1;
-        double fc = 0.45 * rate / fs, *h = malloc((size_t)N * sizeof(double)), sum = 0;
-        for (int i = 0; i < N; i++) {
-            double k = i - M / 2.0;
-            h[i] = (k == 0 ? 2 * fc : sin(2 * M_PI * fc * k) / (M_PI * k)) *
-                   (0.42 - 0.5 * cos(2 * M_PI * i / M) + 0.08 * cos(4 * M_PI * i / M));
-            sum += h[i];
-        }
-        float *y = malloc((size_t)n * sizeof(float));
-        for (long i = 0; i < n; i++) {
-            double acc = 0;
-            for (int j = 0; j < N; j++) { long t = i + j - M / 2; if (t >= 0 && t < n) acc += h[j] * x[t]; }
-            y[i] = (float)(acc / sum);
-        }
-        free(h); free(x); x = y;
-    }
-    /* linear resampling to the working rate */
-    long m = (long)((double)n * rate / fs);
-    file_buf = malloc((size_t)(m > 0 ? m : 1) * sizeof(float));
-    for (long i = 0; i < m; i++) {
-        double s = i * fs / rate; long k = (long)s; double fr = s - k;
-        file_buf[i] = (float)(k + 1 < n ? x[k] * (1 - fr) + x[k + 1] * fr : x[n - 1]);
-    }
-    free(x);
-    file_n = m; file_rate = rate; file_speed = speed > 0 ? speed : 1;
+    snprintf(file_path, sizeof file_path, "%s", path);
+    file_rate = rate; file_speed = speed > 0 ? speed : 0;
+    atomic_store(&file_state, AF_LOADING);
     atomic_store(&audio_run, 1);
     if (pthread_create(&audio_thread, NULL, file_worker, NULL) != 0) {
         snprintf(status, ns, "Audio: cannot start thread"); audio_stop(); return -1;
     }
     atomic_store(&audio_thread_up, 1);
-    const char *b = strrchr(path, '/');
-    snprintf(status, ns, "Test input: %.70s (%.0fx speed)", b ? b + 1 : path, file_speed);
+    const char *b = strrchr(path, '/'), *bw = strrchr(path, '\\');
+    if (bw && (!b || bw > b)) b = bw;
+    if (file_speed > 0) snprintf(status, ns, "Test input: %.70s (%.0fx speed)", b ? b + 1 : path, file_speed);
+    else snprintf(status, ns, "WAV file: %.70s", b ? b + 1 : path);
     return 0;
 }
 

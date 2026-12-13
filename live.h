@@ -54,6 +54,10 @@ void  live_set_force(live *l, const sstv_mode *m);    /* NULL: VIS only */
 void  live_set_dir(live *l, const char *save_dir);
 void  live_stop(live *l);                             /* finish + save now */
 void  live_reset(live *l);                            /* new audio stream */
+long  live_backlog(live *l);                          /* samples pushed but not yet taken */
+/* WAV recording as input: picture times (file names) come from the recording, t0 = its
+   start (Unix time) counted from the next live_reset(); 0: the clock again */
+void  live_set_file_clock(live *l, double t0);
 
 /* Copies the current image if it changed since *gen. Returns 1 if *img was set
  * (caller frees it). The status is always filled in. */

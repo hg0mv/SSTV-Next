@@ -47,6 +47,13 @@ Where the files are
 
 Using the program is the same as on Linux (see README.md).
 
+Decoding a recording
+--------------------
+  Audio input > Decode WAV file... (at the bottom of the menu) opens a WAV recording and
+  decodes it fast, as if it came from the radio: any sample rate, mono or stereo (Channel:
+  Both / Left / Right), all modes and digital SSTV. The pictures appear in the gallery.
+  You can also drop a WAV file on sstv_next.exe (or its shortcut) to decode it at start.
+
 Contents
 --------
   sstv_next.exe            the program

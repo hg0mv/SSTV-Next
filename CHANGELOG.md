@@ -54,6 +54,16 @@
   `libssl-dev`); Windows: SChannel, the TLS built into Windows, so no extra DLL. Plain FTP
   works as before; the error messages hint at the right choice (e.g. a server that demands
   TLS, or implicit FTPS on the port).
+- **Decode WAV file...**: at the bottom of the *Audio input* menu. A recording (any sample
+  rate, 8/16/24/32-bit or float, mono or stereo - the *Channel* setting picks the side) goes
+  through the same receiver as the sound card: all analog modes, the narrow ones and HamDRM,
+  saved to the gallery and combined as usual, as fast as the computer can do it (an hour of
+  recording in a few minutes). The pictures are named after the time in the recording (file
+  time minus its length), are not uploaded by FTP and do not teach the sound card clock.
+  The button shows the progress; afterwards the sound card in use before is opened again and
+  the log bar says how many pictures were found. File dialog: Windows' own; on Linux zenity
+  or kdialog. A WAV file given as the only argument (or dropped on the program's icon) is
+  decoded the same way at start.
 
 ### Changed
 - **Clearer first start**: without an audio input the status, the empty picture area and the
@@ -62,6 +72,8 @@
 - Transmit panel: the full file name of the picture is shown under the preview (with the
   folder), the row above shows "Picture 1 of 3". The version is no longer repeated in the
   status bar.
+- The receiver works through a backlog of sound in steps of at most 93 ms, as with live
+  sound (before: all at once), so a stalled moment or a fast WAV input decodes the same.
 
 ## 1.0 (2026-12-10) - the first stable release
 
