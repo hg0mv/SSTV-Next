@@ -10,6 +10,7 @@
 #include <alsa/asoundlib.h>
 #endif
 #include <pthread.h>
+#include <errno.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -171,10 +172,42 @@ static void *capture_worker(void *unused)
 /* "default" + every PCM device of every card that can capture (or play back):
    plughw:N,D (plug: rate/channel conversion). An HDMI output has no capture, a
    webcam microphone no playback, so each list holds only what can work. */
+/* a PCM name the ALSA configuration defines (e.g. "pipewire", "pulse") */
+static int pcm_defined(const char *name)
+{
+    void **hints = NULL; int found = 0;
+    if (snd_device_name_hint(-1, "pcm", &hints) < 0 || !hints) return 0;
+    for (void **h = hints; *h && !found; h++) {
+        char *nm = snd_device_name_get_hint(*h, "NAME");
+        if (nm && !strcmp(nm, name)) found = 1;
+        free(nm);
+    }
+    snd_device_name_free_hint(hints);
+    return found;
+}
+/* Open without waiting: a hw/plughw device that PipeWire or another program holds
+   would otherwise block in snd_pcm_open until it is freed - the window froze. */
+static int pcm_open_now(snd_pcm_t **p, const char *device, snd_pcm_stream_t stream)
+{
+    int rc = snd_pcm_open(p, device, stream, SND_PCM_NONBLOCK);
+    if (rc < 0) return rc;
+    snd_pcm_nonblock(*p, 0);                         /* reads and writes do wait */
+    return 0;
+}
+static void pcm_open_error(char *o, size_t n, const char *what, const char *device, int rc)
+{
+    if (rc == -EBUSY || rc == -EAGAIN)
+        snprintf(o, n, "%s: %.40s is busy (used by PipeWire or another program) - choose \"pipewire\" or \"default\"", what, device);
+    else snprintf(o, n, "%s open failed on %.40s: %.60s", what, device, snd_strerror(rc));
+}
+
 static int list_pcm(char devs[][128], int max, snd_pcm_stream_t stream)
 {
     int n = 0;
     snprintf(devs[n++], 128, "default");
+    /* the sound server's own ALSA devices: work while it holds the cards */
+    if (pcm_defined("pipewire")) snprintf(devs[n++], 128, "pipewire");
+    else if (pcm_defined("pulse")) snprintf(devs[n++], 128, "pulse");
     int card = -1;
     while (snd_card_next(&card) == 0 && card >= 0 && n < max) {
         char hw[16]; snprintf(hw, sizeof hw, "hw:%d", card);
@@ -384,8 +417,8 @@ int audio_start(const char *device, unsigned rate, audio_cb cb, void *user, char
     audio_stop();
     the_cb = cb; the_user = user;
     snd_pcm_t *p = NULL;
-    int rc = snd_pcm_open(&p, device, SND_PCM_STREAM_CAPTURE, 0);
-    if (rc < 0) { snprintf(status, ns, "Audio open failed: %.80s", snd_strerror(rc)); return -1; }
+    int rc = pcm_open_now(&p, device, SND_PCM_STREAM_CAPTURE);
+    if (rc < 0) { pcm_open_error(status, ns, "Audio", device, rc); return -1; }
     snd_pcm_hw_params_t *params;
     snd_pcm_hw_params_alloca(&params);
     snd_pcm_hw_params_any(p, params);
@@ -441,6 +474,23 @@ int audio_start_file(const char *path, unsigned rate, double speed, audio_cb cb,
 
 /* ---------------------------------------------------------------- TX --- */
 
+#ifndef _WIN32
+/* The playback stream stays open between transmissions: with PipeWire a new stream for
+   every transmission went back to the default output (the speakers) after it had been
+   moved to the radio's sound card in pavucontrol. */
+static pthread_mutex_t keep_mx = PTHREAD_MUTEX_INITIALIZER;
+static snd_pcm_t *keep_pcm;
+static char keep_dev[128];
+#endif
+void audio_out_release(void)
+{
+#ifndef _WIN32
+    pthread_mutex_lock(&keep_mx);
+    if (keep_pcm) { snd_pcm_close(keep_pcm); keep_pcm = NULL; }
+    pthread_mutex_unlock(&keep_mx);
+#endif
+}
+
 struct audio_out {
 #ifdef _WIN32
     HWAVEOUT wo;
@@ -450,6 +500,7 @@ struct audio_out {
     int next;
 #else
     snd_pcm_t *pcm;
+    char dev[128];
 #endif
     char  *wav_path;
     float *buf;           /* WAV mode: collected samples */
@@ -472,8 +523,19 @@ audio_out *audio_out_open(const char *device, const char *wav_path, unsigned rat
     for (int i = 0; i < WBUFS; i++) { o->hdr[i].lpData = (LPSTR)o->buf16[i]; o->hdr[i].dwFlags = WHDR_DONE; }
     return o;
 #else
-    int rc = snd_pcm_open(&o->pcm, device, SND_PCM_STREAM_PLAYBACK, 0);
-    if (rc < 0) { snprintf(err, ne, "TX: playback open failed: %.80s", snd_strerror(rc)); free(o); return NULL; }
+    snprintf(o->dev, sizeof o->dev, "%s", device);
+    pthread_mutex_lock(&keep_mx);
+    if (keep_pcm && !strcmp(keep_dev, device)) {     /* the same stream as last time */
+        o->pcm = keep_pcm; keep_pcm = NULL;
+        pthread_mutex_unlock(&keep_mx);
+        if (snd_pcm_prepare(o->pcm) >= 0) return o;
+        snd_pcm_close(o->pcm);
+    } else {
+        if (keep_pcm) { snd_pcm_close(keep_pcm); keep_pcm = NULL; }   /* another device now */
+        pthread_mutex_unlock(&keep_mx);
+    }
+    int rc = pcm_open_now(&o->pcm, device, SND_PCM_STREAM_PLAYBACK);
+    if (rc < 0) { pcm_open_error(err, ne, "TX", device, rc); free(o); return NULL; }
     snd_pcm_hw_params_t *params;
     snd_pcm_hw_params_alloca(&params);
     snd_pcm_hw_params_any(o->pcm, params);
@@ -565,7 +627,10 @@ void audio_out_close(audio_out *o, int drain)
         CloseHandle(o->ev);
 #else
         if (drain) snd_pcm_drain(o->pcm); else snd_pcm_drop(o->pcm);
-        snd_pcm_close(o->pcm);
+        pthread_mutex_lock(&keep_mx);                /* kept for the next transmission */
+        if (keep_pcm) snd_pcm_close(keep_pcm);
+        keep_pcm = o->pcm; snprintf(keep_dev, sizeof keep_dev, "%s", o->dev);
+        pthread_mutex_unlock(&keep_mx);
 #endif
     }
     free(o);

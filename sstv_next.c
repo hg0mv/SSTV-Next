@@ -840,10 +840,11 @@ static void on_audio(const float *x, int n, void *u)
 static void audio_select(int idx)
 {
     audio_device_selected = idx;
-    if (audio_start(audio_devices[idx], AUDIO_RATE, on_audio, NULL, audio_status, sizeof audio_status) == 0) {
-        snprintf(cfg.audio, sizeof cfg.audio, "%s", audio_devices[idx]);
-        config_save();
-    }
+    /* the choice is kept even if the device cannot be opened now (busy, unplugged):
+       the status says why, and the next start tries it again */
+    audio_start(audio_devices[idx], AUDIO_RATE, on_audio, NULL, audio_status, sizeof audio_status);
+    snprintf(cfg.audio, sizeof cfg.audio, "%s", audio_devices[idx]);
+    config_save();
     live_reset(lv);
 }
 
@@ -4113,6 +4114,7 @@ int main(int argc, char **argv)
         nanosleep(&pause, NULL);
     }
     tx_shutdown();                                   /* releases the PTT first */
+    audio_out_release();
     cam_stop();
     audio_stop();
     live_free(lv);

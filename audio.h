@@ -44,6 +44,7 @@ int   audio_running(void);
 typedef struct audio_out audio_out;
 audio_out *audio_out_open(const char *device, const char *wav_path, unsigned rate, char *err, size_t ne);
 int        audio_out_write(audio_out *o, const float *x, int n);   /* 0 = ok */
-void       audio_out_close(audio_out *o, int drain);
+void       audio_out_close(audio_out *o, int drain);   /* Linux: the stream is kept open for the next one */
+void       audio_out_release(void);                    /* close the kept stream (at exit) */
 
 #endif
