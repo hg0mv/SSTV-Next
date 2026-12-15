@@ -47,6 +47,7 @@ typedef struct {
     int  wf_speed;                             /* waterfall: 0 slow, 1 normal, 2 fast */
     int  wf_big;                               /* big waterfall in the picture area while idle */
     int  wf_range;                             /* waterfall contrast: 0 strong (24 dB), 1 normal (36), 2 soft (48) */
+    int  light;                                /* light theme */
     int  cal_local;                            /* contest calendar and spot times in local time (default UTC) */
     int  bottom_tab;                           /* the box under the pictures: 0 events, 1 spots */
     double tx_db;                              /* TX audio level, dB: 0 = normal (half of full scale), -40..+6 */

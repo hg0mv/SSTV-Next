@@ -67,7 +67,8 @@
 #define SPEC_RING 4096
 #define TX_LIMIT_EXTRA 20       /* s: automatic stop beyond the mode's length */
 
-typedef struct { col_t bg, panel, panel2, grid, text, muted, green, cyan, blue, yellow, red, black, accent, accent2, tx, inset, hi; } Palette;
+typedef struct { col_t bg, panel, panel2, grid, text, muted, green, cyan, blue, yellow, red, black, accent, accent2, tx, inset, hi,
+                 border, menu, menuline, hdr0, hdr1, btn0, btn1, title, callbg, calltext, warnbg, supbg, suptext; } Palette;
 static Display *dpy;
 static Window win;
 static GC gc;
@@ -259,6 +260,21 @@ static void tx_mode_set(int i)
 static col_t rgb(unsigned r, unsigned g, unsigned b) { return RGB(r, g, b); }
 static void init_palette(void)
 {
+    if (cfg.light) {
+        /* light theme (the header button between the state and Support): for a bright room or daylight */
+        c.bg = RGB(238, 241, 245);  c.panel = RGB(255, 255, 255); c.panel2 = RGB(232, 236, 241);
+        c.grid = RGB(200, 208, 217); c.text = RGB(31, 35, 40);    c.muted = RGB(87, 96, 106);
+        c.green = RGB(26, 127, 55);  c.cyan = RGB(9, 105, 218);   c.blue = RGB(9, 105, 218);
+        c.yellow = RGB(154, 103, 0); c.red = RGB(207, 34, 46);    c.black = RGB(1, 4, 9);
+        c.accent = RGB(9, 105, 218); c.accent2 = RGB(13, 140, 128); c.tx = RGB(188, 76, 0);
+        c.inset = RGB(246, 248, 250); c.hi = RGB(221, 228, 236);
+        c.border = RGB(208, 215, 222); c.menu = RGB(255, 255, 255); c.menuline = RGB(190, 198, 207);
+        c.hdr0 = RGB(250, 251, 252); c.hdr1 = RGB(236, 240, 244);
+        c.btn0 = RGB(246, 248, 250); c.btn1 = RGB(231, 235, 240); c.title = RGB(36, 41, 47);
+        c.callbg = RGB(218, 251, 225); c.calltext = RGB(26, 127, 55); c.warnbg = RGB(255, 244, 205);
+        c.supbg = RGB(255, 235, 241); c.suptext = RGB(191, 57, 98);
+        return;
+    }
     /* dark theme: deep blue-grey surfaces, blue accent for controls, teal for receive, orange/red for transmit */
     c.bg = RGB(13, 17, 23);     c.panel = RGB(22, 27, 34);   c.panel2 = RGB(33, 39, 48);
     c.grid = RGB(48, 56, 68);   c.text = RGB(230, 237, 243); c.muted = RGB(178, 187, 197);
@@ -266,6 +282,11 @@ static void init_palette(void)
     c.yellow = RGB(242, 204, 96); c.red = RGB(248, 81, 73);  c.black = RGB(1, 4, 9);
     c.accent = RGB(47, 129, 247); c.accent2 = RGB(45, 212, 191); c.tx = RGB(240, 136, 62);
     c.inset = RGB(10, 13, 18);  c.hi = RGB(52, 61, 74);
+    c.border = RGB(38, 45, 55); c.menu = RGB(28, 33, 41); c.menuline = RGB(60, 70, 84);
+    c.hdr0 = RGB(26, 32, 41); c.hdr1 = RGB(17, 21, 28);
+    c.btn0 = RGB(41, 48, 59); c.btn1 = RGB(31, 37, 46); c.title = RGB(201, 209, 217);
+    c.callbg = RGB(18, 52, 32); c.calltext = RGB(126, 231, 135); c.warnbg = RGB(56, 46, 16);
+    c.supbg = RGB(58, 24, 36); c.suptext = RGB(255, 182, 202);
 }
 /* Drawing goes into ui.c's framebuffer. begin_buf()/end_buf() mark a region that is
  * sent to the window in one piece (no flicker); drawing is clipped to it. */
@@ -290,7 +311,7 @@ static void flush_ui(void) { ui_flush(); }
 /* a small corner mark: this button has more on a right click */
 static void menu_mark(int x, int y, int w, int h, int active)
 {
-    col_t m = active ? RGB(210, 228, 255) : RGB(139, 148, 158);
+    col_t m = active ? RGB(210, 228, 255) : c.muted;
     for (int j = 0; j < 5; j++) ui_fill_a(x + w - 4 - j, y + h - 8 + j, j + 1, 1, m, 0.9);
 }
 static void button(int x, int y, int w, int h, const char *s, int active)
@@ -300,7 +321,7 @@ static void button(int x, int y, int w, int h, const char *s, int active)
         ui_rrect_grad(x, y, w, h + 1, r, RGB(56, 139, 253), RGB(31, 106, 222));
         ui_rrect_line(x, y, w, h + 1, r, RGB(121, 184, 255), 0.55);
     } else {
-        ui_rrect_grad(x, y, w, h + 1, r, RGB(41, 48, 59), RGB(31, 37, 46));
+        ui_rrect_grad(x, y, w, h + 1, r, c.btn0, c.btn1);
         ui_rrect_line(x, y, w, h + 1, r, c.grid, 1);
         ui_fill_a(x + r, y + 1, w - 2 * r, 1, RGB(255, 255, 255), 0.06);     /* top light edge */
     }
@@ -421,10 +442,10 @@ static void panel(int x, int y, int w, int h, const char *title, col_t accent)
 {
     fill(x, y, w, h, c.bg);
     ui_rrect(x, y, w, h, 10, c.panel, 1);
-    ui_rrect_line(x, y, w, h, 10, RGB(38, 45, 55), 1);
+    ui_rrect_line(x, y, w, h, 10, c.border, 1);
     if (title) {
         ui_rrect(x + 12, y + 9, 3, 13, 1, accent, 1);
-        ui_text(F_SMALLB, x + 21, y + 20, title, RGB(201, 209, 217));
+        ui_text(F_SMALLB, x + 21, y + 20, title, c.title);
     }
 }
 /* small rounded label */
@@ -969,7 +990,7 @@ static void draw_picture(void)
     begin_buf(LX, LY, LPW, ph);
     fill(LX, LY, LPW, ph, c.bg);
     ui_rrect(LX, LY, LPW, ph, 10, c.inset, 1);
-    ui_rrect_line(LX, LY, LPW, ph, 10, RGB(38, 45, 55), 1);
+    ui_rrect_line(LX, LY, LPW, ph, 10, c.border, 1);
     const image *im = view_img ? view_img : rx_img;
     if (wf_big_shown()) { wf_big_draw(ph); im = NULL; }
     else if (im) {
@@ -1905,7 +1926,7 @@ static void log_box(int idx, int x, int y, int w, int h)
     begin_buf(8, ly - 4, width - 16, LB_H + 8);
     fill(8, ly - 4, width - 16, LB_H + 8, c.bg);
     ui_rrect(8, ly - 4, width - 16, LB_H + 8, 9, c.panel, 1);
-    ui_rrect_line(8, ly - 4, width - 16, LB_H + 8, 9, RGB(38, 45, 55), 1);
+    ui_rrect_line(8, ly - 4, width - 16, LB_H + 8, 9, c.border, 1);
     ui_text(F_SMALL, 16, ty, "Call", c.muted); log_box(0, 44, ly, 104, LB_H);
     ui_text(F_SMALL, 158, ty, "S", c.muted);   log_box(1, 170, ly, 40, LB_H);
     ui_text(F_SMALL, 218, ty, "R", c.muted);   log_box(2, 230, ly, 40, LB_H);
@@ -2020,8 +2041,8 @@ static void dialog_frame(int x, int y, int w, int h, const char *title, const ch
 {
     dlg_x = x; dlg_y = y; dlg_w = w; dlg_h = h;
     if (!dlg_partial) ui_shadow(x, y, w, h, 12, 26, 0.55);   /* the shadow is already there */
-    ui_rrect(x, y, w, h, 12, RGB(28, 33, 41), 1);
-    ui_rrect_line(x, y, w, h, 12, RGB(60, 70, 84), 1);
+    ui_rrect(x, y, w, h, 12, c.menu, 1);
+    ui_rrect_line(x, y, w, h, 12, c.menuline, 1);
     ui_text(F_TITLE, x + 20, y + 27, title, c.text);
     if (hint) ui_text(F_SMALL, x + w - 20 - ui_text_w(F_SMALL, hint), y + 26, hint, c.muted);
     ui_fill_a(x + 1, y + 38, w - 2, 1, RGB(255, 255, 255), 0.06);
@@ -2102,8 +2123,8 @@ static void draw_rig_dialog(void)
     if (rig_port_menu) {   /* the serial ports found, over the dialog above the Port field */
         int n = port_menu_n(), my = dy + port_menu_y(), mw = 560;
         ui_shadow(dx + 60, my, mw, n * 22 + 10, 8, 16, 0.5);
-        ui_rrect(dx + 60, my, mw, n * 22 + 10, 8, RGB(28, 33, 41), 1);
-        ui_rrect_line(dx + 60, my, mw, n * 22 + 10, 8, RGB(60, 70, 84), 1);
+        ui_rrect(dx + 60, my, mw, n * 22 + 10, 8, c.menu, 1);
+        ui_rrect_line(dx + 60, my, mw, n * 22 + 10, 8, c.menuline, 1);
         for (int i = 0; i < n; i++) {
             int on = !strcmp(rig_ports[i], rig_port_menu == 2 ? cfg_ptt_dev : cfg_port), yy = my + 5 + i * 22;
             if (on) ui_rrect(dx + 64, yy, mw - 8, 22, 5, c.blue, 1);
@@ -2710,11 +2731,11 @@ static void draw_channel_row(void)
 {
     int y = CH_ROW_Y(audio_device_count);
     static const char *lab[3] = {"Both", "Left", "Right"};
-    ui_line(112, y - 4, 406, y - 4, RGB(60, 70, 84), 1);
+    ui_line(112, y - 4, 406, y - 4, c.menuline, 1);
     ui_text(F_SMALL, 118, y + 19, "Channel", c.muted);
     for (int i = 0; i < 3; i++) button(186 + i * 74, y + 2, 68, 24, lab[i], cfg.in_ch == i);
     int wy = WAV_ROW_Y(audio_device_count);
-    ui_line(112, wy - 4, 406, wy - 4, RGB(60, 70, 84), 1);
+    ui_line(112, wy - 4, 406, wy - 4, c.menuline, 1);
     button(118, wy + 2, 288, 26, test_wav[0] ? "Stop decoding the recording" : "Decode recording (WAV, MP3)...", 0);
 }
 
@@ -2746,9 +2767,9 @@ static void draw_audio_menu_overlay(void)
     if (!audio_menu) return;
     int menu_h = audio_menu_h(), menu_w = 2 * AM_COLW + 8;
     ui_shadow(AM_X, 78, menu_w, menu_h, 8, 16, 0.5);
-    ui_rrect(AM_X, 78, menu_w, menu_h, 8, RGB(28, 33, 41), 1);
-    ui_rrect_line(AM_X, 78, menu_w, menu_h, 8, RGB(60, 70, 84), 1);
-    ui_line(AM_OX - 4, 86, AM_OX - 4, 78 + menu_h - 8, RGB(60, 70, 84), 1);
+    ui_rrect(AM_X, 78, menu_w, menu_h, 8, c.menu, 1);
+    ui_rrect_line(AM_X, 78, menu_w, menu_h, 8, c.menuline, 1);
+    ui_line(AM_OX - 4, 86, AM_OX - 4, 78 + menu_h - 8, c.menuline, 1);
     ui_text(F_SMALLB, AM_X + 14, 100, "INPUT (RX)", c.muted);
     ui_text(F_SMALLB, AM_OX + 14, 100, "OUTPUT (TX)", c.muted);
     char lab[200];
@@ -2958,8 +2979,8 @@ static void draw_mode_menu(void)
     if (!mode_menu) return;
     int x = mm_x(), y = mm_y(), w = mm_w(), h = mm_h();
     ui_shadow(x, y, w, h, 8, 16, 0.5);
-    ui_rrect(x, y, w, h, 8, RGB(28, 33, 41), 1);
-    ui_rrect_line(x, y, w, h, 8, RGB(60, 70, 84), 1);
+    ui_rrect(x, y, w, h, 8, c.menu, 1);
+    ui_rrect_line(x, y, w, h, 8, c.menuline, 1);
     ui_text(F_SMALL, x + 12, y + 20, mode_menu == 1 ? "Receive mode" : "Transmit mode", c.muted);
     int cur = mm_current();
     for (int k = 0; k < mm_n(); k++) {
@@ -2993,8 +3014,8 @@ static void draw_gal_menu(void)
     if (!gal_menu || gal_menu > ngal) return;
     int x = gal_menu_x, y = gal_menu_y;
     ui_shadow(x, y, GM_W, GM_H, 8, 16, 0.5);
-    ui_rrect(x, y, GM_W, GM_H, 8, RGB(28, 33, 41), 1);
-    ui_rrect_line(x, y, GM_W, GM_H, 8, RGB(60, 70, 84), 1);
+    ui_rrect(x, y, GM_W, GM_H, 8, c.menu, 1);
+    ui_rrect_line(x, y, GM_W, GM_H, 8, c.menuline, 1);
     const char *b = strrchr(gal[gal_menu - 1].path, '/');
     ui_text_fit(F_SMALL, x + 12, y + 20, b ? b + 1 : gal[gal_menu - 1].path, c.muted, GM_W - 24);
     ui_text(F_REG, x + 16, y + 50, "View", c.text);
@@ -3027,8 +3048,8 @@ static void draw_scan_menu(void)
     if (!scan_menu) return;
     int x = 900, y = 78, w = 190, h = NSCAN * 25 + 34 + SCAN_MODE_H;
     ui_shadow(x, y, w, h, 8, 16, 0.5);
-    ui_rrect(x, y, w, h, 8, RGB(28, 33, 41), 1);
-    ui_rrect_line(x, y, w, h, 8, RGB(60, 70, 84), 1);
+    ui_rrect(x, y, w, h, 8, c.menu, 1);
+    ui_rrect_line(x, y, w, h, 8, c.menuline, 1);
     ui_text(F_SMALL, x + 12, y + 20, "Frequencies to scan", c.muted);
     for (int i = 0; i < NSCAN; i++) {
         int on = (cfg.scan_on >> i) & 1, yy = y + 28 + i * 25;
@@ -3052,12 +3073,12 @@ static int hdr_status_x(void) { return 44 + ui_text_w(F_TITLE, "SSTV Next") + 16
 static void draw_status_bar(void)
 {
     int x0 = hdr_status_x(), sx, sw; support_rect(&sx, &sw);
-    int w = sx - 12 - x0; if (w < 120) return;
+    int w = sx - 30 - 12 - x0; if (w < 120) return;      /* (the theme button before Support) */
     begin_buf(x0, 0, w, 36);
-    for (int j = 0; j < 36; j++) ui_fill(x0, j, w, 1, ui_mix(RGB(26, 32, 41), RGB(17, 21, 28), j / 35.0));
+    for (int j = 0; j < 36; j++) ui_fill(x0, j, w, 1, ui_mix(c.hdr0, c.hdr1, j / 35.0));
     int ok = audio_ok(), aw = w * 45 / 100;
     ui_circle(x0 + 6, 18, 4, ok ? c.green : c.yellow, 1);
-    ui_text_fit(F_SMALL, x0 + 16, 23, audio_status, ok ? RGB(201, 209, 217) : c.yellow, aw - 26);
+    ui_text_fit(F_SMALL, x0 + 16, 23, audio_status, ok ? c.title : c.yellow, aw - 26);
     int rig_on = rig_enabled || rig_serial_ok(), rx_ = x0 + aw;
     double fhz = rig_freq_now();
     char rs[200];   /* with CAT running: the radio's frequency, read every 2 s */
@@ -3065,7 +3086,7 @@ static void draw_status_bar(void)
         snprintf(rs, sizeof rs, "Rig: %.60s - %.5f MHz", cfg_model_name[0] ? cfg_model_name : "CAT", fhz / 1e6);
     else snprintf(rs, sizeof rs, "%s", rig_status);
     ui_circle(rx_ + 6, 18, 4, rig_on ? c.green : c.muted, 1);
-    ui_text_fit(F_SMALL, rx_ + 16, 23, rs, rig_on ? RGB(201, 209, 217) : c.muted, w - aw - 20);
+    ui_text_fit(F_SMALL, rx_ + 16, 23, rs, rig_on ? c.title : c.muted, w - aw - 20);
     end_buf();
 }static void draw_rx_msg(void)
 {
@@ -3075,7 +3096,7 @@ static void draw_status_bar(void)
     int qrm = strstr(rx_st.msg, "QRM") != NULL, live = rx_st.state == LIVE_RX, txon = tx_active();
     col_t dot = txon ? c.tx : qrm ? c.yellow : live ? c.red : c.accent2;
     ui_rrect(x, 43, w, 33, 16, c.inset, 1);
-    ui_rrect_line(x, 43, w, 33, 16, qrm ? RGB(120, 100, 40) : RGB(38, 45, 55), 1);
+    ui_rrect_line(x, 43, w, 33, 16, qrm ? RGB(120, 100, 40) : c.border, 1);
     ui_circle(x + 17, 59.5, 4.5, dot, 1);
     if (live) ui_circle(x + 17, 59.5, 8, dot, 0.18);
     const char *sm = txon ? NULL : scan_msg();
@@ -3105,32 +3126,39 @@ static void draw(void)
 {
     fill(0, 0, width, height, c.bg);
     /* header */
-    for (int j = 0; j < 36; j++) ui_fill(0, j, width, 1, ui_mix(RGB(26, 32, 41), RGB(17, 21, 28), j / 35.0));
+    for (int j = 0; j < 36; j++) ui_fill(0, j, width, 1, ui_mix(c.hdr0, c.hdr1, j / 35.0));
     draw_logo(12, 6);
     int tx = 44 + ui_text(F_TITLE, 44, 23, "SSTV Next", c.text);
     tx += 8 + ui_text(F_SMALL, tx + 8, 23, SSTVNEXT_VERSION, c.muted);
     if (cfg.call[0]) {
         int w = ui_text_w(F_BOLD, cfg.call) + 26;
-        ui_rrect(width - w - 12, 7, w, 22, 11, RGB(18, 52, 32), 1);
+        ui_rrect(width - w - 12, 7, w, 22, 11, c.callbg, 1);
         ui_rrect_line(width - w - 12, 7, w, 22, 11, RGB(46, 160, 67), 0.8);
         ui_circle(width - w - 1, 18, 3.5, c.green, 1);
-        ui_text(F_BOLD, width - w + 6, 23, cfg.call, RGB(126, 231, 135));
+        ui_text(F_BOLD, width - w + 6, 23, cfg.call, c.calltext);
     } else {
         int w = ui_text_w(F_BOLD, "Set callsign") + 26;
-        ui_rrect(width - w - 12, 7, w, 22, 11, RGB(56, 46, 16), 1);
+        ui_rrect(width - w - 12, 7, w, 22, 11, c.warnbg, 1);
         ui_rrect_line(width - w - 12, 7, w, 22, 11, c.yellow, 0.8);
         ui_circle(width - w - 1, 18, 3.5, c.yellow, 1);
         ui_text(F_BOLD, width - w + 6, 23, "Set callsign", c.yellow);
     }
     int sx, sw; support_rect(&sx, &sw);              /* Support button: opens the Ko-fi page */
-    ui_rrect(sx, 7, sw, 22, 11, RGB(58, 24, 36), 1);
+    ui_rrect(sx, 7, sw, 22, 11, c.supbg, 1);
     ui_rrect_line(sx, 7, sw, 22, 11, RGB(219, 97, 130), 0.8);
     ui_circle(sx + 11, 18, 3.5, RGB(255, 123, 160), 1);
-    ui_text(F_BOLD, sx + 18, 23, "Support", RGB(255, 182, 202));
+    ui_text(F_BOLD, sx + 18, 23, "Support", c.suptext);
+    {   /* light / dark theme: a half-filled circle */
+        int tx0 = sx - 30;
+        ui_rrect_line(tx0, 7, 22, 22, 11, c.grid, 1);
+        ui_circle(tx0 + 11, 18, 6, c.text, 1);
+        ui_rrect(tx0 + 11, 11, 7, 15, 0, c.hdr0, 1);
+        ui_rrect_line(tx0 + 4, 11, 14, 14, 7, c.text, 1);
+    }
     /* toolbar */
     ui_fill(0, 36, width, 58, c.panel);
-    ui_fill(0, 36, width, 1, RGB(38, 45, 55));
-    ui_fill(0, 93, width, 1, RGB(38, 45, 55));
+    ui_fill(0, 36, width, 1, c.border);
+    ui_fill(0, 93, width, 1, c.border);
     ui_text(F_SMALL, 16, 63, "Audio input", c.muted);
     button(104, 43, 260, 32, test_wav[0] ? wav_label() : audio_menu ? "Select audio input / output" : (audio_device_selected >= 0 ? audio_devices[audio_device_selected] : "Choose audio input"), audio_menu);
     if (cfg.audio_out[0] && !audio_menu) {           /* a separate TX sound card: show it under the button */
@@ -3364,7 +3392,7 @@ static void draw_editor_canvas(void)
     int ph = lp_h();
     begin_buf(LX, LY, LPW, ph);
     fill(LX, LY, LPW, ph, c.bg);
-    ui_rrect(LX, LY, LPW, ph, 10, RGB(30, 35, 43), 1);
+    ui_rrect(LX, LY, LPW, ph, 10, c.panel2, 1);
     /* checkerboard hint that this is a canvas */
     for (int yy = LY + 2; yy < LY + ph - 2; yy += 16)
         for (int xx = LX + 2 + (((yy - LY) / 16) & 1) * 16; xx < LX + LPW - 2; xx += 32)
@@ -4113,6 +4141,7 @@ int main(int argc, char **argv)
                 if (btn == 1) {
                     int sx, sw; support_rect(&sx, &sw);
                     if (hit(bx, by, sx, 7, sw, 22)) { open_url(SUPPORT_URL); continue; }
+                    if (hit(bx, by, sx - 30, 7, 22, 22)) { cfg.light = !cfg.light; config_save(); init_palette(); draw(); continue; }   /* theme */
                     if (!cfg.call[0] && !rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg && !tx_active() && hit(bx, by, sx + sw + 8, 7, width - 12 - sx - sw - 8, 22)) {
                         rig_dlg_open(); rig_focus = 0; draw(); continue;           /* "Set callsign" chip: Radio dialog, callsign field */
                     }
