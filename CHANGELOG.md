@@ -84,7 +84,7 @@
   radio fed through its data socket; SSB is for radios such as the FT-950 that get the audio
   on the microphone input and must stay in USB/LSB.
 - **The radio's frequency is read every 2 s** while CAT is on (not while transmitting): the
-  status bar shows it and the log's MHz field follows it, not only when a picture comes in.
+  title bar shows it and the log's MHz field follows it, not only when a picture comes in.
 - **Linux: rigctld stopped right after Apply** (1.1 development builds): it was started from a
   short-lived background thread, and the "die with the parent" signal is tied to that thread.
   A single long-lived worker thread now starts it.
@@ -103,6 +103,42 @@
   starts with its mode and the UTC time it came in.
 - **Contest calendar in local time**: the **UTC / Local time** switch in its header (also for
   the DX spot times); saved as `cal_local`.
+- **A busy sound card no longer freezes the program** (e.g. `plughw:1,0` while PulseAudio or
+  PipeWire holds it): the device is opened without waiting, and the status says it is busy
+  and suggests the `pipewire` / `default` device. The choice is saved even when the device
+  cannot be opened at that moment, so the next start tries it again.
+- **PipeWire: the transmit stream keeps its output**: the playback stream stays open between
+  transmissions, so a move to the radio's sound card in pavucontrol is kept (before: every
+  transmission was a new stream that went back to the speakers). The device lists also offer
+  `pipewire` (or `pulse`).
+- **Using a rigctld that is already running**: **CAT: rigctld** with a *Server* field
+  (default `localhost:4532`). When the Radio dialog finds a rigctld or flrig already running,
+  it says so (the program's own rigctld fails on a radio port that another one holds).
+- **flrig**: **CAT: flrig** talks to flrig over XML-RPC (default `localhost:12345`):
+  frequency, mode and PTT.
+- **PTT on its own port**: **PTT on** under CAT: RTS or DTR on another serial port than the
+  CAT port (e.g. a separate PTT interface), **CM108** (USB sound card interfaces with a PTT
+  GPIO pin: `/dev/hidrawN`, `:pin` for another pin than 3) and **GPIO** (Raspberry Pi and
+  others: `17` or `gpiochip4:17`). CM108 and GPIO are Linux only.
+- **RTS-only PTT**: with RTS PTT, DTR is held low (and RTS with DTR PTT) unless *Keep on*
+  asks otherwise, also through Hamlib; for interfaces where DTR also keys or powers something.
+- **One bar at the top**: the audio and radio state moved from the bottom status bar into the
+  title bar; the panels got the space.
+- **Right-click marks**: buttons with a right-click menu or action (RX mode, Scan, TX mode,
+  Tune, 3D, Cam) have a small mark in their corner.
+- **Waterfall controls** in the TUNING title row: speed (*Slow* / *Normal* / *Fast*), range
+  (*24* / *36* / *48 dB*, the contrast) and **Big**: a large waterfall in the picture area
+  while no picture is being received (the picture takes over while one comes in).
+- **Light theme**: the round button left of *Support* switches between the dark and a light
+  theme (saved as `light`).
+- **Audio from standard input**: `sstv_next --stdin 48000` reads raw 16-bit mono audio from
+  a pipe, e.g. an SDR program (`rtl_fm -M usb -f 14.230M -s 48k - | sstv_next --stdin 48000`).
+  It appears as the input *stdin (SDR pipe)* for that run.
+- **MP3 and AAC recordings**: **Decode recording (WAV, MP3)...** also takes MP3, AAC (M4A)
+  and other compressed recordings: Windows decodes them itself (Media Foundation), Linux with
+  the `ffmpeg` program (if installed).
+- **Test builds on GitHub**: every change on `main` and every pull request builds the Ubuntu
+  24.04 and 26.04 packages and the Windows zip (Actions tab, *Artifacts*).
 
 ## 1.0 (2026-12-10) - the first stable release
 

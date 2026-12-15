@@ -1,0 +1,80 @@
+# Test builds: every push to main and every pull request builds the Ubuntu packages and
+# the Windows zip. They can be downloaded for testing from the run's page on the Actions
+# tab (Artifacts, at the bottom; a GitHub login is needed). They are kept for 30 days.
+# Releases are still made by hand (see docs/PACKAGING.md).
+name: Test builds
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deb:
+    name: Ubuntu ${{ matrix.ubuntu }} package
+    runs-on: ubuntu-latest
+    container: ubuntu:${{ matrix.ubuntu }}
+    strategy:
+      fail-fast: false
+      matrix:
+        ubuntu: ["24.04", "26.04"]
+    steps:
+      - name: Build tools
+        run: |
+          apt-get update -q
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
+            git ca-certificates build-essential dpkg-dev debhelper \
+            libasound2-dev libssl-dev libstb-dev libx11-dev
+      - uses: actions/checkout@v4
+      - name: Build the package
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          . /etc/os-release
+          VER=$(sed -n 's/.*SSTVNEXT_VERSION "\(.*\)".*/\1/p' version.h)
+          packaging/ci-deb.sh "$VER~ci${{ github.run_number }}~$VERSION_CODENAME" "$VERSION_CODENAME"
+      - name: Checks
+        run: make check
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sstv-next-ubuntu-${{ matrix.ubuntu }}-deb
+          path: build-deb/*.deb
+          retention-days: 30
+
+  windows:
+    name: Windows zip
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q mingw-w64
+          sudo update-alternatives --set x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-gcc-posix
+      - name: Hamlib and OpenJPEG files from the last release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # win/bundle is not in the repository: take the third-party files (Hamlib,
+          # OpenJPEG, vcruntime) from the latest release's Windows zip
+          gh release download --repo "$GITHUB_REPOSITORY" --pattern '*win64.zip' --dir rel
+          mkdir -p unz win/bundle
+          unzip -q rel/*.zip -d unz
+          src=$(dirname "$(find unz -name sstv_next.exe | head -1)")
+          rsync -a --exclude 'sstv_*.exe' --exclude 'drm_*.exe' --exclude fonts \
+            --exclude README.md --exclude LICENSE --exclude README-Windows.txt "$src/" win/bundle/
+          ls win/bundle
+      - name: Build
+        run: make win
+      - name: Zip
+        run: |
+          VER=$(sed -n 's/.*SSTVNEXT_VERSION "\(.*\)".*/\1/p' version.h)
+          echo "ZIP=SSTVNext-$VER-test${{ github.run_number }}-win64" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ZIP }}
+          path: win/dist/
+          retention-days: 30
