@@ -6,10 +6,21 @@
 #ifdef _WIN32
 #include <windows.h>
 #include <mmsystem.h>
+#include <mfapi.h>
+#include <mfidl.h>
+#include <mfreadwrite.h>
+#include <io.h>
+#include <fcntl.h>
 #else
 #include <alsa/asoundlib.h>
+#include <poll.h>
+#include <unistd.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <sys/wait.h>
 #endif
 #include <pthread.h>
+#include <errno.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -171,10 +182,42 @@ static void *capture_worker(void *unused)
 /* "default" + every PCM device of every card that can capture (or play back):
    plughw:N,D (plug: rate/channel conversion). An HDMI output has no capture, a
    webcam microphone no playback, so each list holds only what can work. */
+/* a PCM name the ALSA configuration defines (e.g. "pipewire", "pulse") */
+static int pcm_defined(const char *name)
+{
+    void **hints = NULL; int found = 0;
+    if (snd_device_name_hint(-1, "pcm", &hints) < 0 || !hints) return 0;
+    for (void **h = hints; *h && !found; h++) {
+        char *nm = snd_device_name_get_hint(*h, "NAME");
+        if (nm && !strcmp(nm, name)) found = 1;
+        free(nm);
+    }
+    snd_device_name_free_hint(hints);
+    return found;
+}
+/* Open without waiting: a hw/plughw device that PipeWire or another program holds
+   would otherwise block in snd_pcm_open until it is freed - the window froze. */
+static int pcm_open_now(snd_pcm_t **p, const char *device, snd_pcm_stream_t stream)
+{
+    int rc = snd_pcm_open(p, device, stream, SND_PCM_NONBLOCK);
+    if (rc < 0) return rc;
+    snd_pcm_nonblock(*p, 0);                         /* reads and writes do wait */
+    return 0;
+}
+static void pcm_open_error(char *o, size_t n, const char *what, const char *device, int rc)
+{
+    if (rc == -EBUSY || rc == -EAGAIN)
+        snprintf(o, n, "%s: %.40s is busy (used by PipeWire or another program) - choose \"pipewire\" or \"default\"", what, device);
+    else snprintf(o, n, "%s open failed on %.40s: %.60s", what, device, snd_strerror(rc));
+}
+
 static int list_pcm(char devs[][128], int max, snd_pcm_stream_t stream)
 {
     int n = 0;
     snprintf(devs[n++], 128, "default");
+    /* the sound server's own ALSA devices: work while it holds the cards */
+    if (pcm_defined("pipewire")) snprintf(devs[n++], 128, "pipewire");
+    else if (pcm_defined("pulse")) snprintf(devs[n++], 128, "pulse");
     int card = -1;
     while (snd_card_next(&card) == 0 && card >= 0 && n < max) {
         char hw[16]; snprintf(hw, sizeof hw, "hw:%d", card);
@@ -239,10 +282,114 @@ static void *capture_worker(void *unused)
 #endif
 
 /* WAV -> mono float at file_rate: read, low-pass (when it comes down) and resample */
+/* ---- MP3, AAC (M4A), FLAC, OGG...: what is not a WAV file ---------------------------
+   Windows decodes with its own Media Foundation, Linux with the ffmpeg program. */
+static void grow_add(float **b, long *n, long *cap, float v)
+{
+    if (*n == *cap) {
+        long nc = *cap ? *cap * 2 : 1 << 20;
+        float *t = realloc(*b, (size_t)nc * sizeof(float));
+        if (!t) return;
+        *b = t; *cap = nc;
+    }
+    (*b)[(*n)++] = v;
+}
+#ifdef _WIN32
+static float *other_read(const char *path, double *fs, long *n, int ch)
+{
+    float *buf = NULL; long nb = 0, cap = 0;
+    wchar_t wp[600];
+    if (!MultiByteToWideChar(CP_UTF8, 0, path, -1, wp, 600)) return NULL;
+    int com = SUCCEEDED(CoInitializeEx(NULL, COINIT_MULTITHREADED));
+    if (FAILED(MFStartup(MF_VERSION, MFSTARTUP_LITE))) { if (com) CoUninitialize(); return NULL; }
+    IMFSourceReader *r = NULL; IMFMediaType *t = NULL, *got = NULL;
+    UINT32 nch = 0, rate = 0;
+    if (FAILED(MFCreateSourceReaderFromURL(wp, NULL, &r))) goto out;
+    if (FAILED(MFCreateMediaType(&t))) goto out;
+    t->lpVtbl->SetGUID(t, &MF_MT_MAJOR_TYPE, &MFMediaType_Audio);
+    t->lpVtbl->SetGUID(t, &MF_MT_SUBTYPE, &MFAudioFormat_PCM);
+    t->lpVtbl->SetUINT32(t, &MF_MT_AUDIO_BITS_PER_SAMPLE, 16);
+    if (FAILED(r->lpVtbl->SetCurrentMediaType(r, (DWORD)MF_SOURCE_READER_FIRST_AUDIO_STREAM, NULL, t))) goto out;
+    if (FAILED(r->lpVtbl->GetCurrentMediaType(r, (DWORD)MF_SOURCE_READER_FIRST_AUDIO_STREAM, &got))) goto out;
+    got->lpVtbl->GetUINT32(got, &MF_MT_AUDIO_NUM_CHANNELS, &nch);
+    got->lpVtbl->GetUINT32(got, &MF_MT_AUDIO_SAMPLES_PER_SECOND, &rate);
+    if (nch < 1 || rate < 1000) goto out;
+    for (;;) {
+        DWORD flags = 0; IMFSample *smp = NULL;
+        if (FAILED(r->lpVtbl->ReadSample(r, (DWORD)MF_SOURCE_READER_FIRST_AUDIO_STREAM, 0, NULL, &flags, NULL, &smp))) break;
+        if (smp) {
+            IMFMediaBuffer *mb = NULL;
+            if (SUCCEEDED(smp->lpVtbl->ConvertToContiguousBuffer(smp, &mb))) {
+                BYTE *d = NULL; DWORD len = 0;
+                if (SUCCEEDED(mb->lpVtbl->Lock(mb, &d, NULL, &len))) {
+                    const int16_t *v = (const int16_t *)d;
+                    for (DWORD i = 0; i + nch <= len / 2; i += nch) {
+                        float a;
+                        if (ch == 1 || nch == 1) a = v[i];
+                        else if (ch == 2) a = v[i + 1];
+                        else { a = 0; for (UINT32 c = 0; c < nch; c++) a += v[i + c]; a /= nch; }
+                        grow_add(&buf, &nb, &cap, a / 32768.0f);
+                    }
+                    mb->lpVtbl->Unlock(mb);
+                }
+                mb->lpVtbl->Release(mb);
+            }
+            smp->lpVtbl->Release(smp);
+        }
+        if (flags & MF_SOURCE_READERF_ENDOFSTREAM) break;
+        if (!(nb & 0xffff) && !atomic_load(&audio_run)) break;
+    }
+out:
+    if (got) got->lpVtbl->Release(got);
+    if (t) t->lpVtbl->Release(t);
+    if (r) r->lpVtbl->Release(r);
+    MFShutdown();
+    if (com) CoUninitialize();
+    if (nb < 1) { free(buf); return NULL; }
+    *fs = rate; *n = nb;
+    return buf;
+}
+#else
+static float *other_read(const char *path, double *fs, long *n, int ch)
+{
+    int pfd[2];
+    if (pipe(pfd)) return NULL;
+    const char *pan = ch == 1 ? "pan=mono|c0=FL" : ch == 2 ? "pan=mono|c0=FR" : "anull";
+    pid_t pid = fork();
+    if (pid < 0) { close(pfd[0]); close(pfd[1]); return NULL; }
+    if (pid == 0) {
+        dup2(pfd[1], 1); close(pfd[0]); close(pfd[1]);
+        int nul = open("/dev/null", O_RDWR);
+        if (nul >= 0) { dup2(nul, 0); dup2(nul, 2); }
+        execlp("ffmpeg", "ffmpeg", "-nostdin", "-v", "error", "-i", path, "-vn", "-af", pan,
+               "-ac", "1", "-ar", "22050", "-f", "s16le", "-", (char *)NULL);
+        _exit(127);
+    }
+    close(pfd[1]);
+    float *buf = NULL; long nb = 0, cap = 0;
+    unsigned char b[8192]; size_t carry = 0;
+    for (;;) {
+        ssize_t r = read(pfd[0], b + carry, sizeof b - carry);
+        if (r < 0 && errno == EINTR) continue;
+        if (r <= 0) break;
+        size_t tot = carry + (size_t)r;
+        for (size_t i = 0; i + 1 < tot; i += 2) grow_add(&buf, &nb, &cap, (int16_t)(b[i] | b[i + 1] << 8) / 32768.0f);
+        carry = tot & 1; if (carry) b[0] = b[tot - 1];
+        if (!atomic_load(&audio_run)) { kill(pid, SIGTERM); break; }
+    }
+    close(pfd[0]);
+    int st = 0; waitpid(pid, &st, 0);
+    if (nb < 1) { free(buf); return NULL; }
+    *fs = 22050; *n = nb;
+    return buf;
+}
+#endif
+
 static int file_load(void)
 {
     double fs; long n;
     float *x = wav_read_ch(file_path, &fs, &n, in_chan);
+    if (!x) x = other_read(file_path, &fs, &n, in_chan);
     if (!x || n < 1 || fs < 1000) { free(x); return -1; }
     const unsigned rate = file_rate;
     long m = (long)((double)n * rate / fs);
@@ -384,8 +531,8 @@ int audio_start(const char *device, unsigned rate, audio_cb cb, void *user, char
     audio_stop();
     the_cb = cb; the_user = user;
     snd_pcm_t *p = NULL;
-    int rc = snd_pcm_open(&p, device, SND_PCM_STREAM_CAPTURE, 0);
-    if (rc < 0) { snprintf(status, ns, "Audio open failed: %.80s", snd_strerror(rc)); return -1; }
+    int rc = pcm_open_now(&p, device, SND_PCM_STREAM_CAPTURE);
+    if (rc < 0) { pcm_open_error(status, ns, "Audio", device, rc); return -1; }
     snd_pcm_hw_params_t *params;
     snd_pcm_hw_params_alloca(&params);
     snd_pcm_hw_params_any(p, params);
@@ -439,7 +586,100 @@ int audio_start_file(const char *path, unsigned rate, double speed, audio_cb cb,
     return 0;
 }
 
+/* ---- standard input (SDR programs) --------------------------------------- */
+static unsigned stdin_in_rate, stdin_out_rate;
+
+static void *stdin_worker(void *unused)
+{
+    (void)unused;
+#ifdef _WIN32
+    _setmode(_fileno(stdin), _O_BINARY);
+#endif
+    const double fs = stdin_in_rate, rate = stdin_out_rate, step = fs / rate;
+    /* low-pass at 0.45 x the output rate when the input is faster (windowed sinc) */
+    int N = 1; double h[513]; h[0] = 1;
+    if (fs > rate * 1.01) {
+        N = (int)(fs / rate * 24) | 1; if (N > 513) N = 513;
+        double fc = 0.45 * rate / fs, sum = 0; int M = N - 1;
+        for (int i = 0; i < N; i++) {
+            double k = i - M / 2.0;
+            h[i] = (k == 0 ? 2 * fc : sin(2 * M_PI * fc * k) / (M_PI * k)) *
+                   (0.42 - 0.5 * cos(2 * M_PI * i / M) + 0.08 * cos(4 * M_PI * i / M));
+            sum += h[i];
+        }
+        for (int i = 0; i < N; i++) h[i] /= sum;
+    }
+    static float hist[1024];                     /* the last N filtered-input samples, as a ring */
+    double fl[2] = { 0, 0 };                     /* the last two filtered samples */
+    long nin = 0; double next = 0;               /* input samples so far, position of the next output sample */
+    int hp = 0;
+    float out[512]; int no = 0;
+    unsigned char bb[2048]; size_t carry = 0;  /* carry: an odd byte left from the last read */
+    while (atomic_load(&audio_run)) {
+#ifndef _WIN32
+        struct pollfd pf = { 0, POLLIN, 0 };    /* so that a quiet pipe does not hold up audio_stop */
+        if (poll(&pf, 1, 100) == 0) continue;
+        ssize_t r = read(0, bb + carry, sizeof bb - carry);
+        if (r < 0 && errno == EINTR) continue;
+#else
+        long r = (long)fread(bb + carry, 1, sizeof bb - carry, stdin);
+#endif
+        if (r <= 0) break;                       /* the end of the input */
+        size_t tot = carry + (size_t)r, got = tot / 2;
+        for (size_t i = 0; i < got; i++) {
+            const unsigned char *b = bb + 2 * i;
+            float v = (int16_t)(b[0] | b[1] << 8) / 32768.0f;
+            hist[hp] = v; hp = (hp + 1) % N;
+            double acc = 0;
+            for (int j = 0; j < N; j++) acc += h[j] * hist[(hp + j) % N];
+            fl[0] = fl[1]; fl[1] = acc; nin++;
+            while (next <= nin - 1) {            /* an output sample between input nin-2 and nin-1 */
+                double fr = next - (nin - 2);
+                out[no++] = (float)(fl[0] * (1 - fr) + fl[1] * fr);
+                next += step;
+                if (no == 512) { deliver(out, no); no = 0; }
+            }
+        }
+        carry = tot & 1;
+        if (carry) bb[0] = bb[tot - 1];
+    }
+    if (no) deliver(out, no);
+    return NULL;
+}
+
+int audio_start_stdin(unsigned in_rate, unsigned rate, audio_cb cb, void *user, char *status, size_t ns)
+{
+    audio_stop();
+    the_cb = cb; the_user = user;
+    if (in_rate < 4000 || in_rate > 384000) { snprintf(status, ns, "stdin: sample rate %u out of range", in_rate); return -1; }
+    stdin_in_rate = in_rate; stdin_out_rate = rate;
+    atomic_store(&audio_run, 1);
+    if (pthread_create(&audio_thread, NULL, stdin_worker, NULL) != 0) {
+        snprintf(status, ns, "Audio: cannot start thread"); audio_stop(); return -1;
+    }
+    atomic_store(&audio_thread_up, 1);
+    snprintf(status, ns, "Audio OK: standard input, 16-bit mono @ %u Hz", in_rate);
+    return 0;
+}
+
 /* ---------------------------------------------------------------- TX --- */
+
+#ifndef _WIN32
+/* The playback stream stays open between transmissions: with PipeWire a new stream for
+   every transmission went back to the default output (the speakers) after it had been
+   moved to the radio's sound card in pavucontrol. */
+static pthread_mutex_t keep_mx = PTHREAD_MUTEX_INITIALIZER;
+static snd_pcm_t *keep_pcm;
+static char keep_dev[128];
+#endif
+void audio_out_release(void)
+{
+#ifndef _WIN32
+    pthread_mutex_lock(&keep_mx);
+    if (keep_pcm) { snd_pcm_close(keep_pcm); keep_pcm = NULL; }
+    pthread_mutex_unlock(&keep_mx);
+#endif
+}
 
 struct audio_out {
 #ifdef _WIN32
@@ -450,6 +690,7 @@ struct audio_out {
     int next;
 #else
     snd_pcm_t *pcm;
+    char dev[128];
 #endif
     char  *wav_path;
     float *buf;           /* WAV mode: collected samples */
@@ -472,8 +713,19 @@ audio_out *audio_out_open(const char *device, const char *wav_path, unsigned rat
     for (int i = 0; i < WBUFS; i++) { o->hdr[i].lpData = (LPSTR)o->buf16[i]; o->hdr[i].dwFlags = WHDR_DONE; }
     return o;
 #else
-    int rc = snd_pcm_open(&o->pcm, device, SND_PCM_STREAM_PLAYBACK, 0);
-    if (rc < 0) { snprintf(err, ne, "TX: playback open failed: %.80s", snd_strerror(rc)); free(o); return NULL; }
+    snprintf(o->dev, sizeof o->dev, "%s", device);
+    pthread_mutex_lock(&keep_mx);
+    if (keep_pcm && !strcmp(keep_dev, device)) {     /* the same stream as last time */
+        o->pcm = keep_pcm; keep_pcm = NULL;
+        pthread_mutex_unlock(&keep_mx);
+        if (snd_pcm_prepare(o->pcm) >= 0) return o;
+        snd_pcm_close(o->pcm);
+    } else {
+        if (keep_pcm) { snd_pcm_close(keep_pcm); keep_pcm = NULL; }   /* another device now */
+        pthread_mutex_unlock(&keep_mx);
+    }
+    int rc = pcm_open_now(&o->pcm, device, SND_PCM_STREAM_PLAYBACK);
+    if (rc < 0) { pcm_open_error(err, ne, "TX", device, rc); free(o); return NULL; }
     snd_pcm_hw_params_t *params;
     snd_pcm_hw_params_alloca(&params);
     snd_pcm_hw_params_any(o->pcm, params);
@@ -565,7 +817,10 @@ void audio_out_close(audio_out *o, int drain)
         CloseHandle(o->ev);
 #else
         if (drain) snd_pcm_drain(o->pcm); else snd_pcm_drop(o->pcm);
-        snd_pcm_close(o->pcm);
+        pthread_mutex_lock(&keep_mx);                /* kept for the next transmission */
+        if (keep_pcm) snd_pcm_close(keep_pcm);
+        keep_pcm = o->pcm; snprintf(keep_dev, sizeof keep_dev, "%s", o->dev);
+        pthread_mutex_unlock(&keep_mx);
 #endif
     }
     free(o);

@@ -21,3 +21,4 @@
 *.zip
 *.tar.gz
 /txlevel_test
+/build-deb/

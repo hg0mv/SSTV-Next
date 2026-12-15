@@ -85,6 +85,12 @@ Download the `.deb` and install it with apt, which also fetches what it needs
 (`sudo dpkg -i` works too, but does not install the dependencies; `sudo apt -f install`
 afterwards does.) A `.deb` installed this way is not updated automatically.
 
+**Test builds**: every change on `main` and every pull request is built by GitHub Actions:
+the Ubuntu 24.04 and 26.04 packages and the Windows zip. Open the
+[Actions tab](https://github.com/hg0mv/SSTV-Next/actions/workflows/test-builds.yml), pick a
+run and download from *Artifacts* at the bottom (a GitHub login is needed; kept 30 days).
+They are untested development versions.
+
 ## Building on Linux
 
 Needs `libx11-dev`, `libasound2-dev`, `libssl-dev` (Debian/Ubuntu package names), gcc and make.
@@ -145,13 +151,21 @@ Windows release, OpenJPEG `openjp2.dll` with `vcruntime140.dll`) are copied from
   Under the devices: **Channel** - *Both* (mixed to mono, the default), *Left* or *Right*,
   e.g. two receivers on the two channels of one sound card, or an SDR that puts two
   frequencies on its left and right output. A mono device simply gives its one channel.
-  **Decode WAV file...** at the bottom of the menu feeds a recording to the receiver instead
-  of the sound card, as fast as the computer can: any sample rate, mono or stereo (the
-  Channel setting applies), all modes and HamDRM. The pictures go to the gallery, named
+  **Decode recording (WAV, MP3)...** at the bottom of the menu feeds a recording to the
+  receiver instead of the sound card, as fast as the computer can: any sample rate, mono or
+  stereo (the Channel setting applies), all modes and HamDRM. Besides WAV it takes MP3, AAC
+  (M4A) and other compressed files: Windows decodes them itself, Linux needs `ffmpeg`. The pictures go to the gallery, named
   after the time in the recording; afterwards the sound card is opened again. The file
   dialog is zenity or kdialog on Linux, Windows' own on Windows. `sstv_next recording.wav`
   does the same at start.
-  The program works at 11025 Hz; plughw converts on any card.
+  The program works at 11025 Hz; plughw converts on any card. A busy card (held by
+  PulseAudio or PipeWire) does not freeze the program: the status says so; choose
+  `pipewire` or `default` then. With PipeWire the transmit stream stays open, so a move to
+  the radio's card in pavucontrol is kept.
+- **Audio from an SDR**: `sstv_next --stdin 48000` reads raw 16-bit mono audio (here at
+  48000 Hz) from standard input, e.g.
+  `rtl_fm -M usb -f 14.230M -s 48k - | sstv_next --stdin 48000`. It appears as the input
+  *stdin (SDR pipe)* for that run only.
 - **Radio**: rig model, serial port and speed. On the first start the callsign and rig
   settings are taken from DigiPan Next. The program runs its own rigctld on port 14533,
   so it can run together with DigiPan Next. PTT: **VOX / manual** (no CAT - the radio's
@@ -161,8 +175,20 @@ Windows release, OpenJPEG `openjp2.dll` with `vcruntime140.dll`) are copied from
   the stable `/dev/serial/by-id/...` names; COM ports on Windows); a path can also be
   pasted into the field with **Ctrl+V** (or the middle mouse button on Linux). The model
   list scrolls with the wheel, the arrow keys or by dragging its scroll bar. With CAT on,
-  the radio's frequency is read every 2 seconds: the status bar shows it and the log's
+  the radio's frequency is read every 2 seconds: the title bar shows it and the log's
   MHz field follows it (unless a frequency was typed there).
+  **CAT**: *Off*, *Hamlib* (the program's own rigctld), *rigctld* (one that is already
+  running, e.g. shared with other programs: *Server* `localhost:4532`) or *flrig*
+  (XML-RPC, `localhost:12345`). The dialog tells when it finds a rigctld or flrig running.
+  **PTT**: *VOX*, *CAT*, *RTS*, *DTR*, *CM108* or *GPIO*. **PTT on** names a port for the
+  PTT when it is not the CAT port: another serial port for RTS/DTR, `/dev/hidrawN` for a
+  CM108 USB interface (`/dev/hidrawN:pin` for another GPIO pin than 3), a pin number
+  (`17`) or `gpiochip4:17` for GPIO (CM108 and GPIO on Linux). With RTS PTT the DTR line
+  stays low (and the other way round), unless **Keep on** holds it high.
+- **Waterfall**: the TUNING title row sets its speed (*Slow* / *Normal* / *Fast*), range
+  (*24* / *36* / *48 dB*) and **Big** (a large waterfall in the picture area while no
+  picture comes in). Buttons with a small corner mark do more on a right click. The round
+  button left of *Support* switches to a light theme.
 - **Keys**: **Esc** stops a transmission or closes a picture view, but never closes the
   program; **Ctrl+Q** quits (or the window's close button). Ctrl+V pastes into the text
   field being edited.
@@ -387,7 +413,8 @@ standard, with a signal bit-identical to QSSTV's).
 
 ### Testing without a radio
 
-    ./sstv_next recording.wav             # decode a recording (as Audio input > Decode WAV file...)
+    ./sstv_next recording.wav             # decode a recording (as Audio input > Decode recording...)
+    rtl_fm -M usb -f 14.230M -s 48k - | ./sstv_next --stdin 48000   # audio from an SDR
     ./sstv_next -f recording.wav -s 10    # feed a WAV recording to the receiver, 10x speed
     ./sstv_next -x tx.wav                 # transmission goes to a WAV file instead of the sound card
     ./sstv_dec tx.wav                     # decode for checking (-r: without the QRM filter)
@@ -418,7 +445,8 @@ SSTV Next collects nothing about you and has no telemetry. What it stores and se
   FTPS if your host offers it.
 - **Webcam**: opened only after you press **Cam**, and closed on **Snap**; its pictures
   stay in the program until you send one.
-- **Rig control** talks only to rigctld on this computer (127.0.0.1). The Support button
+- **Rig control** talks only to rigctld or flrig, by default on this computer (a different
+  *Server* can be set). The Support button
   and the contest links only open your web browser.
 
 ## Supported analog modes

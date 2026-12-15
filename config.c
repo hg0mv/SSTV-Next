@@ -36,12 +36,14 @@ static int load_file(const char *path, int ours)
         else if (!strcmp(k, "name")) snprintf(cfg_model_name, sizeof cfg_model_name, "%.60s", v);
         else if (!strcmp(k, "port")) snprintf(cfg_port, sizeof cfg_port, "%.90s", v);
         else if (!strcmp(k, "baud")) { cfg_baud = atoi(v); if (cfg_baud != 0 && (cfg_baud < 300 || cfg_baud > 4000000)) cfg_baud = 0; }   /* 0 = Hamlib default */
-        else if (!strcmp(k, "cat")) cfg_cat = atoi(v) ? 1 : 0;
+        else if (!strcmp(k, "cat")) { cfg_cat = atoi(v); if (cfg_cat < 0 || cfg_cat > 3) cfg_cat = 1; }
+        else if (!strcmp(k, "ptt_dev")) snprintf(cfg_ptt_dev, sizeof cfg_ptt_dev, "%s", v);
+        else if (!strcmp(k, "cat_server")) snprintf(cfg_server, sizeof cfg_server, "%s", v);
         else if (!ours) continue;
         else if (!strcmp(k, "audio")) snprintf(cfg.audio, sizeof cfg.audio, "%.120s", v);
         else if (!strcmp(k, "force_dtr")) cfg_force_dtr = atoi(v) ? 1 : 0;
         else if (!strcmp(k, "force_rts")) cfg_force_rts = atoi(v) ? 1 : 0;
-        else if (!strcmp(k, "ptt")) { cfg_ptt = atoi(v) >= PTT_VOX && atoi(v) <= PTT_DTR ? atoi(v) : PTT_VOX; ptt_seen = 1; }
+        else if (!strcmp(k, "ptt")) { cfg_ptt = atoi(v) >= PTT_VOX && atoi(v) <= PTT_GPIO ? atoi(v) : PTT_VOX; ptt_seen = 1; }
         else if (!strcmp(k, "ptt_line")) { if (!ptt_seen && atoi(v) >= 1 && atoi(v) <= 2) { cfg_ptt = atoi(v) == 2 ? PTT_DTR : PTT_RTS; ptt_seen = 1; } }   /* 1.1 test builds */
         else if (!strcmp(k, "audio_out")) snprintf(cfg.audio_out, sizeof cfg.audio_out, "%.120s", v);
         else if (!strcmp(k, "in_channel")) cfg.in_ch = atoi(v) >= 0 && atoi(v) <= 2 ? atoi(v) : 0;
@@ -61,6 +63,10 @@ static int load_file(const char *path, int ours)
         else if (!strcmp(k, "scan_on")) cfg.scan_on = (unsigned)strtoul(v, NULL, 0);
         else if (!strcmp(k, "tune_ssb")) cfg.tune_ssb = atoi(v);
         else if (!strcmp(k, "cal_local")) cfg.cal_local = atoi(v);
+        else if (!strcmp(k, "wf_speed")) { cfg.wf_speed = atoi(v); if (cfg.wf_speed < 0 || cfg.wf_speed > 2) cfg.wf_speed = 1; }
+        else if (!strcmp(k, "wf_big")) cfg.wf_big = atoi(v) != 0;
+        else if (!strcmp(k, "light")) cfg.light = atoi(v) != 0;
+        else if (!strcmp(k, "wf_range")) { cfg.wf_range = atoi(v); if (cfg.wf_range < 0 || cfg.wf_range > 2) cfg.wf_range = 1; }
         else if (!strcmp(k, "ftp_on")) cfg.ftp_on = atoi(v) ? 1 : 0;
         else if (!strcmp(k, "ftp_port")) { cfg.ftp_port = atoi(v); if (cfg.ftp_port <= 0 || cfg.ftp_port > 65535) cfg.ftp_port = 21; }
         else if (!strcmp(k, "ftp_latest")) cfg.ftp_latest = atoi(v) ? 1 : 0;
@@ -103,6 +109,7 @@ void config_load(void)
     snprintf(cfg.tx_mode, sizeof cfg.tx_mode, "s2");
     snprintf(cfg.rx_mode, sizeof cfg.rx_mode, "auto");
     cfg.nr = 1;
+    cfg.wf_speed = 1; cfg.wf_range = 1;
     cfg.fskid = 1;
     cfg.scan_on = 0x2B6;      /* 3.735 7.165 14.230 14.233 21.340 28.680 */
     cfg.ftp_port = 21; cfg.ftp_latest = 1; cfg.ftp_verify = 1;
@@ -133,6 +140,7 @@ void config_save(void)
     fprintf(f, "in_channel=%d\n", cfg.in_ch);
     fprintf(f, "audio_out=%s\n", cfg.audio_out);
     fprintf(f, "ptt=%d\nforce_dtr=%d\nforce_rts=%d\n", cfg_ptt, cfg_force_dtr, cfg_force_rts);
+    fprintf(f, "cat_server=%s\nptt_dev=%s\n", cfg_server, cfg_ptt_dev);
     fprintf(f, "audio=%s\nrxdir=%s\ntxdir=%s\noverlay=%s\ntxmode=%s\nrxmode=%s\nnr=%d\ntemplate=%s\n",
             cfg.audio, cfg.rx_dir, cfg.tx_dir, cfg.overlay, cfg.tx_mode, cfg.rx_mode, cfg.nr, cfg.tpl);
     fprintf(f, "wav_dir=%s\n", cfg.wav_dir);
@@ -141,6 +149,7 @@ void config_save(void)
     fprintf(f, "scan_on=0x%x\n", cfg.scan_on);
     fprintf(f, "tune_ssb=%d\n", cfg.tune_ssb);
     fprintf(f, "cal_local=%d\n", cfg.cal_local);
+    fprintf(f, "wf_speed=%d\nwf_big=%d\nwf_range=%d\nlight=%d\n", cfg.wf_speed, cfg.wf_big, cfg.wf_range, cfg.light);
     fprintf(f, "tx3d=%d\n", cfg.tx3d);
     fprintf(f, "camera=%d\n", cfg.cam);
     fprintf(f, "tx_db=%.1f\n", cfg.tx_db);

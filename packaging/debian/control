@@ -24,6 +24,8 @@ Recommends:
  libcurl4t64 | libcurl3t64-gnutls,
  libhamlib-utils,
  libopenjp2-7,
+Suggests:
+ ffmpeg,
 Description: SSTV transceiver for analog and digital (HamDRM) slow-scan television
  SSTV Next receives and transmits slow-scan television pictures, the picture
  mode of amateur radio, through the sound card. It decodes all 29 common
