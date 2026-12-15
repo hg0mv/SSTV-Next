@@ -52,7 +52,7 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
-    <release version="1.1" date="2026-12-19">
+    <release version="1.1" date="2026-12-16">
       <description>
         <p>Narrow MMSSTV-compatible modes for 500 Hz, webcam pictures, DX spots, TX level wizard, FTPS upload, decoding WAV/MP3/AAC recordings, separate audio output, PTT on RTS/DTR, CM108 or GPIO, CAT through Hamlib, a running rigctld or flrig, audio from an SDR pipe, waterfall controls and a light theme.</p>
       </description>

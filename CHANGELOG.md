@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1 (2026-12-19)
+## 1.1 (2026-12-16)
 
 ### New
 - **Narrow SSTV modes, MMSSTV compatible**: MP73-N, MP110-N, MP140-N (YCrCb) and MC110-N,
