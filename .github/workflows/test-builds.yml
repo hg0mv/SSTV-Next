@@ -64,9 +64,9 @@ jobs:
           mkdir -p unz win/bundle
           unzip -q rel/*.zip -d unz
           src=$(dirname "$(find unz -name sstv_next.exe | head -1)")
-          rsync -a --exclude 'sstv_*.exe' --exclude 'drm_*.exe' --exclude fonts \
-            --exclude README.md --exclude LICENSE --exclude README-Windows.txt "$src/" win/bundle/
-          ls win/bundle
+          cp -r "$src"/. win/bundle/
+          cd win/bundle && rm -rf sstv_*.exe drm_*.exe fonts README.md LICENSE README-Windows.txt
+          ls
       - name: Build
         run: make win
       - name: Zip
