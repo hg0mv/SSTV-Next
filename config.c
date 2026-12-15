@@ -63,6 +63,9 @@ static int load_file(const char *path, int ours)
         else if (!strcmp(k, "scan_on")) cfg.scan_on = (unsigned)strtoul(v, NULL, 0);
         else if (!strcmp(k, "tune_ssb")) cfg.tune_ssb = atoi(v);
         else if (!strcmp(k, "cal_local")) cfg.cal_local = atoi(v);
+        else if (!strcmp(k, "wf_speed")) { cfg.wf_speed = atoi(v); if (cfg.wf_speed < 0 || cfg.wf_speed > 2) cfg.wf_speed = 1; }
+        else if (!strcmp(k, "wf_big")) cfg.wf_big = atoi(v) != 0;
+        else if (!strcmp(k, "wf_range")) { cfg.wf_range = atoi(v); if (cfg.wf_range < 0 || cfg.wf_range > 2) cfg.wf_range = 1; }
         else if (!strcmp(k, "ftp_on")) cfg.ftp_on = atoi(v) ? 1 : 0;
         else if (!strcmp(k, "ftp_port")) { cfg.ftp_port = atoi(v); if (cfg.ftp_port <= 0 || cfg.ftp_port > 65535) cfg.ftp_port = 21; }
         else if (!strcmp(k, "ftp_latest")) cfg.ftp_latest = atoi(v) ? 1 : 0;
@@ -105,6 +108,7 @@ void config_load(void)
     snprintf(cfg.tx_mode, sizeof cfg.tx_mode, "s2");
     snprintf(cfg.rx_mode, sizeof cfg.rx_mode, "auto");
     cfg.nr = 1;
+    cfg.wf_speed = 1; cfg.wf_range = 1;
     cfg.fskid = 1;
     cfg.scan_on = 0x2B6;      /* 3.735 7.165 14.230 14.233 21.340 28.680 */
     cfg.ftp_port = 21; cfg.ftp_latest = 1; cfg.ftp_verify = 1;
@@ -144,6 +148,7 @@ void config_save(void)
     fprintf(f, "scan_on=0x%x\n", cfg.scan_on);
     fprintf(f, "tune_ssb=%d\n", cfg.tune_ssb);
     fprintf(f, "cal_local=%d\n", cfg.cal_local);
+    fprintf(f, "wf_speed=%d\nwf_big=%d\nwf_range=%d\n", cfg.wf_speed, cfg.wf_big, cfg.wf_range);
     fprintf(f, "tx3d=%d\n", cfg.tx3d);
     fprintf(f, "camera=%d\n", cfg.cam);
     fprintf(f, "tx_db=%.1f\n", cfg.tx_db);

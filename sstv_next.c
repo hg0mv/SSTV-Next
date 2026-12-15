@@ -78,6 +78,7 @@ static volatile sig_atomic_t quit_sig = 0;
 
 /* ---- audio / receive ---- */
 static live *lv;
+#define STDIN_DEV "stdin (SDR pipe)"   /* --stdin: the extra audio input */
 static char audio_devices[32][128];
 static int audio_device_count = 0, audio_device_selected = -1, audio_menu = 0;
 static char out_devices[32][128];                 /* playback (TX) devices; cfg.audio_out "" = same as input */
@@ -635,7 +636,7 @@ static int cam_poll(void)
 static const char *tx_device(void)
 {
     if (cfg.audio_out[0]) return cfg.audio_out;     /* chosen separately in the audio menu */
-    if (audio_device_selected < 0) return "default";
+    if (audio_device_selected < 0 || !strcmp(audio_devices[audio_device_selected], STDIN_DEV)) return "default";
     return audio_devices[audio_device_selected];   /* same sound card as the input */
 }
 
@@ -843,9 +844,22 @@ static void on_audio(const float *x, int n, void *u)
     pthread_mutex_unlock(&spec_mutex);
 }
 
+static unsigned stdin_rate;                        /* --stdin RATE: audio from standard input (SDR) */
+/* the capture devices, plus standard input when the program was started with --stdin */
+static void list_inputs(void)
+{
+    audio_device_count = audio_list(audio_devices, 29);
+    if (stdin_rate) snprintf(audio_devices[audio_device_count++], sizeof audio_devices[0], "%s", STDIN_DEV);
+}
+
 static void audio_select(int idx)
 {
     audio_device_selected = idx;
+    if (!strcmp(audio_devices[idx], STDIN_DEV)) {    /* not saved: only for this run */
+        audio_start_stdin(stdin_rate, AUDIO_RATE, on_audio, NULL, audio_status, sizeof audio_status);
+        live_reset(lv);
+        return;
+    }
     /* the choice is kept even if the device cannot be opened now (busy, unplugged):
        the status says why, and the next start tries it again */
     audio_start(audio_devices[idx], AUDIO_RATE, on_audio, NULL, audio_status, sizeof audio_status);
@@ -946,6 +960,8 @@ static void tri_right(int x, int y, int h, col_t c)
     for (int i = 0; i < h; i++) { int w = (i < h / 2 ? i : h - 1 - i) * 2 / 2 + 1; fill(x, y + i, w, 1, c); }
 }
 
+static int wf_big_shown(void);
+static void wf_big_draw(int ph);
 static void draw_picture(void)
 {
     if (edit_mode) { draw_editor_canvas(); return; }
@@ -955,7 +971,8 @@ static void draw_picture(void)
     ui_rrect(LX, LY, LPW, ph, 10, c.inset, 1);
     ui_rrect_line(LX, LY, LPW, ph, 10, RGB(38, 45, 55), 1);
     const image *im = view_img ? view_img : rx_img;
-    if (im) {
+    if (wf_big_shown()) { wf_big_draw(ph); im = NULL; }
+    else if (im) {
         int dw, dh; fit_size(im, LPW - 8, ph - 8, &dw, &dh);
         int px = LX + (LPW - dw) / 2, py = LY + (ph - dh) / 2;
         ui_shadow(px, py, dw, dh, 4, 14, 0.45);
@@ -1102,7 +1119,6 @@ static void draw_rx_status(void)
  * Everything is shown relative to the noise floor (the radio's AGC moves the absolute
  * level), as a curve on top and a scrolling waterfall below, so a VIS header or a
  * picture shows up as clear bright lines over the noise. */
-#define TUN_DB 36.0                               /* full scale: dB above the noise floor */
 static col_t wf_col(double d)
 {
     static const struct { double d; int r, g, b; } st[] = {
@@ -1119,6 +1135,58 @@ static col_t wf_col(double d)
 }
 static int cmp_dbl(const void *a, const void *b) { double x = *(const double *)a, y = *(const double *)b; return (x > y) - (x < y); }
 
+/* waterfall controls (title row of TUNING) and the big waterfall in the picture area */
+static const char *const wf_speed_name[3] = { "Slow", "Normal", "Fast" };
+static const double wf_speed_dt[3] = { 0.16, 0.08, 0.04 };
+static const double wf_range_db[3] = { 24, 36, 48 };
+static int wf_ctl_x[3], wf_ctl_w[3];              /* speed, range, big */
+static image *wf_big_img;
+static int wf_big_shown(void) { return cfg.wf_big && !edit_mode && !view_img && rx_st.state != LIVE_RX; }
+static double wf_noise = 1;                       /* noise floor in dB; 1: not measured yet */
+/* dB above the noise across f0..f1 at n columns */
+static void wf_rel(double *rel, int n, int have, double *pk, double *pkf)
+{
+    const double f0 = 1000, f1 = 2600;
+    for (int i = 0; i < n; i++) {
+        double f = f0 + (f1 - f0) * i / n, bin = f * FFT_N / AUDIO_RATE;
+        int b = (int)bin; double fr = bin - b;
+        rel[i] = have ? spec_db[b] * (1 - fr) + spec_db[b + 1] * fr - wf_noise : -50;
+        if (pk && rel[i] > *pk) { *pk = rel[i]; *pkf = f; }
+    }
+}
+/* scroll one new row into a waterfall picture */
+static void wf_row(image *im, const double *rel, int live)
+{
+    double k = 36.0 / wf_range_db[cfg.wf_range];
+    memmove(im->px + (size_t)im->w * 3, im->px, (size_t)im->w * (im->h - 1) * 3);
+    for (int i = 0; i < im->w; i++) {
+        col_t cc = wf_col(rel[i] * k);
+        im->px[i * 3] = cc >> 16; im->px[i * 3 + 1] = (cc >> 8) & 255; im->px[i * 3 + 2] = cc & 255;
+    }
+    if (live)                                     /* a picture is being received: mark the left edge */
+        for (int i = 0; i < 4 && i < im->w; i++) { im->px[i * 3] = 64; im->px[i * 3 + 1] = 224; im->px[i * 3 + 2] = 180; }
+}
+static void wf_big_draw(int ph)
+{
+    int bx = LX + 12, by = LY + 40, bw = LPW - 24, bh = ph - 70;
+    if (bw < 16 || bh < 16) return;
+    if (!wf_big_img || wf_big_img->w != bw || wf_big_img->h != bh) {
+        image_free(wf_big_img); wf_big_img = image_new(bw, bh); memset(wf_big_img->px, 0, (size_t)bw * bh * 3);
+    }
+    ui_text(F_SMALLB, LX + 14, LY + 26, "WATERFALL", c.muted);
+    char t[64]; snprintf(t, sizeof t, "%s, %.0f dB range - click Big in TUNING to hide", wf_speed_name[cfg.wf_speed], wf_range_db[cfg.wf_range]);
+    ui_text(F_SMALL, LX + LPW - 14 - ui_text_w(F_SMALL, t), LY + 26, t, c.muted);
+    put_rgb(wf_big_img, bx, by, bw, bh);
+    static const struct { double f; const char *n; } mk[] = { {1200,"SYNC 1200"}, {1500,"BLACK 1500"}, {1900,"VIS 1900"}, {2300,"WHITE 2300"} };
+    for (int i = 0; i < 4; i++) {
+        int mx = bx + (int)((mk[i].f - 1000) / 1600 * bw);
+        if (i == 2) ui_fill_a(mx, by, 1, bh, c.yellow, 0.6);
+        else ui_vline_dash(mx, by, by + bh - 1, c.muted, 0.45);
+        int tw = ui_text_w(F_SMALL, mk[i].n);
+        ui_text(F_SMALL, mx - tw / 2, by + bh + 18, mk[i].n, i == 2 ? c.yellow : c.muted);
+    }
+}
+
 static void draw_tuning(void)
 {
     if (edit_mode) return;                        /* the editor's tools are there */
@@ -1132,7 +1200,7 @@ static void draw_tuning(void)
     int sph = 26, wy = py + sph + 2, wh = phh - sph - 5;      /* curve on top, waterfall below */
 
     /* noise floor: the lower quarter of the bins in the band, smoothed */
-    static double nf = 1;                         /* 1: not measured yet */
+    double nf = wf_noise;
     int have = spec_db[FFT_N / 4] > -99.9;        /* update_spectrum fills -100 until audio comes */
     if (have) {
         static double v[FFT_N / 2];
@@ -1142,37 +1210,32 @@ static void draw_tuning(void)
         double q = v[n / 4];
         if (nf > 0) nf = q;
         else nf += (q < nf ? 0.5 : 0.15) * (q - nf);   /* follows a falling floor faster (AGC) */
+        wf_noise = nf;
     }
     static double rel[2048];
     double pk = -1, pkf = 0;
-    for (int i = 0; i < npw; i++) {
-        double f = f0 + (f1 - f0) * i / npw, bin = f * FFT_N / AUDIO_RATE;
-        int b = (int)bin; double fr = bin - b;
-        rel[i] = have ? spec_db[b] * (1 - fr) + spec_db[b + 1] * fr - nf : -50;
-        if (rel[i] > pk) { pk = rel[i]; pkf = f; }
-    }
+    wf_rel(rel, npw, have, &pk, &pkf);
 
-    /* waterfall: one row per 80 ms, newest on top */
+    /* waterfall: one row per 40/80/160 ms, newest on top */
     static image *wf;
     static double wf_t;
     if (!wf || wf->w != npw || wf->h != wh) { image_free(wf); wf = image_new(npw, wh); memset(wf->px, 0, (size_t)npw * wh * 3); }
     double tnow = mono_now();
-    if (have && tnow - wf_t >= 0.08) {
+    if (have && tnow - wf_t >= wf_speed_dt[cfg.wf_speed]) {
         wf_t = tnow;
-        memmove(wf->px + (size_t)npw * 3, wf->px, (size_t)npw * (wh - 1) * 3);
-        for (int i = 0; i < npw; i++) {
-            col_t cc = wf_col(rel[i]);
-            wf->px[i * 3] = cc >> 16; wf->px[i * 3 + 1] = (cc >> 8) & 255; wf->px[i * 3 + 2] = cc & 255;
+        wf_row(wf, rel, rx_st.state == LIVE_RX);
+        if (cfg.wf_big && wf_big_img) {               /* the big one keeps running while a picture is shown */
+            static double brel[2048];
+            int bn = wf_big_img->w < 2048 ? wf_big_img->w : 2048;
+            if (bn == wf_big_img->w) { wf_rel(brel, bn, have, NULL, NULL); wf_row(wf_big_img, brel, rx_st.state == LIVE_RX); }
         }
-        if (rx_st.state == LIVE_RX)                /* a picture is being received: mark the left edge */
-            for (int i = 0; i < 4 && i < npw; i++) { wf->px[i * 3] = 64; wf->px[i * 3 + 1] = 224; wf->px[i * 3 + 2] = 180; }
     }
     ui_image(wf, px + 2, wy, npw, wh);
 
     /* the curve, dB above the noise */
     static int top[2048];
     for (int i = 0; i < npw; i++) {
-        int v = (int)(rel[i] / TUN_DB * (sph - 4)); if (v < 0) v = 0; if (v > sph - 4) v = sph - 4;
+        int v = (int)(rel[i] / wf_range_db[cfg.wf_range] * (sph - 4)); if (v < 0) v = 0; if (v > sph - 4) v = sph - 4;
         top[i] = py + sph - v;
     }
     ui_vgrad_area(px + 2, py + 2, npw, top, py + sph, c.cyan, 0.38, 0.03);
@@ -1190,6 +1253,20 @@ static void draw_tuning(void)
         ui_text(F_SMALL, mx - tw / 2, y + h - 7, mk[i].n, i == 2 ? (on1900 ? c.accent : c.yellow) : c.muted);
     }
 
+    /* title row: waterfall speed, range and the big waterfall */
+    {
+        char rb[16]; snprintf(rb, sizeof rb, "%.0f dB", wf_range_db[cfg.wf_range]);
+        const char *lab[3] = { wf_speed_name[cfg.wf_speed], rb, "Big" };
+        int cx0 = x + 86;
+        for (int i = 0; i < 3; i++) {
+            int on = i == 2 && cfg.wf_big;
+            wf_ctl_w[i] = ui_text_w(F_SMALL, lab[i]) + 14; wf_ctl_x[i] = cx0;
+            if (on) ui_rrect(cx0, y + 5, wf_ctl_w[i], 19, 5, c.accent, 1);
+            else ui_rrect_line(cx0, y + 5, wf_ctl_w[i], 19, 5, c.grid, 1);
+            ui_text(F_SMALL, cx0 + 7, y + 19, lab[i], on ? RGB(255, 255, 255) : c.muted);
+            cx0 += wf_ctl_w[i] + 6;
+        }
+    }
     /* title row: strongest tone (dB above noise; offset from 1900 when it is the leader), audio level */
     double lv = audio_level();
     int mw = 60, mx = x + w - mw - 12;
@@ -1615,7 +1692,11 @@ static int wav_poll(void)
     long pos, len; int st = audio_file_state(&pos, &len);
     char m[120];
     if (st == AF_ERROR) {
-        snprintf(m, sizeof m, "Cannot read %.60s: not a WAV file (PCM or float)", wav_base(test_wav));
+#ifdef _WIN32
+        snprintf(m, sizeof m, "Cannot read %.60s: not a WAV, MP3 or AAC recording", wav_base(test_wav));
+#else
+        snprintf(m, sizeof m, "Cannot read %.50s: not a WAV file (MP3, AAC... need ffmpeg)", wav_base(test_wav));
+#endif
         wav_end(m, 0); return 1;
     }
     if (st != AF_PLAYING) return 0;
@@ -1653,10 +1734,10 @@ static void wav_pick(void)
     if (cfg.wav_dir[0]) MultiByteToWideChar(CP_UTF8, 0, cfg.wav_dir, -1, dir, 300);
     OPENFILENAMEW o; memset(&o, 0, sizeof o);
     o.lStructSize = sizeof o; o.hwndOwner = win;
-    o.lpstrFilter = L"WAV recordings (*.wav)\0*.wav\0All files (*.*)\0*.*\0";
+    o.lpstrFilter = L"Recordings (*.wav, *.mp3, *.m4a, *.aac)\0*.wav;*.mp3;*.m4a;*.aac;*.wma\0All files (*.*)\0*.*\0";
     o.lpstrFile = file; o.nMaxFile = 1024;
     o.lpstrInitialDir = dir[0] ? dir : NULL;
-    o.lpstrTitle = L"Decode WAV file";
+    o.lpstrTitle = L"Decode a recording";
     o.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_EXPLORER | OFN_HIDEREADONLY;
     pick_out[0] = 0;
     if (GetOpenFileNameW(&o)) WideCharToMultiByte(CP_UTF8, 0, file, -1, pick_out, sizeof pick_out, NULL, NULL);
@@ -1691,9 +1772,9 @@ static void *pick_thread(void *u)
     const char *h = getenv("HOME");
     snprintf(dir, sizeof dir, "%s", cfg.wav_dir[0] ? cfg.wav_dir : h && *h ? h : ".");
     snprintf(fn, sizeof fn, "--filename=%s/", dir);
-    char *z[] = {"zenity", "--file-selection", "--title=Decode WAV file", fn,
-                 "--file-filter=WAV recordings | *.wav *.WAV *.Wav", "--file-filter=All files | *", NULL};
-    char *kd[] = {"kdialog", "--title", "Decode WAV file", "--getopenfilename", dir, "*.wav *.WAV *.Wav|WAV recordings", NULL};
+    char *z[] = {"zenity", "--file-selection", "--title=Decode a recording", fn,
+                 "--file-filter=Recordings | *.wav *.WAV *.Wav *.mp3 *.MP3 *.m4a *.M4A *.aac *.AAC *.flac *.ogg *.opus", "--file-filter=All files | *", NULL};
+    char *kd[] = {"kdialog", "--title", "Decode a recording", "--getopenfilename", dir, "*.wav *.WAV *.Wav *.mp3 *.MP3 *.m4a *.M4A *.aac *.AAC *.flac *.ogg *.opus|Recordings", NULL};
     int r = run_picker(z, pick_out, sizeof pick_out);
     if (r == 127) r = run_picker(kd, pick_out, sizeof pick_out);
     if (r == 127) { pick_out[0] = 0; atomic_store(&pick_state, 3); return NULL; }
@@ -2634,7 +2715,7 @@ static void draw_channel_row(void)
     for (int i = 0; i < 3; i++) button(186 + i * 74, y + 2, 68, 24, lab[i], cfg.in_ch == i);
     int wy = WAV_ROW_Y(audio_device_count);
     ui_line(112, wy - 4, 406, wy - 4, RGB(60, 70, 84), 1);
-    button(118, wy + 2, 288, 26, test_wav[0] ? "Stop decoding the WAV file" : "Decode WAV file...", 0);
+    button(118, wy + 2, 288, 26, test_wav[0] ? "Stop decoding the recording" : "Decode recording (WAV, MP3)...", 0);
 }
 
 static int audio_menu_h(void)
@@ -3625,6 +3706,15 @@ static void ed_key(KeySym ks, const char *kb, int kl)
 static int right_click(int x, int y, int btn)
 {
     int X = RX0(), cx = X + 264 + 22, cw = RW() - 264 - 32;
+    if (!edit_mode && btn >= 1 && btn <= 5 && btn != 2 && y >= TUN_Y + 5 && y < TUN_Y + 24)
+        for (int i = 0; i < 3; i++)
+            if (x >= wf_ctl_x[i] && x < wf_ctl_x[i] + wf_ctl_w[i]) {     /* waterfall speed / range / big */
+                int d = (btn == 3 || btn == 4) ? 2 : 1;
+                if (i == 0) cfg.wf_speed = (cfg.wf_speed + d) % 3;
+                else if (i == 1) cfg.wf_range = (cfg.wf_range + d) % 3;
+                else cfg.wf_big = !cfg.wf_big;
+                config_save(); return 1;
+            }
     if (!edit_mode && y >= TXP_Y && y < TXP_Y + TXP_H && x >= X) {
         if (hit(x, y, cx + 44, TXP_Y + 66, 120, 28) && btn >= 3 && btn <= 5 && !tx_active()) {   /* back: right click / wheel up */
             int d = btn == 5 ? 1 : -1;
@@ -3741,7 +3831,7 @@ static int right_click(int x, int y, int btn)
 
 static void usage(const char *prog)
 {
-    fprintf(stderr, "Usage: %s [-r host:port|none] [-c CALLSIGN] [-l log.adi] [-f test.wav [-s speed]] [-x tx.wav] [recording.wav]\n"
+    fprintf(stderr, "Usage: %s [-r host:port|none] [-c CALLSIGN] [-l log.adi] [-f test.wav [-s speed]] [-x tx.wav] [--stdin [rate]] [recording.wav]\n"
                     "  The radio is normally set up in the program (Radio button): the program then\n"
                     "  starts and stops Hamlib's rigctld by itself and remembers the settings.\n"
                     "  -r  use an already running rigctld instead ('none' = no PTT control / VOX)\n"
@@ -3750,8 +3840,11 @@ static void usage(const char *prog)
                     "  -f  test: play a WAV recording into the receiver instead of the sound card\n"
                     "  -s  test: speed of -f (e.g. 10 = ten times real time)\n"
                     "  -x  test: transmit into a WAV file instead of the sound card\n"
-                    "  A WAV file name alone (or a WAV dropped on the program's icon) is decoded at once,\n"
-                    "  as with Audio input > Decode WAV file...\n", prog);
+                    "  --stdin [rate]  (or -i) receive raw 16-bit mono audio from standard input, e.g.\n"
+                    "      from an SDR: rtl_fm -M usb -f 14.230M -s 48k - | sstv_next --stdin 48000\n"
+                    "      (default rate %d Hz; it appears as an extra audio input, not saved)\n"
+                    "  A recording (WAV, MP3, AAC...) named alone, or dropped on the icon, is decoded at once,\n"
+                    "  as with Audio input > Decode recording...\n", prog, AUDIO_RATE);
 }
 
 /* ---- paste (Ctrl+V: the clipboard; middle click: the X selection) into the focused text
@@ -3835,6 +3928,11 @@ int main(int argc, char **argv)
         }
         else if (!strcmp(argv[i], "-f") && i + 1 < argc) snprintf(test_wav, sizeof test_wav, "%.290s", argv[++i]);
         else if (!strcmp(argv[i], "-s") && i + 1 < argc) test_speed = atof(argv[++i]);
+        else if (!strcmp(argv[i], "--stdin") || !strcmp(argv[i], "-i")) {
+            stdin_rate = AUDIO_RATE;
+            if (i + 1 < argc && argv[i + 1][0] >= '0' && argv[i + 1][0] <= '9') stdin_rate = (unsigned)atoi(argv[++i]);
+            if (stdin_rate < 4000 || stdin_rate > 384000) { usage(argv[0]); return 1; }
+        }
         else if (!strcmp(argv[i], "-x") && i + 1 < argc) snprintf(tx_wav, sizeof tx_wav, "%.290s", argv[++i]);
         else if (argv[i][0] != '-' && !test_wav[0]) { snprintf(test_wav, sizeof test_wav, "%s", argv[i]); wav_arg_fast = 1; }   /* a WAV dropped on the program */
         else { usage(argv[0]); return strcmp(argv[i], "-h") ? 1 : 0; }
@@ -3893,9 +3991,10 @@ int main(int argc, char **argv)
     tpl_select(cfg.tpl[0] ? cfg.tpl : "Call");
     tx_scan(); tx_prepare(1);
 
-    audio_device_count = audio_list(audio_devices, 30);
+    list_inputs();
     audio_set_channel(cfg.in_ch);
     if (test_wav[0]) { char p2[512]; snprintf(p2, sizeof p2, "%s", test_wav); wav_start(p2, wav_arg_fast ? 0 : test_speed); }
+    else if (stdin_rate) audio_select(audio_device_count - 1);
     else for (int i = 0; i < audio_device_count; i++) if (cfg.audio[0] && !strcmp(audio_devices[i], cfg.audio)) { audio_select(i); break; }
 
     if (!cli_rig && ((cfg_cat && (cfg_model > 0 || cfg_cat >= CAT_RIGCTLD)) || rig_own_ptt())) rig_apply_async();   /* start the saved radio link */
@@ -4034,7 +4133,7 @@ int main(int argc, char **argv)
                 if (btn != 1) continue;
                 if (hit(bx, by, 104, 43, 260, 32)) {
                     if (tx_active()) continue;
-                    audio_device_count = audio_list(audio_devices, 30);
+                    list_inputs();
                     out_device_count = audio_out_list(out_devices, 30);
                     audio_menu = 1; draw_audio_menu_overlay(); flush_ui();
                 }
@@ -4165,7 +4264,7 @@ int main(int argc, char **argv)
                 { snprintf(lg_freq, sizeof lg_freq, "%.5f", fhz / 1e6); freq_auto = 1; }
         }
         if (++ticks % 5 == 0) {
-            if (!audio_menu && !scan_menu && !mode_menu && !gal_menu && !rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg) { update_spectrum(); draw_tuning(); draw_log_bar(); draw_status_bar(); }
+            if (!audio_menu && !scan_menu && !mode_menu && !gal_menu && !rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg) { update_spectrum(); draw_tuning(); if (wf_big_shown()) draw_picture(); draw_log_bar(); draw_status_bar(); }
             int txnow = tx_active();
             if ((txnow || was_tx) && !audio_menu && !scan_menu && !mode_menu && !gal_menu && !rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg && !edit_mode) { draw_tx_panel(); if (txnow != was_tx) draw_rx_msg(); }
             was_tx = txnow;

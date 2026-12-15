@@ -30,6 +30,10 @@ int   audio_start(const char *device, unsigned rate, audio_cb cb, void *user,
    goes on with silence. */
 int   audio_start_file(const char *path, unsigned rate, double speed, audio_cb cb, void *user,
                        char *status, size_t ns);
+/* Reads raw 16-bit little-endian mono samples at in_rate from standard input (an SDR
+   program piped in, e.g. rtl_fm ... | sstv_next --stdin 48000), resampled to 'rate'.
+   The pipe sets the pace. At the end of the input the feed stops. */
+int   audio_start_stdin(unsigned in_rate, unsigned rate, audio_cb cb, void *user, char *status, size_t ns);
 enum { AF_NONE = 0, AF_LOADING, AF_PLAYING, AF_ERROR };
 /* AF_* of the WAV input; pos = samples fed so far (silence after the end counted too),
    len = samples in the file (0 while loading) */
