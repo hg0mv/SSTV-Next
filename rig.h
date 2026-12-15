@@ -12,14 +12,24 @@
 typedef struct { int id; char name[80]; } RigModel;
 
 /* settings (saved in the config file) */
-extern int  cfg_model, cfg_baud, cfg_cat;   /* cfg_cat: CAT through rigctld on/off */
+extern int  cfg_model, cfg_baud, cfg_cat;   /* cfg_cat: CAT_* */
+/* CAT: off; Hamlib through the program's own rigctld; a rigctld or flrig the user already
+   runs (cfg_server host:port, default 127.0.0.1:4532 / :12345) */
+enum { CAT_OFF = 0, CAT_HAMLIB, CAT_RIGCTLD, CAT_FLRIG };
+extern char cfg_server[80];
+int  rig_server(char *host, size_t hn);   /* host of cfg_server, returns the port */
+int  rig_probe(int port);                 /* 1: something listens on 127.0.0.1:port */
 /* How the radio is keyed, as in FreeDV:
    PTT_VOX   - not at all (the radio's VOX)
    PTT_CAT   - CAT command (needs cfg_cat)
    PTT_RTS / PTT_DTR - that line of cfg_port, high = transmit. With CAT on, rigctld keys
                it on the CAT port (Hamlib "PTT uses"); with CAT off we open the port
                ourselves ("Use Serial Port PTT"). */
-enum { PTT_VOX = 0, PTT_CAT, PTT_RTS, PTT_DTR };
+enum { PTT_VOX = 0, PTT_CAT, PTT_RTS, PTT_DTR, PTT_CM108, PTT_GPIO };
+/* RTS/DTR: a serial port for PTT only ("" = the CAT port); CM108: "/dev/hidrawN[:gpio]"
+   (pin 3 by default); GPIO: "line" or "gpiochipN:line" (Linux) */
+extern char cfg_ptt_dev[96];
+int  rig_own_ptt(void);      /* 1: the program keys the radio itself (not Hamlib / flrig) */
 extern int  cfg_ptt;
 /* keep a line of cfg_port high (+V) all the time, e.g. a CAT interface powered from DTR
    (FreeDV's "Force DTR" / "Force RTS"); never the line that is the PTT */
@@ -38,6 +48,7 @@ extern int rig_nports;
 extern const int rig_bauds[RIG_NBAUDS];   /* [0] = 0: Hamlib default rate */
 void rig_load_models(void);
 void rig_scan_ports(void);
+void rig_scan_ptt_devs(int kind);   /* 0 serial ports, 1 /dev/hidraw*, 2 /dev/gpiochip* */
 
 void rig_use_external(const char *host, int port);   /* "-r host:port" */
 int  rig_apply(void);        /* (re)start the radio link from cfg_*; 0 = ok (blocks: up to seconds) */
