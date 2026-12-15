@@ -286,6 +286,12 @@ static void end_buf(void)
 static void flush_ui(void) { ui_flush(); }
 
 /* rounded button; active = accent coloured. The label is centred (or cut with ...) */
+/* a small corner mark: this button has more on a right click */
+static void menu_mark(int x, int y, int w, int h, int active)
+{
+    col_t m = active ? RGB(210, 228, 255) : RGB(139, 148, 158);
+    for (int j = 0; j < 5; j++) ui_fill_a(x + w - 4 - j, y + h - 8 + j, j + 1, 1, m, 0.9);
+}
 static void button(int x, int y, int w, int h, const char *s, int active)
 {
     int r = h >= 30 ? 7 : 6;
@@ -452,7 +458,7 @@ static void fit_size(const image *img, int w, int h, int *dw, int *dh)
 #define LX 12
 #define LY 104
 #define LPW 664
-static int log_bar_y(void) { return height - 66; }
+static int log_bar_y(void) { return height - 41; }   /* the log bar is the bottom row */
 static int lp_h(void) { return log_bar_y() - 12 - LY - 40; }       /* picture panel; progress row below */
 static int RX0(void) { return LX + LPW + 14; }
 static int RW(void) { return width - RX0() - 12; }
@@ -1226,13 +1232,14 @@ static void draw_tx_panel(void)
         char b[8];
         if (cfg.tx3d) snprintf(b, sizeof b, "3D %d", cfg.tx3d); else snprintf(b, sizeof b, "3D");
         button(x + 10 + bw - 52, y + 32, 48, 22, b, cfg.tx3d != 0);
+        menu_mark(x + 10 + bw - 52, y + 32, 48, 22, cfg.tx3d != 0);
     }
     /* controls */
     int cx = x + bw + 22, cw = w - bw - 32;
     button(cx, y + 28, 34, 28, "<", 0); button(cx + 40, y + 28, 34, 28, ">", 0);
     char fn[160];
     int camw = cw - 84 >= 150 ? 58 : 0;                  /* webcam button at the end of the row */
-    if (camw) button(cx + cw - camw, y + 28, camw, 28, cam_mode == 1 ? "Snap" : "Cam", cam_mode == 1);
+    if (camw) { button(cx + cw - camw, y + 28, camw, 28, cam_mode == 1 ? "Snap" : "Cam", cam_mode == 1); menu_mark(cx + cw - camw, y + 28, camw, 28, cam_mode == 1); }
     int fw = cw - 84 - (camw ? camw + 6 : 0);
     if (cam_mode == 1) {
         int nw = chip(cx + 84, y + 33, "LIVE", RGB(255, 255, 255), c.red);
@@ -1246,7 +1253,7 @@ static void draw_tx_panel(void)
         ui_text_fit(F_SMALL, cx + 84, y + 46, fn, c.muted, fw - 4);
     } else ui_text_fit(F_SMALL, cx + 84, y + 46, "No pictures yet", c.muted, fw - 4);
     ui_text(F_SMALL, cx, y + 85, "Mode", c.muted);
-    button(cx + 44, y + 66, 120, 28, tx_name(), tx_is_drm());
+    button(cx + 44, y + 66, 120, 28, tx_name(), tx_is_drm()); menu_mark(cx + 44, y + 66, 120, 28, tx_is_drm());
     char dur[32];
     if (tx_is_drm()) {
         drm_params p = tx_drm_params();
@@ -1285,7 +1292,7 @@ static void draw_tx_panel(void)
         char b[32]; if (left > 0) snprintf(b, sizeof b, "in %ld min", left / 60 + 1); else snprintf(b, sizeof b, "Spot me");
         button(cx + 130, y + 148, 80, 28, b, 0);
     } else button(cx + 130, y + 148, 80, 28, "Rescan", 0);
-    if (cw - 216 >= 56) button(cx + 216, y + 148, cw - 216, 28, on && tx_kind == 3 ? "Stop" : "Tune", on && tx_kind == 3);
+    if (cw - 216 >= 56) { button(cx + 216, y + 148, cw - 216, 28, on && tx_kind == 3 ? "Stop" : "Tune", on && tx_kind == 3); menu_mark(cx + 216, y + 148, cw - 216, 28, on && tx_kind == 3); }
     if (!tx_is_drm() && !on) {
         ui_text(F_SMALL, cx, y + 205, "ID", c.muted);
         button(cx + 44, y + 187, 120, 26, cfg.fskid ? "FSK ID on" : "FSK ID off", cfg.fskid);
@@ -2833,7 +2840,7 @@ static void draw_scan_button(void)
     scan_label(b, sizeof b);
     begin_buf(900, 43, 94, 33);
     fill(900, 43, 94, 33, c.panel);
-    button(900, 43, 94, 32, b, scan_state != SC_OFF);
+    button(900, 43, 94, 32, b, scan_state != SC_OFF); menu_mark(900, 43, 94, 32, scan_state != SC_OFF);
     end_buf();
 }
 
@@ -2957,22 +2964,27 @@ static void draw_scan_menu(void)
     button(x + 120, my + 2, 60, 22, "SSB", cfg.tune_ssb);
 }
 
+static void support_rect(int *x, int *w);
+static int hdr_status_x(void) { return 44 + ui_text_w(F_TITLE, "SSTV Next") + 16 + ui_text_w(F_SMALL, SSTVNEXT_VERSION) + 24; }
+/* the audio and radio state, in the header (one bar for the title and the state: the
+   status bar at the bottom is gone, its height went to the panels) */
 static void draw_status_bar(void)
 {
-    begin_buf(0, height - 25, width, 25);
-    fill(0, height - 25, width, 25, c.inset);
-    ui_fill(0, height - 25, width, 1, RGB(33, 39, 48));
-    int ok = audio_ok();
-    ui_circle(16, height - 12.5, 4, ok ? c.green : c.yellow, 1);
-    ui_text_fit(F_SMALL, 26, height - 8, audio_status, ok ? RGB(201, 209, 217) : c.yellow, width / 2 - 40);
-    int rig_on = rig_enabled || rig_serial_ok();
-    ui_circle(width / 2 - 10, height - 12.5, 4, rig_on ? c.green : c.muted, 1);
+    int x0 = hdr_status_x(), sx, sw; support_rect(&sx, &sw);
+    int w = sx - 12 - x0; if (w < 120) return;
+    begin_buf(x0, 0, w, 36);
+    for (int j = 0; j < 36; j++) ui_fill(x0, j, w, 1, ui_mix(RGB(26, 32, 41), RGB(17, 21, 28), j / 35.0));
+    int ok = audio_ok(), aw = w * 45 / 100;
+    ui_circle(x0 + 6, 18, 4, ok ? c.green : c.yellow, 1);
+    ui_text_fit(F_SMALL, x0 + 16, 23, audio_status, ok ? RGB(201, 209, 217) : c.yellow, aw - 26);
+    int rig_on = rig_enabled || rig_serial_ok(), rx_ = x0 + aw;
     double fhz = rig_freq_now();
     char rs[200];   /* with CAT running: the radio's frequency, read every 2 s */
     if (fhz > 0 && !rig_busy() && strstr(rig_status, "CAT OK"))
         snprintf(rs, sizeof rs, "Rig: %.60s - %.5f MHz", cfg_model_name[0] ? cfg_model_name : "CAT", fhz / 1e6);
     else snprintf(rs, sizeof rs, "%s", rig_status);
-    ui_text_fit(F_SMALL, width / 2, height - 8, rs, rig_on ? RGB(201, 209, 217) : c.muted, width / 2 - 130);
+    ui_circle(rx_ + 6, 18, 4, rig_on ? c.green : c.muted, 1);
+    ui_text_fit(F_SMALL, rx_ + 16, 23, rs, rig_on ? RGB(201, 209, 217) : c.muted, w - aw - 20);
     end_buf();
 }static void draw_rx_msg(void)
 {
@@ -3016,7 +3028,6 @@ static void draw(void)
     draw_logo(12, 6);
     int tx = 44 + ui_text(F_TITLE, 44, 23, "SSTV Next", c.text);
     tx += 8 + ui_text(F_SMALL, tx + 8, 23, SSTVNEXT_VERSION, c.muted);
-    ui_text(F_SMALL, tx + 14, 23, "slow-scan television transceiver", RGB(110, 118, 129));
     if (cfg.call[0]) {
         int w = ui_text_w(F_BOLD, cfg.call) + 26;
         ui_rrect(width - w - 12, 7, w, 22, 11, RGB(18, 52, 32), 1);
@@ -3047,7 +3058,7 @@ static void draw(void)
     }
     if (!audio_ok() && !audio_menu) ui_rrect_line(102, 41, 264, 36, 8, c.yellow, 0.9);
     ui_text(F_SMALL, 378, 63, "RX mode", c.muted);
-    button(440, 43, 140, 32, rx_force < 0 ? "Auto (all modes)" : sstv_mode_at(rx_force)->name, rx_force >= 0);
+    button(440, 43, 140, 32, rx_force < 0 ? "Auto (all modes)" : sstv_mode_at(rx_force)->name, rx_force >= 0); menu_mark(440, 43, 140, 32, rx_force >= 0);
     button(590, 43, 100, 32, "Save now", 0);
     button(700, 43, 90, 32, cfg_cat == CAT_FLRIG ? "Radio: flrig" : cfg_cat ? "Radio" : cfg_ptt == PTT_RTS ? "Radio: RTS" : cfg_ptt == PTT_DTR ? "Radio: DTR" : cfg_ptt == PTT_CM108 ? "Radio: CM108" : cfg_ptt == PTT_GPIO ? "Radio: GPIO" : "Radio: VOX", rig_enabled || rig_serial_ok());
     button(800, 43, 90, 32, cfg.nr ? "QRM filter" : "QRM filt off", cfg.nr);
