@@ -52,6 +52,11 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.1.1" date="2026-12-23">
+      <description>
+        <p>Bug fixes: the PTT port list no longer writes the CAT port, the waterfall speed works, the big waterfall stays in the RECEIVED panel during reception, lines already received no longer change, fewer false pictures from QRN.</p>
+      </description>
+    </release>
     <release version="1.1" date="2026-12-16">
       <description>
         <p>Narrow MMSSTV-compatible modes for 500 Hz, webcam pictures, DX spots, TX level wizard, FTPS upload, decoding WAV/MP3/AAC recordings, separate audio output, PTT on RTS/DTR, CM108 or GPIO, CAT through Hamlib, a running rigctld or flrig, audio from an SDR pipe, waterfall controls and a light theme.</p>

@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1.1 (planned)
+## 1.1.1 (2026-12-23)
 
 ### Changed
 - **HG0MV logo on the main window**: small in the header next to the version, and large
