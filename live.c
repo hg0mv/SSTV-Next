@@ -74,6 +74,9 @@ struct live {
     long    last_auto;       /* last automatic (no VIS) search */
     int     pending;         /* damaged VIS found, waiting for sync pulses to tell the mode */
     int     vchk;            /* picture started from a VIS: confirm the mode with the syncs */
+    image  *frz;             /* lines already shown stay as they were (see keep_lines) */
+    int     frz_lines;
+    double  frz_ppm;
     sstv_vis vis;            /* that VIS */
     long    last_work;
     int     muted_now;
@@ -366,8 +369,34 @@ static void save_image(live *l, const image *img, const sstv_mode *m, int partia
 
 /* ------------------------------------------------------------- engine --- */
 
+/* Every pass decodes the whole picture again with the newest slant fit. Lines a few
+ * behind the newest are kept as first shown, so they do not keep changing (their noise
+ * pattern moved with every refit); a line's own timing barely changes with the fit.
+ * Only a really different fit (another clock, e.g. the first estimate was off) redraws
+ * them all. img: the new pass, changed in place; got: lines received so far. */
+#define FRZ_BEHIND 3          /* lines behind the newest one that stay as they are */
+#define FRZ_FROM   16         /* lines needed before the fit is trusted */
+#define FRZ_PPM    25.0       /* a fit this far from the kept lines' one redraws them */
+static void keep_lines(live *l, image *img, const sstv_mode *m, int got, const sstv_rxinfo *info)
+{
+    if (l->frz && (l->frz->w != img->w || l->frz->h != img->h)) { image_free(l->frz); l->frz = NULL; l->frz_lines = 0; }
+    if (l->frz_lines > 0 && fabs(info->clock_ppm - l->frz_ppm) > FRZ_PPM) l->frz_lines = 0;
+    int keep = l->frz_lines * m->rows; if (keep > img->h) keep = img->h;
+    if (keep > 0) memcpy(img->px, l->frz->px, (size_t)keep * img->w * 3);
+    int commit = got - FRZ_BEHIND;
+    if (got < FRZ_FROM) commit = 0;
+    if (commit > l->frz_lines) {
+        if (!l->frz) l->frz = image_new(img->w, img->h);
+        int r0 = l->frz_lines * m->rows, r1 = commit * m->rows; if (r1 > img->h) r1 = img->h;
+        if (r1 > r0) memcpy(l->frz->px + (size_t)r0 * img->w * 3, img->px + (size_t)r0 * img->w * 3, (size_t)(r1 - r0) * img->w * 3);
+        if (l->frz_lines == 0) l->frz_ppm = info->clock_ppm;
+        l->frz_lines = commit;
+    }
+}
+
 static void start_rx(live *l, const sstv_mode *m, double t0, double off, int vis)
 {
+    l->frz_lines = 0;
     l->t0 = t0;
     l->off = off;
     l->search_from = (long)t0;
@@ -390,6 +419,19 @@ static void start_rx(live *l, const sstv_mode *m, double t0, double off, int vis
 
 static void rs_drop(live *l, int save);
 
+/* A picture that started without a clean VIS (recognised from sync pulses, or a VIS
+ * damaged by QRM) and stopped early is saved only if it looks like a real signal:
+ * heavy QRN can line up as sync pulses for a while (often as Wraase SC2-180). A real
+ * weak picture at -6 dB still has a sync on about every second line. */
+static int looks_real(const live_status *st, int got)
+{
+    if (st->vis >= 0) return 1;                      /* a VIS (checked against the syncs) */
+    if (st->syncs < 12 || st->syncs * 4 < got) return 0;
+    if (fabs(st->clock_ppm) > 500) return 0;         /* no sound card is that far off */
+    if (!isnan(st->snr) && st->snr < -8) return 0;
+    return 1;
+}
+
 /* finish the image being received: final decode, save, back to idle */
 static void finish_rx(live *l, int reason)    /* 0 complete, 1 signal lost, 2 stopped */
 {
@@ -403,6 +445,8 @@ static void finish_rx(live *l, int reason)    /* 0 complete, 1 signal lost, 2 st
     int got = reason == 1 ? info.last_sync + 1 : (int)((l->n - start) / bb);
     if (got > sstv_nlines(m)) got = sstv_nlines(m);
     if (got < 0) got = 0;
+    keep_lines(l, img, m, got + FRZ_BEHIND, &info);    /* (the saved picture is what was shown) */
+    l->frz_lines = 0;
     st.state = LIVE_IDLE; st.lines = got; st.syncs = info.syncs; st.clock_ppm = info.clock_ppm; st.offset = info.offset;
     st.snr = info.snr;
     int partial = got < sstv_nlines(m);
@@ -415,7 +459,8 @@ static void finish_rx(live *l, int reason)    /* 0 complete, 1 signal lost, 2 st
     publish(l, img, &st);
     char meta[1600];
     make_meta(l, &st, &info, meta, sizeof meta);
-    if (reason == 1 && partial && got >= 3) {         /* may come back: keep it until its expected end */
+    int real = !partial || reason == 2 || looks_real(&st, got);   /* (Save now: what the user asked for) */
+    if (reason == 1 && partial && got >= 3 && real) {   /* may come back: keep it until its expected end */
         rs_drop(l, 1);
         l->rs.on = 1; l->rs.m = m; l->rs.t0 = l->t0; l->rs.off = l->off;
         l->rs.start = start; l->rs.bb = bb; l->rs.end = start + sstv_nlines(m) * bb;
@@ -427,7 +472,8 @@ static void finish_rx(live *l, int reason)    /* 0 complete, 1 signal lost, 2 st
         snprintf(msg, sizeof msg, "Signal lost at line %d - waiting for it to come back", got);
         set_msg(l, msg);
     }
-    else if (got >= sstv_nlines(m) / 5) save_image(l, keep, m, partial, meta);
+    else if (got >= sstv_nlines(m) / 5 && real) save_image(l, keep, m, partial, meta);
+    else if (!real) set_msg(l, "Not saved: too few sync pulses for a picture (noise or QRN?)");
     else set_msg(l, reason == 2 ? "Stopped - too little received, not saved" : "Signal lost - too little received, not saved");
     /* look for the next image right after what was used */
     long next = reason == 0 ? (long)info.end : (long)(start + got * bb);
@@ -556,6 +602,7 @@ static void work_rx(live *l)
     int got = (int)((l->n - start) / bb);
     if (got > H) got = H;
     if (got < 0) got = 0;
+    keep_lines(l, img, m, got, &info);
     st.lines = got; st.syncs = info.syncs; st.clock_ppm = info.clock_ppm; st.offset = info.offset;
     st.snr = info.snr;
     publish(l, img, &st);
@@ -845,6 +892,7 @@ void live_free(live *l)
     free(l->ring); free(l->f); free(l->Y); free(l->P); free(l->Q);
     free(l->nf); free(l->nY); free(l->nP); free(l->nQ);
     image_free(l->img);
+    image_free(l->frz);
     free(l);
 }
 
