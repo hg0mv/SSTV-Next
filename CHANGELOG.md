@@ -1,6 +1,24 @@
 # Changelog
 
-## 1.1 (2026-12-16)
+## 1.1.1 (planned)
+
+### Fixed (feedback from David KI6ZHD)
+- **Radio dialog: List next to PTT on wrote the CAT port.** A serial port picked from the
+  list of the *PTT on* field went into the CAT *Port* field (and left *PTT on* empty).
+- **Waterfall speed had no effect**: the tuning panel was redrawn only every 200 ms, slower
+  than any of the speeds. It is now redrawn once per waterfall row (40, 80 or 160 ms).
+- **Big waterfall** now takes the place of the RECEIVED thumbnails and stays there during
+  reception, instead of using the picture area and giving it back whenever a picture
+  started. Switch Big off to see the gallery again.
+- **Lines already received no longer change**: the picture is decoded again twice a second
+  with the newest slant fit, and the earlier lines' noise pattern changed with every pass.
+  Lines a few behind the newest one now stay as first shown; only a clearly different clock
+  estimate redraws them. The saved picture is what was shown (measured: same quality).
+- **Fewer false pictures from QRN**: a picture that started without a clean VIS and stopped
+  early is saved only if it had a sync pulse on at least every fourth line and a believable
+  clock; otherwise the status says "Not saved: too few sync pulses". *Save now* still saves.
+
+
 
 ### New
 - **Narrow SSTV modes, MMSSTV compatible**: MP73-N, MP110-N, MP140-N (YCrCb) and MC110-N,

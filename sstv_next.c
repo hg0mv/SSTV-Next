@@ -981,8 +981,6 @@ static void tri_right(int x, int y, int h, col_t c)
     for (int i = 0; i < h; i++) { int w = (i < h / 2 ? i : h - 1 - i) * 2 / 2 + 1; fill(x, y + i, w, 1, c); }
 }
 
-static int wf_big_shown(void);
-static void wf_big_draw(int ph);
 static void draw_picture(void)
 {
     if (edit_mode) { draw_editor_canvas(); return; }
@@ -992,8 +990,7 @@ static void draw_picture(void)
     ui_rrect(LX, LY, LPW, ph, 10, c.inset, 1);
     ui_rrect_line(LX, LY, LPW, ph, 10, c.border, 1);
     const image *im = view_img ? view_img : rx_img;
-    if (wf_big_shown()) { wf_big_draw(ph); im = NULL; }
-    else if (im) {
+    if (im) {
         int dw, dh; fit_size(im, LPW - 8, ph - 8, &dw, &dh);
         int px = LX + (LPW - dw) / 2, py = LY + (ph - dh) / 2;
         ui_shadow(px, py, dw, dh, 4, 14, 0.45);
@@ -1162,7 +1159,15 @@ static const double wf_speed_dt[3] = { 0.16, 0.08, 0.04 };
 static const double wf_range_db[3] = { 24, 36, 48 };
 static int wf_ctl_x[3], wf_ctl_w[3];              /* speed, range, big */
 static image *wf_big_img;
-static int wf_big_shown(void) { return cfg.wf_big && !edit_mode && !view_img && rx_st.state != LIVE_RX; }
+/* Big: the waterfall takes the place of the RECEIVED thumbnails (the picture area stays
+   free for the picture being received); the gallery is back when Big is switched off */
+static int wf_big_shown(void) { return cfg.wf_big && !edit_mode; }
+static int cal_h(void);
+static void wf_big_rect(int *x, int *y, int *w, int *h)
+{
+    *x = RX0() + 8; *y = GAL_Y + 30; *w = RW() - 16;
+    *h = log_bar_y() - 12 - GAL_Y - 30 - cal_h() - 24;    /* (the tone names under it) */
+}
 static double wf_noise = 1;                       /* noise floor in dB; 1: not measured yet */
 /* dB above the noise across f0..f1 at n columns */
 static void wf_rel(double *rel, int n, int have, double *pk, double *pkf)
@@ -1187,16 +1192,16 @@ static void wf_row(image *im, const double *rel, int live)
     if (live)                                     /* a picture is being received: mark the left edge */
         for (int i = 0; i < 4 && i < im->w; i++) { im->px[i * 3] = 64; im->px[i * 3 + 1] = 224; im->px[i * 3 + 2] = 180; }
 }
-static void wf_big_draw(int ph)
+/* the big waterfall, inside the gallery panel (no buffer of its own: see draw_wf_big) */
+static void wf_big_paint(void)
 {
-    int bx = LX + 12, by = LY + 40, bw = LPW - 24, bh = ph - 70;
+    int bx, by, bw, bh; wf_big_rect(&bx, &by, &bw, &bh);
     if (bw < 16 || bh < 16) return;
+    if (bw > 2048) bw = 2048;
     if (!wf_big_img || wf_big_img->w != bw || wf_big_img->h != bh) {
         image_free(wf_big_img); wf_big_img = image_new(bw, bh); memset(wf_big_img->px, 0, (size_t)bw * bh * 3);
     }
-    ui_text(F_SMALLB, LX + 14, LY + 26, "WATERFALL", c.muted);
-    char t[64]; snprintf(t, sizeof t, "%s, %.0f dB range - click Big in TUNING to hide", wf_speed_name[cfg.wf_speed], wf_range_db[cfg.wf_range]);
-    ui_text(F_SMALL, LX + LPW - 14 - ui_text_w(F_SMALL, t), LY + 26, t, c.muted);
+    fill(bx, by, bw, bh + 22, c.panel);
     put_rgb(wf_big_img, bx, by, bw, bh);
     static const struct { double f; const char *n; } mk[] = { {1200,"SYNC 1200"}, {1500,"BLACK 1500"}, {1900,"VIS 1900"}, {2300,"WHITE 2300"} };
     for (int i = 0; i < 4; i++) {
@@ -1204,8 +1209,16 @@ static void wf_big_draw(int ph)
         if (i == 2) ui_fill_a(mx, by, 1, bh, c.yellow, 0.6);
         else ui_vline_dash(mx, by, by + bh - 1, c.muted, 0.45);
         int tw = ui_text_w(F_SMALL, mk[i].n);
-        ui_text(F_SMALL, mx - tw / 2, by + bh + 18, mk[i].n, i == 2 ? c.yellow : c.muted);
+        ui_text(F_SMALL, mx - tw / 2, by + bh + 16, mk[i].n, i == 2 ? c.yellow : c.muted);
     }
+}
+static void draw_wf_big(void)
+{
+    int bx, by, bw, bh; wf_big_rect(&bx, &by, &bw, &bh);
+    if (bw < 16 || bh < 16) return;
+    begin_buf(bx, by, bw, bh + 22);
+    wf_big_paint();
+    end_buf();
 }
 
 static void draw_tuning(void)
@@ -1242,10 +1255,10 @@ static void draw_tuning(void)
     static double wf_t;
     if (!wf || wf->w != npw || wf->h != wh) { image_free(wf); wf = image_new(npw, wh); memset(wf->px, 0, (size_t)npw * wh * 3); }
     double tnow = mono_now();
-    if (have && tnow - wf_t >= wf_speed_dt[cfg.wf_speed]) {
+    if (have && tnow - wf_t >= wf_speed_dt[cfg.wf_speed] * 0.8) {   /* (the main loop's tick jitters) */
         wf_t = tnow;
         wf_row(wf, rel, rx_st.state == LIVE_RX);
-        if (cfg.wf_big && wf_big_img) {               /* the big one keeps running while a picture is shown */
+        if (cfg.wf_big && wf_big_img) {               /* the big one in the gallery panel */
             static double brel[2048];
             int bn = wf_big_img->w < 2048 ? wf_big_img->w : 2048;
             if (bn == wf_big_img->w) { wf_rel(brel, bn, have, NULL, NULL); wf_row(wf_big_img, brel, rx_st.state == LIVE_RX); }
@@ -1609,7 +1622,8 @@ static void draw_gallery(void)
       col_t dc = !on ? c.muted : code < 0 ? c.red : pend > 0 || code > 0 ? c.yellow : c.green;
       ui_circle(bx + 11, y + 15, 3.5, dc, 1);
       ui_text_fit(F_SMALL, bx + 20, y + 20, lb, on ? c.text : c.muted, 66); }
-    int cols = gal_cols(), rows = gal_rows();
+    int cols = gal_cols(), rows = wf_big_shown() ? 0 : gal_rows();
+    if (wf_big_shown()) wf_big_paint();
     for (int r = 0; r < rows; r++)
         for (int k = 0; k < cols; k++) {
             int i = gal_scroll * cols + r * cols + k;
@@ -1627,7 +1641,7 @@ static void draw_gallery(void)
             if (sel_) { ui_rrect_line(tx - 2, ty - 2, TW + 4, TH + 4, 8, c.accent, 1); ui_rrect_line(tx - 1, ty - 1, TW + 2, TH + 2, 7, c.accent, 1); }
             else ui_rrect_line(tx, ty, TW, TH, 6, RGB(255, 255, 255), 0.08);
         }
-    if (!ngal) ui_text(F_SMALL, x + 14, y + 50, "Nothing received yet - pictures appear here and are saved automatically.", c.muted);
+    if (!ngal && !wf_big_shown()) ui_text(F_SMALL, x + 14, y + 50, "Nothing received yet - pictures appear here and are saved automatically.", c.muted);
     if (cal_h()) draw_calendar(x, y + h - cal_h(), w, cal_h());
     end_buf();
 }
@@ -2139,8 +2153,8 @@ static void draw_rig_dialog(void)
     int dx0 = (width - DLG_W) / 2;
     if (rig_port_menu) {                                /* a port from the list, or a click away closes it */
         int n = port_menu_n(), my = port_menu_y();
+        int tgt = rig_port_menu;                      /* 2: the PTT on field, 1: the CAT port */
         rig_port_menu = 0;
-        int tgt = rig_port_menu;
         if (hit(rx, ry, 60, my + 5, 560, n * 22)) {
             const char *v = rig_ports[(ry - my - 5) / 22];
             if (tgt == 2) snprintf(cfg_ptt_dev, sizeof cfg_ptt_dev, "%.90s", v); else snprintf(cfg_port, sizeof cfg_port, "%.90s", v);
@@ -3837,6 +3851,7 @@ static int right_click(int x, int y, int btn)
         return 3;
     }
     if (y >= GAL_Y && y < log_bar_y() - 12 && x >= X) {
+        if (wf_big_shown()) return 3;                    /* the big waterfall is there */
         if (btn == 4) { if (gal_scroll > 0) gal_scroll--; return 3; }
         if (btn == 5) { if ((gal_scroll + gal_rows()) * gal_cols() < ngal) gal_scroll++; return 3; }
         if (btn != 1 && btn != 3) return 3;
@@ -4292,8 +4307,18 @@ int main(int argc, char **argv)
             if (fhz > 0 && log_focus != 3 && (freq_auto || !lg_freq[0]) && fabs(atof(lg_freq) * 1e6 - fhz) > 5)
                 { snprintf(lg_freq, sizeof lg_freq, "%.5f", fhz / 1e6); freq_auto = 1; }
         }
-        if (++ticks % 5 == 0) {
-            if (!audio_menu && !scan_menu && !mode_menu && !gal_menu && !rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg) { update_spectrum(); draw_tuning(); if (wf_big_shown()) draw_picture(); draw_log_bar(); draw_status_bar(); }
+        ++ticks;
+        {   /* the tuning panel and waterfall: one step per waterfall row (40, 80 or 160 ms),
+               so the speed setting takes effect (the rest of the screen every 200 ms) */
+            static const int every[3] = { 4, 2, 1 };
+            if (ticks % every[cfg.wf_speed] == 0 && !audio_menu && !scan_menu && !mode_menu && !gal_menu && !rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg) {
+                update_spectrum(); draw_tuning();
+                if (wf_big_shown()) draw_wf_big();
+                flush_ui();
+            }
+        }
+        if (ticks % 5 == 0) {
+            if (!audio_menu && !scan_menu && !mode_menu && !gal_menu && !rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg) { draw_log_bar(); draw_status_bar(); }
             int txnow = tx_active();
             if ((txnow || was_tx) && !audio_menu && !scan_menu && !mode_menu && !gal_menu && !rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg && !edit_mode) { draw_tx_panel(); if (txnow != was_tx) draw_rx_msg(); }
             was_tx = txnow;
