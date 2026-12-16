@@ -52,6 +52,11 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.1" date="2026-12-16">
+      <description>
+        <p>Narrow MMSSTV-compatible modes for 500 Hz, webcam pictures, DX spots, TX level wizard, FTPS upload, decoding WAV/MP3/AAC recordings, separate audio output, PTT on RTS/DTR, CM108 or GPIO, CAT through Hamlib, a running rigctld or flrig, audio from an SDR pipe, waterfall controls and a light theme.</p>
+      </description>
+    </release>
     <release version="1.0" date="2026-12-10">
       <description>
         <p>The first stable release: 3D (red-cyan anaglyph) pictures from one photo, SSTV contest calendar, Robot 8/12/24/36 B/W modes, Reply button, FTP upload of received pictures, Tune button, reworked tuning panel with waterfall, pictures continue after a fade.</p>

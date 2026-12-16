@@ -1369,15 +1369,15 @@ static void draw_tx_panel(void)
     button(cx + cw - 64, y + 104, 64, 28, "Edit", 0);
     /* send / abort */
     if (on) {
-        ui_shadow(cx, y + 144, 120, 36, 8, 10, 0.4);
-        ui_rrect_grad(cx, y + 144, 120, 37, 8, RGB(248, 81, 73), RGB(200, 45, 40));
-        ui_rrect_line(cx, y + 144, 120, 37, 8, RGB(255, 160, 150), 0.5);
+        ui_shadow(cx, y + 146, 120, 31, 7, 6, 0.35);
+        ui_rrect_grad(cx, y + 146, 120, 32, 7, RGB(248, 81, 73), RGB(200, 45, 40));
+        ui_rrect_line(cx, y + 146, 120, 32, 7, RGB(255, 160, 150), 0.5);
         ui_circle(cx + 17, y + 162, 5, RGB(255, 255, 255), 1);
         ui_text(F_BOLD, cx + 30, y + 167, "ON AIR - Esc", RGB(255, 255, 255));
     } else {
-        ui_shadow(cx, y + 144, 120, 36, 8, 10, 0.35);
-        ui_rrect_grad(cx, y + 144, 120, 37, 8, RGB(247, 150, 75), RGB(214, 104, 34));
-        ui_rrect_line(cx, y + 144, 120, 37, 8, RGB(255, 200, 150), 0.45);
+        ui_shadow(cx, y + 146, 120, 31, 7, 6, 0.3);
+        ui_rrect_grad(cx, y + 146, 120, 32, 7, RGB(247, 150, 75), RGB(214, 104, 34));
+        ui_rrect_line(cx, y + 146, 120, 32, 7, RGB(255, 200, 150), 0.45);
         tri_right(cx + 16, y + 155, 15, RGB(255, 255, 255));
         ui_text(F_BOLD, cx + 36, y + 167, "Send", RGB(255, 255, 255));
         ui_text(F_SMALL, cx + 76, y + 167, "F1", RGB(255, 230, 210));
@@ -3791,7 +3791,7 @@ static int right_click(int x, int y, int btn)
             return 2;
         }
         if (tx_active() && cfg.cluster_spot && tx_kind != 3 && hit(x, y, cx + 130, TXP_Y + 148, 80, 28)) { spot_me(); draw_log_bar(); draw_tx_panel(); return 2; }
-        if (tx_active() && !hit(x, y, cx, TXP_Y + 144, 120, 36)) { tx_set_msg("Wait for the end of the transmission (or abort)"); return 2; }
+        if (tx_active() && !hit(x, y, cx, TXP_Y + 146, 120, 32)) { tx_set_msg("Wait for the end of the transmission (or abort)"); return 2; }
         int nw = cw - 44 - 26 - 26 - 70 - 12;
         if (camw && hit(x, y, cx + cw - camw, TXP_Y + 28, camw, 28)) { if (cam_mode == 1) cam_snap(); else cam_live(cfg.cam); }
         else if (cam_mode && !tx_nfiles && (hit(x, y, cx, TXP_Y + 28, 34, 28) || hit(x, y, cx + 40, TXP_Y + 28, 34, 28))) tx_prepare(1);
@@ -3801,7 +3801,7 @@ static int right_click(int x, int y, int btn)
         else if (hit(x, y, cx + 44, TXP_Y + 104, 26, 28)) tpl_step(-1);
         else if (hit(x, y, cx + 78 + nw, TXP_Y + 104, 26, 28)) tpl_step(1);
         else if (hit(x, y, cx + cw - 64, TXP_Y + 104, 64, 28)) { edit_open(); return 1; }
-        else if (hit(x, y, cx, TXP_Y + 144, 120, 36)) { tx_toggle(); return 1; }
+        else if (hit(x, y, cx, TXP_Y + 146, 120, 32)) { tx_toggle(); return 1; }
         else if (hit(x, y, cx + 130, TXP_Y + 148, 80, 28) && fix_idx >= 0) { tx_kind = 2; tx_set_msg(""); atomic_store(&tx_req, 1); }
         else if (hit(x, y, cx + 130, TXP_Y + 148, 80, 28)) { tx_scan(); tx_prepare(1); }
         return 2;
