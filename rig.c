@@ -29,6 +29,7 @@
 #include <sys/wait.h>
 #include <sys/prctl.h>
 #include <linux/gpio.h>
+#include <linux/hidraw.h>
 #include <sys/ioctl.h>
 #include <termios.h>
 #include <netinet/in.h>
@@ -337,8 +338,14 @@ static int cm108_open(char *err, size_t ne)
     char p[100]; snprintf(p, sizeof p, "%s", cfg_ptt_dev[0] ? cfg_ptt_dev : "/dev/hidraw0");
     char *c = strrchr(p, ':'); cm_gpio = 3;
     if (c) { cm_gpio = atoi(c + 1); *c = 0; if (cm_gpio < 1 || cm_gpio > 8) cm_gpio = 3; }
-    ser_fd = open(p, O_WRONLY);
+    /* only a hidraw device: a serial port opened here would raise its DTR and RTS lines
+       and key a radio connected to it (the field may still hold an RTS/DTR port) */
+    ser_fd = open(p, O_WRONLY | O_NOCTTY | O_NONBLOCK);
     if (ser_fd < 0) { snprintf(err, ne, "%.40s: %.50s", p, strerror(errno)); return -1; }
+    struct hidraw_devinfo hi;
+    if (isatty(ser_fd) || ioctl(ser_fd, HIDIOCGRAWINFO, &hi) < 0) {
+        snprintf(err, ne, "%.40s is not a CM108 (choose a /dev/hidrawN)", p); close(ser_fd); ser_fd = -1; return -1;
+    }
     ser_ln = 3;
     if (ser_line(0) != 0) { snprintf(err, ne, "%.40s: not a CM108 (HID write failed)", p); close(ser_fd); ser_fd = -1; return -1; }
     return 0;

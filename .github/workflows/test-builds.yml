@@ -38,10 +38,12 @@ jobs:
           packaging/ci-deb.sh "$VER~ci${{ github.run_number }}~$VERSION_CODENAME" "$VERSION_CODENAME"
       - name: Checks
         run: make check
-      - uses: actions/upload-artifact@v4
+      # archive: false = the download is the .deb itself, named after it
+      # (sstv-next_1.1.1~ciNN~noble_amd64.deb), not a zip around it
+      - uses: actions/upload-artifact@v7
         with:
-          name: sstv-next-ubuntu-${{ matrix.ubuntu }}-deb
           path: build-deb/*.deb
+          archive: false
           retention-days: 30
 
   windows:
@@ -72,9 +74,11 @@ jobs:
       - name: Zip
         run: |
           VER=$(sed -n 's/.*SSTVNEXT_VERSION "\(.*\)".*/\1/p' version.h)
-          echo "ZIP=SSTVNext-$VER-test${{ github.run_number }}-win64" >> "$GITHUB_ENV"
-      - uses: actions/upload-artifact@v4
+          ZIP=SSTVNext-$VER-test${{ github.run_number }}-win64.zip
+          (cd win/dist && zip -q -r "../../$ZIP" SSTVNext)
+          echo "ZIP=$ZIP" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v7       # the zip itself, not a zip in a zip
         with:
-          name: ${{ env.ZIP }}
-          path: win/dist/
+          path: ${{ env.ZIP }}
+          archive: false
           retention-days: 30
