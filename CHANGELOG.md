@@ -7,9 +7,9 @@
   list of the *PTT on* field went into the CAT *Port* field (and left *PTT on* empty).
 - **Waterfall speed had no effect**: the tuning panel was redrawn only every 200 ms, slower
   than any of the speeds. It is now redrawn once per waterfall row (40, 80 or 160 ms).
-- **Big waterfall** now takes the place of the RECEIVED thumbnails and stays there during
-  reception, instead of using the picture area and giving it back whenever a picture
-  started. Switch Big off to see the gallery again.
+- **Big waterfall** makes the TUNING waterfall itself taller (the panels below move down)
+  and stays so during reception, instead of a second waterfall in the picture area that gave
+  way whenever a picture started.
 - **Lines already received no longer change**: the picture is decoded again twice a second
   with the newest slant fit, and the earlier lines' noise pattern changed with every pass.
   Lines a few behind the newest one now stay as first shown; only a clearly different clock
@@ -17,6 +17,15 @@
 - **Fewer false pictures from QRN**: a picture that started without a clean VIS and stopped
   early is saved only if it had a sync pulse on at least every fourth line and a believable
   clock; otherwise the status says "Not saved: too few sync pulses". *Save now* still saves.
+- **Radio dialog: clicking CM108 keyed the radio.** The *PTT on* field still held the serial
+  port of the rig, and the new PTT kind was used at once: opening the serial port raised its
+  control lines, and the CM108 command was written to it. CM108 now opens only a HID device
+  (`/dev/hidrawN`) and refuses anything else with a message. Switching to CM108 or GPIO
+  clears a *PTT on* value of the other kind and waits for a device and *Apply*.
+- **RECEIVED keeps the newest 100 pictures** (was 24); scroll the thumbnails with the wheel.
+  Deleting one no longer reloads the folder.
+- **Test builds (GitHub Actions)**: the downloads are the .deb and the Windows zip
+  themselves, named after the version and build number, not a zip around them.
 
 
 

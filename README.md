@@ -186,8 +186,8 @@ Windows release, OpenJPEG `openjp2.dll` with `vcruntime140.dll`) are copied from
   (`17`) or `gpiochip4:17` for GPIO (CM108 and GPIO on Linux). With RTS PTT the DTR line
   stays low (and the other way round), unless **Keep on** holds it high.
 - **Waterfall**: the TUNING title row sets its speed (*Slow* / *Normal* / *Fast*), range
-  (*24* / *36* / *48 dB*) and **Big** (a large waterfall in the picture area while no
-  picture comes in). Buttons with a small corner mark do more on a right click. The round
+  (*24* / *36* / *48 dB*) and **Big** (the waterfall grows taller; the panels below it move
+  down). Buttons with a small corner mark do more on a right click. The round
   button left of *Support* switches to a light theme.
 - **Keys**: **Esc** stops a transmission or closes a picture view, but never closes the
   program; **Ctrl+Q** quits (or the window's close button). Ctrl+V pastes into the text
