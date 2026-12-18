@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1.1 (planned)
+## 1.1.1 (2026-12-23)
 
 ### Fixed (feedback from David KI6ZHD)
 - **Radio dialog: List next to PTT on wrote the CAT port.** A serial port picked from the
