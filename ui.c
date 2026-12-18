@@ -370,6 +370,28 @@ void ui_image(const image *img, int x, int y, int dw, int dh)
     }
 }
 
+/* an RGBA picture (straight alpha) drawn 1:1, blended over what is there */
+void ui_rgba(const unsigned char *px, int w, int h, int x, int y)
+{
+    if (!px || w < 1 || h < 1) return;
+    mark(x, y, x + w, y + h);
+    for (int j = 0; j < h; j++) {
+        int Y = y + j;
+        if (Y < cy0 || Y >= cy1) continue;
+        uint32_t *p = fb + (size_t)Y * fw;
+        const unsigned char *s = px + (size_t)j * w * 4;
+        for (int i = 0; i < w; i++, s += 4) {
+            int X = x + i, a = s[3];
+            if (X < cx0 || X >= cx1 || !a) continue;
+            uint32_t d = p[X];
+            int r = (s[0] * a + (int)((d >> 16) & 255) * (255 - a) + 127) / 255;
+            int g = (s[1] * a + (int)((d >> 8) & 255) * (255 - a) + 127) / 255;
+            int b = (s[2] * a + (int)(d & 255) * (255 - a) + 127) / 255;
+            p[X] = RGB(r, g, b);
+        }
+    }
+}
+
 void ui_round_corners(int x, int y, int w, int h, int r, col_t bg)
 {
     for (int j = 0; j < r; j++)

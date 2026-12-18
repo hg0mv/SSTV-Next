@@ -45,6 +45,7 @@ void  ui_shadow(int x, int y, int w, int h, int r, int size, double a);
 void  ui_dim(int x, int y, int w, int h, double a);
 void  ui_circle(double cx, double cy, double rad, col_t c, double a);
 void  ui_image(const image *img, int x, int y, int dw, int dh);   /* scaled */
+void  ui_rgba(const unsigned char *px, int w, int h, int x, int y);   /* RGBA, alpha blended, 1:1 */
 void  ui_round_corners(int x, int y, int w, int h, int r, col_t bg);
 void  ui_vgrad_area(int x, int y, int w, const int *top, int bottom, col_t c, double a_top, double a_bot);
 
