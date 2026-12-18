@@ -2,6 +2,11 @@
 
 ## 1.1.1 (planned)
 
+### Changed
+- **HG0MV logo on the main window**: small in the header next to the version, and large
+  in the empty picture area while waiting for the first picture (`data/hg0mv-logo.png`,
+  `logo.h` made from it with `data/mklogo.py`).
+
 ### Fixed (feedback from David KI6ZHD)
 - **Radio dialog: List next to PTT on wrote the CAT port.** A serial port picked from the
   list of the *PTT on* field went into the CAT *Port* field (and left *PTT on* empty).

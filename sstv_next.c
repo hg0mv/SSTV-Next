@@ -48,6 +48,7 @@
 #include "version.h"
 #include "camera.h"
 #include "txlevel.h"
+#include "logo.h"
 #ifdef _WIN32
 #include <shellapi.h>
 #include <commdlg.h>
@@ -999,10 +1000,15 @@ static void draw_picture(void)
     } else {
         /* empty state: a stylised picture icon and what the receiver is doing */
         int cx = LX + LPW / 2, cy = LY + ph / 2 - 30;
-        ui_rrect(cx - 46, cy - 34, 92, 68, 10, c.panel2, 1);
-        ui_rrect_line(cx - 46, cy - 34, 92, 68, 10, c.grid, 1);
-        static const col_t bars[3] = { 0xE5534B, 0x57AB5A, 0x539BF5 };
-        for (int i = 0; i < 3; i++) ui_rrect(cx - 30, cy - 18 + i * 13, 60, 7, 3, bars[i], 0.85);
+        if (ph >= 380) {                                 /* room for it: the HG0MV logo */
+            cy += 20;
+            ui_rgba(logo_big, LOGO_BIG_W, LOGO_BIG_H, cx - LOGO_BIG_W / 2, cy + 40 - LOGO_BIG_H);
+        } else {
+            ui_rrect(cx - 46, cy - 34, 92, 68, 10, c.panel2, 1);
+            ui_rrect_line(cx - 46, cy - 34, 92, 68, 10, c.grid, 1);
+            static const col_t bars[3] = { 0xE5534B, 0x57AB5A, 0x539BF5 };
+            for (int i = 0; i < 3; i++) ui_rrect(cx - 30, cy - 18 + i * 13, 60, 7, 3, bars[i], 0.85);
+        }
         int na = !audio_ok();
         const char *m1 = na ? "No audio input selected" : "Waiting for an SSTV picture";
         ui_text(F_TITLE, cx - ui_text_w(F_TITLE, m1) / 2, cy + 66, m1, na ? c.yellow : c.text);
@@ -3050,7 +3056,7 @@ static void draw_scan_menu(void)
 }
 
 static void support_rect(int *x, int *w);
-static int hdr_status_x(void) { return 44 + ui_text_w(F_TITLE, "SSTV Next") + 16 + ui_text_w(F_SMALL, SSTVNEXT_VERSION) + 24; }
+static int hdr_status_x(void) { return 44 + ui_text_w(F_TITLE, "SSTV Next") + 16 + ui_text_w(F_SMALL, SSTVNEXT_VERSION) + 24 + LOGO_SMALL_W + 16; }
 /* the audio and radio state, in the header (one bar for the title and the state: the
    status bar at the bottom is gone, its height went to the panels) */
 static void draw_status_bar(void)
@@ -3113,6 +3119,7 @@ static void draw(void)
     draw_logo(12, 6);
     int tx = 44 + ui_text(F_TITLE, 44, 23, "SSTV Next", c.text);
     tx += 8 + ui_text(F_SMALL, tx + 8, 23, SSTVNEXT_VERSION, c.muted);
+    ui_rgba(logo_small, LOGO_SMALL_W, LOGO_SMALL_H, tx + 16, 3);   /* the HG0MV logo */
     if (cfg.call[0]) {
         int w = ui_text_w(F_BOLD, cfg.call) + 26;
         ui_rrect(width - w - 12, 7, w, 22, 11, c.callbg, 1);
