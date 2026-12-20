@@ -263,6 +263,23 @@ static void push_saved(live *l, const char *path)
     pthread_mutex_unlock(&l->omx);
 }
 
+/* keep a reception for combining (the oldest one goes); takes rq over */
+static void rec_add(live *l, const image *img, const sstv_mode *m, const char *path, float *rq, time_t now)
+{
+    if (l->nrec == NREC) {
+        image_free(l->rec[0].img); free(l->rec[0].rq);
+        memmove(&l->rec[0], &l->rec[1], (NREC - 1) * sizeof l->rec[0]);
+        l->nrec--;
+    }
+    int j = l->nrec++;
+    l->rec[j].img = image_new(img->w, img->h);
+    memcpy(l->rec[j].img->px, img->px, (size_t)img->w * img->h * 3);
+    snprintf(l->rec[j].mode, sizeof l->rec[j].mode, "%s", m->id);
+    snprintf(l->rec[j].path, sizeof l->rec[j].path, "%s", path);
+    l->rec[j].t = now;
+    l->rec[j].rq = rq;
+}
+
 /* The same picture received before (ISS events, nets: sent again and again)? Then all
  * copies are combined into <first copy>_combined.png, which gets better with every
  * reception, and shown. The new reception is kept for the next time. */
@@ -324,30 +341,39 @@ static void combine_recent(live *l, const image *img, const sstv_mode *m, const 
             set_msg(l, msg);
         } else image_free(out);
     }
-    /* keep this reception (the oldest one goes) */
-    if (l->nrec == NREC) {
-        image_free(l->rec[0].img); free(l->rec[0].rq);
-        memmove(&l->rec[0], &l->rec[1], (NREC - 1) * sizeof l->rec[0]);
-        l->nrec--;
+    rec_add(l, img, m, path, rq, now);
+}
+
+/* where the picture started now is saved: <rx dir>/<start UTC>_<mode>[_part].png */
+static void pic_path(live *l, const sstv_mode *m, int partial, char *dir, size_t dn, char *path, size_t pn)
+{
+    pthread_mutex_lock(&l->omx); snprintf(dir, dn, "%s", l->dir); pthread_mutex_unlock(&l->omx);
+    struct tm g; gmtime_r(&l->started, &g);
+    char name[64];
+    strftime(name, sizeof name, "%Y%m%d_%H%M%SZ", &g);
+    snprintf(path, pn, "%.200s/%s_%s%s.png", dir, name, m->id, partial ? "_part" : "");
+}
+
+/* A picture that did not arrive whole is not saved (only Save now saves one), but it
+ * is kept in memory: when the same picture is received again in full, it still helps
+ * the combined copy. */
+static void keep_unsaved(live *l, const image *img, const sstv_mode *m, const char *meta)
+{
+    char dir[256], path[300], q[1100];
+    pic_path(l, m, 1, dir, sizeof dir, path, sizeof path);
+    float *rq = NULL;
+    if (meta && img_meta_get(meta, "q", q, sizeof q)) {
+        rq = malloc(img->h * sizeof(float));
+        if (!cmb_q_rows(q, img->h, 0, rq)) { free(rq); rq = NULL; }
     }
-    int j = l->nrec++;
-    l->rec[j].img = image_new(img->w, img->h);
-    memcpy(l->rec[j].img->px, img->px, (size_t)img->w * img->h * 3);
-    snprintf(l->rec[j].mode, sizeof l->rec[j].mode, "%s", m->id);
-    snprintf(l->rec[j].path, sizeof l->rec[j].path, "%s", path);
-    l->rec[j].t = now;
-    l->rec[j].rq = rq;
+    rec_add(l, img, m, path, rq, lnow(l));
 }
 
 static void save_image(live *l, const image *img, const sstv_mode *m, int partial, const char *meta)
 {
-    char dir[256];
-    pthread_mutex_lock(&l->omx); snprintf(dir, sizeof dir, "%s", l->dir); pthread_mutex_unlock(&l->omx);
+    char dir[256], path[300];
+    pic_path(l, m, partial, dir, sizeof dir, path, sizeof path);
     mkdir_p(dir);
-    struct tm g; gmtime_r(&l->started, &g);
-    char name[64], path[300];
-    strftime(name, sizeof name, "%Y%m%d_%H%M%SZ", &g);
-    snprintf(path, sizeof path, "%.200s/%s_%s%s.png", dir, name, m->id, partial ? "_part" : "");
     char msg[120];
     if (img_save_png_meta(path, img, meta) == 0) {
         push_saved(l, path);
@@ -433,7 +459,7 @@ static int looks_real(const live_status *st, int got)
 }
 
 /* finish the image being received: final decode, save, back to idle */
-static void finish_rx(live *l, int reason)    /* 0 complete, 1 signal lost, 2 stopped */
+static void finish_rx(live *l, int reason)    /* 0 complete, 1 signal lost, 2 Save now, 3 cut (TX, new input) */
 {
     live_status st;
     pthread_mutex_lock(&l->omx); st = l->st; pthread_mutex_unlock(&l->omx);
@@ -460,6 +486,8 @@ static void finish_rx(live *l, int reason)    /* 0 complete, 1 signal lost, 2 st
     char meta[1600];
     make_meta(l, &st, &info, meta, sizeof meta);
     int real = !partial || reason == 2 || looks_real(&st, got);   /* (Save now: what the user asked for) */
+    /* only a whole picture is saved by itself; a partial one only on Save now */
+    int save = !partial || reason == 2;
     if (reason == 1 && partial && got >= 3 && real) {   /* may come back: keep it until its expected end */
         rs_drop(l, 1);
         l->rs.on = 1; l->rs.m = m; l->rs.t0 = l->t0; l->rs.off = l->off;
@@ -472,7 +500,13 @@ static void finish_rx(live *l, int reason)    /* 0 complete, 1 signal lost, 2 st
         snprintf(msg, sizeof msg, "Signal lost at line %d - waiting for it to come back", got);
         set_msg(l, msg);
     }
-    else if (got >= sstv_nlines(m) / 5 && real) save_image(l, keep, m, partial, meta);
+    else if (save && got >= sstv_nlines(m) / 5 && real) save_image(l, keep, m, partial, meta);
+    else if (got >= sstv_nlines(m) / 5 && real) {
+        keep_unsaved(l, keep, m, meta);
+        char msg[120];
+        snprintf(msg, sizeof msg, "Picture cut at line %d of %d - not saved (Save now saves a partial one)", got, sstv_nlines(m));
+        set_msg(l, msg);
+    }
     else if (!real) set_msg(l, "Not saved: too few sync pulses for a picture (noise or QRN?)");
     else set_msg(l, reason == 2 ? "Stopped - too little received, not saved" : "Signal lost - too little received, not saved");
     /* look for the next image right after what was used */
@@ -484,17 +518,32 @@ static void finish_rx(live *l, int reason)    /* 0 complete, 1 signal lost, 2 st
     image_free(keep);
 }
 
-/* the cut picture did not come back (or something else started): save what arrived */
-static void rs_drop(live *l, int save)
+/* the cut picture did not come back (or something else started): it is not saved,
+ * only kept for combining with a later whole copy */
+static void rs_drop(live *l, int keep)
 {
     if (!l->rs.on) return;
     l->rs.on = 0;
-    if (save && l->rs.got >= sstv_nlines(l->rs.m) / 5) {
+    if (keep && l->rs.got >= sstv_nlines(l->rs.m) / 5) {
         time_t s = l->started;
-        l->started = l->rs.started;                  /* the file is named after the picture's start */
-        save_image(l, l->rs.img, l->rs.m, 1, l->rs.meta);
+        l->started = l->rs.started;                  /* (named after the picture's start) */
+        keep_unsaved(l, l->rs.img, l->rs.m, l->rs.meta);
         l->started = s;
+        char msg[120];
+        snprintf(msg, sizeof msg, "%s did not come back after line %d - not saved", l->rs.m->name, l->rs.got);
+        set_msg(l, msg);
     }
+    image_free(l->rs.img); l->rs.img = NULL;
+}
+
+/* Save now while a cut picture waits for its signal: save what arrived */
+static void rs_save(live *l)
+{
+    time_t s = l->started;
+    l->started = l->rs.started;
+    save_image(l, l->rs.img, l->rs.m, 1, l->rs.meta);
+    l->started = s;
+    l->rs.on = 0;
     image_free(l->rs.img); l->rs.img = NULL;
 }
 
@@ -502,7 +551,8 @@ static void rs_drop(live *l, int save)
 static int rs_resume(live *l, const sstv_mode *m, double t0)
 {
     if (!l->rs.on || m != l->rs.m) return 0;
-    double k = (t0 - l->rs.start) / l->rs.bb;
+    /* t0 is where the picture would have started: before line 0 by the extra sync (Scottie) */
+    double k = (t0 + m->pre_sync_ms * l->fs / 1000.0 - l->rs.start) / l->rs.bb;
     long ki = lround(k);
     if (ki < 1 || ki >= sstv_nlines(m) || fabs(k - ki) * l->rs.bb > 0.006 * l->fs) return 0;
     l->t0 = l->rs.t0; l->off = l->rs.off;
@@ -694,11 +744,12 @@ static void drm_done(void *user, const char *name, const uint8_t *data, long len
     if (f) { fwrite(data, 1, (size_t)len, f); fclose(f); }
     image *img = img_load(raw);
     if (!img) img = jp2_load(raw);
+    if (partial && f) remove(raw);                 /* only whole pictures are saved */
     char msg[120];
     if (img) {
         char path[300];
-        snprintf(path, sizeof path, "%.200s/%s_DRM%s.png", dir, ts, partial ? "_part" : "");
-        if (img_save_png(path, img) == 0) {
+        snprintf(path, sizeof path, "%.200s/%s_DRM.png", dir, ts);
+        if (!partial && img_save_png(path, img) == 0) {
             pthread_mutex_lock(&l->omx);
             snprintf(l->saved[l->sv_head % NSAVED], sizeof l->saved[0], "%s", path);
             l->sv_head++;
@@ -707,7 +758,7 @@ static void drm_done(void *user, const char *name, const uint8_t *data, long len
         }
         live_status st; pthread_mutex_lock(&l->omx); st = l->st; pthread_mutex_unlock(&l->omx);
         if (st.state != LIVE_RX) { st.mode = NULL; publish(l, img, &st); } else image_free(img);
-        if (partial) snprintf(msg, sizeof msg, "Digital picture incomplete - saved what arrived (%ld bytes)", len);
+        if (partial) snprintf(msg, sizeof msg, "Digital picture incomplete (%ld bytes) - shown, not saved", len);
         else snprintf(msg, sizeof msg, "Digital picture received: %.60s (%ld bytes)", name, len);
     } else {
         const char *ext = strrchr(name, '.');
@@ -804,7 +855,7 @@ static void *engine(void *arg)
         if ((muted && !l->muted_now) || rst) {
             /* transmitting (or new stream): do not decode our own signal */
             live_status st; pthread_mutex_lock(&l->omx); st = l->st; pthread_mutex_unlock(&l->omx);
-            if (st.state == LIVE_RX) finish_rx(l, 2);
+            if (st.state == LIVE_RX) finish_rx(l, 3);
             rs_drop(l, 1);
             buf_trim(l, l->n);
             l->search_from = l->sync_from = 0;
@@ -836,11 +887,12 @@ static void *engine(void *arg)
         }
 
         live_status st; pthread_mutex_lock(&l->omx); st = l->st; pthread_mutex_unlock(&l->omx);
-        if (st.state == LIVE_RX && atomic_exchange(&l->stop_req, 0)) finish_rx(l, 2);
+        int stop = st.state == LIVE_RX ? atomic_exchange(&l->stop_req, 0) : 0;
+        if (stop) finish_rx(l, stop == 1 ? 2 : 3);  /* Save now / end of the recording */
         else if (st.state == LIVE_RX) {
             if (l->n - l->last_work >= (long)(0.5 * l->fs)) { l->last_work = l->n; work_rx(l); }
         } else {
-            atomic_store(&l->stop_req, 0);
+            if (atomic_exchange(&l->stop_req, 0) == 1 && l->rs.on) rs_save(l);   /* Save now: the cut picture */
             if (l->n - l->last_work >= (long)(0.1 * l->fs)) { l->last_work = l->n; work_idle(l); }
         }
         if (!more) nanosleep(&nap, NULL);
@@ -908,6 +960,7 @@ void live_mute(live *l, int on) { atomic_store(&l->mute, on); }
 void live_set_clock(live *l, double ppm) { pthread_mutex_lock(&l->omx); l->own_ppm = ppm; pthread_mutex_unlock(&l->omx); }
 void live_set_nr(live *l, int on) { atomic_store(&l->nr, on); }
 void live_stop(live *l) { atomic_store(&l->stop_req, 1); }
+void live_end_input(live *l) { atomic_store(&l->stop_req, 2); }
 void live_reset(live *l) { atomic_store(&l->reset_req, 1); }
 
 long live_backlog(live *l)
