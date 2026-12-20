@@ -1714,7 +1714,7 @@ static int wav_poll(void)
         if (pct != wav_pct) { wav_pct = pct; chg = 1; }
         /* 20 s of silence after the end: pictures cut off by the end are finished */
         if (pos >= len + 20L * AUDIO_RATE) {     /* (the receiver is at most 0.5 s behind) */
-            live_stop(lv); wav_phase = 1; wav_finish_at = now_s() + 0.7; chg = 1;
+            live_end_input(lv); wav_phase = 1; wav_finish_at = now_s() + 0.7; chg = 1;
         }
     } else if (now_s() >= wav_finish_at) {
         snprintf(m, sizeof m, "%.70s decoded: %d picture%s", wav_base(test_wav), wav_pics, wav_pics == 1 ? "" : "s");

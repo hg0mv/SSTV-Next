@@ -6,6 +6,18 @@
 - **HG0MV logo on the main window**: small in the header next to the version, and large
   in the empty picture area while waiting for the first picture (`data/hg0mv-logo.png`,
   `logo.h` made from it with `data/mklogo.py`).
+- **Only whole pictures are saved by themselves**: a picture cut short (signal lost and
+  not back by its expected end, transmit started, end of a WAV recording) is no longer
+  saved as `_part.png`. The status says "Picture cut at line N of M - not saved". *Save now*
+  still saves a partial picture, also one waiting for its signal after a fade. An unsaved
+  partial copy still helps the combined picture when the same picture comes again in full.
+  A digital (HamDRM) picture with missing segments is shown but not saved either.
+
+### Fixed
+- **Scottie pictures did not continue after a fade**: the check whether the signal came
+  back in step with the cut picture missed by the 9 ms extra sync pulse of the Scottie
+  modes, so the rest was taken as a new picture. Now the picture continues and is saved
+  whole (tested: Scottie S2, Martin M1 and PD120 with a 12 s fade).
 
 ### Fixed (feedback from David KI6ZHD)
 - **Radio dialog: List next to PTT on wrote the CAT port.** A serial port picked from the

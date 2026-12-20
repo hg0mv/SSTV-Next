@@ -199,10 +199,12 @@ Windows release, OpenJPEG `openjp2.dll` with `vcruntime140.dll`) are copied from
   saved as PNG (`~/sstv/rx`). If the signal is lost for 8 seconds (a fade), the picture
   waits until its expected end: when the same mode comes back in step, it continues in the
   same picture (the faded lines stay as a band of noise). If it does not come back, or a new
-  VIS arrives (another station starts), the partial picture is saved marked `_part`.
+  VIS arrives (another station starts), the partial picture is not saved: only whole
+  pictures are saved by themselves (**Save now** saves a partial one).
   - **RX mode**: "Auto (all modes)" by default; a fixed mode can be chosen (click: a list of
     all modes; right click / wheel: step back / forward).
-  - **Save now**: closes and saves the picture being received.
+  - **Save now**: closes and saves the picture being received, even a partial one (marked
+    `_part`), also one waiting for its signal after a fade.
   - **Reply** (or **F2**): gets the answer to the picture being viewed - or, when none is
     open, to the last one received - ready to send: the callsign from the picture (FSK ID
     or DRM label; if it has none, the Call field waits for it), an RSV report from its
@@ -211,7 +213,7 @@ Windows release, OpenJPEG `openjp2.dll` with `vcruntime140.dll`) are copied from
     (25 dB), V 5 from 20 dB.
   - **Upload (FTP)**: the small *Upload off / FTP on* button in the RECEIVED header opens
     the settings. With it on, every complete received picture (analog and digital, also
-    combined ones; partial `_part` pictures stay on the computer only) is uploaded in the background to your own web space: server, port,
+    combined ones; partial `_part` pictures saved with Save now stay on the computer only) is uploaded in the background to your own web space: server, port,
     user, password and folder (created when missing). With *latest.png* the newest picture
     is also stored as `latest.png` (through a temporary name, so a web page never shows a
     half-written file) - an `<img src="latest.png">` on your page always shows the last
@@ -385,7 +387,7 @@ standard, with a signal bit-identical to QSSTV's).
   clock, starting from the own clock error the program has learned) and HF fading
   (multipath) are handled. The received file is saved as it was sent in `~/sstv/rx/digital`, and the
   picture as PNG in the gallery. If the signal goes and some segments are missing, the part
-  received is saved marked `_part`.
+  received is shown but not saved.
 - **Transmission**: after the analog modes (the narrow ones last), the **Mode** button offers **Digital DRM**,
   with two extra rows:
   - `DRM`: robustness mode (**A** for good signals, **B** general, **E** weak / fading
