@@ -52,9 +52,9 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
-    <release version="1.1.1" date="2026-12-23">
+    <release version="1.1.1" date="2026-12-21">
       <description>
-        <p>Bug fixes: the PTT port list no longer writes the CAT port, the waterfall speed works, the big waterfall stays in the RECEIVED panel during reception, lines already received no longer change, fewer false pictures from QRN.</p>
+        <p>Bug fixes: only whole pictures are saved automatically, Scottie pictures continue after a fade, choosing CM108 no longer keys the radio, the PTT port list no longer writes the CAT port, the waterfall speed works, the big waterfall stays during reception, lines already received no longer change, fewer false pictures from QRN. The HG0MV logo is shown on the main window.</p>
       </description>
     </release>
     <release version="1.1" date="2026-12-16">

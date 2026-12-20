@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1.1 (2026-12-23)
+## 1.1.1 (2026-12-21)
 
 ### Changed
 - **HG0MV logo on the main window**: small in the header next to the version, and large
@@ -44,7 +44,7 @@
 - **Test builds (GitHub Actions)**: the downloads are the .deb and the Windows zip
   themselves, named after the version and build number, not a zip around them.
 
-
+## 1.1 (2026-12-16)
 
 ### New
 - **Narrow SSTV modes, MMSSTV compatible**: MP73-N, MP110-N, MP140-N (YCrCb) and MC110-N,
