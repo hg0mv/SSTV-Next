@@ -8,7 +8,7 @@ a template editor and an ADIF log.
 The radio control (rigctld), sound card handling and ADIF log come from
 [DigiPan Next](https://github.com/hg0mv), the BPSK31 program by the same author.
 
-**Status:** 1.1 (released 2026-12-16). Tested with recordings and
+**Status:** 1.1.1 (released 2026-12-21). Tested with recordings and
 simulated channels; on-air reports are welcome.
 
 ![Main window](sstv_next_main_window.png)
@@ -80,7 +80,7 @@ the source, is on the [Releases page](https://github.com/hg0mv/SSTV-Next/release
 Download the `.deb` and install it with apt, which also fetches what it needs
 (ALSA, X11, fonts, and the recommended Hamlib `rigctld`, OpenJPEG and curl):
 
-    sudo apt install ./sstv-next_1.1-1.ppa1.noble_amd64.deb
+    sudo apt install ./sstv-next_1.1.1-1.ppa1.noble_amd64.deb
 
 (`sudo dpkg -i` works too, but does not install the dependencies; `sudo apt -f install`
 afterwards does.) A `.deb` installed this way is not updated automatically.
