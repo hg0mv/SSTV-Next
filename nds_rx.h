@@ -37,6 +37,8 @@ typedef struct {
 	long blk_ok, blk_bad;            /* data CRC */
 	long tried;                      /* sync candidates tried */
 	long combined;                   /* blocks saved by adding an earlier copy */
+	int notch;                       /* carriers being removed now */
+	double notch_hz;                 /* audio frequency of the strongest one */
 	float complex scope[256]; int nscope;    /* equalised data cells */
 
 	nds_coll file[NDS_RX_FILES];
@@ -49,6 +51,9 @@ typedef struct {
 	double step, next;               /* resampler: input samples per output, next position */
 	float *fir; int half;            /* prototype filter, half length in input samples */
 	float complex *in; int inn, incap; int64_t in0;     /* mixed input, position of in[0] */
+	int notch_off;                   /* 1: leave carriers alone (tests) */
+	float complex *raw, *cut; int rawn;      /* notch: input frame, removed part (overlap-add) */
+	float *win;
 	float complex *z; int zn, zcap; int64_t z0;         /* 2 kHz baseband, position of z[0] */
 	int64_t spos;                    /* searched up to here */
 	float complex *tw, *ref, *spec, *work;

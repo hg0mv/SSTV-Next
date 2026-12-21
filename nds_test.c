@@ -1,6 +1,7 @@
 /* nds_test.c - NDS-500: test vectors of the specification and a round trip (make check),
  * and the block success rate over simulated channels:
- *   nds_test sim XR|R|F|noise awgn|moderate|poor SNR[,SNR...] blocks [seed]
+ *   nds_test sim XR|R|F|noise awgn|moderate|poor SNR[,SNR...] blocks [seed [carrier dB [k][o]]]
+ * the carrier is at a random place within +-200 Hz, relative to the average signal power (k: keyed as CW dots, o: notch off)
  * SNR: average power against noise in 2500 Hz. The whole receiver runs, sync included. */
 #include <math.h>
 #include <stdio.h>
@@ -32,6 +33,8 @@ static float complex *fading(long n, double spread)
 	return g;
 }
 
+static double car_db = -200, car_f; static int car_key, notch_off;
+
 static float *channel(const float complex *x, long n, const char *chan, double snr, double foff)
 {
 	double spread = !strcmp(chan, "moderate") ? 0.5 : !strcmp(chan, "poor") ? 1.0 : 0;
@@ -43,7 +46,8 @@ static float *channel(const float complex *x, long n, const char *chan, double s
 	for (long i = 0; i < n; i++) {
 		float complex v = a ? a[i] * x[i] + (i >= d ? b[i] * x[i - d] : 0) : x[i];
 		double p = fmod(2 * M_PI * (NDS_FC + foff) / NDS_FS * i, 2 * M_PI);
-		y[i] = (float)((crealf(v) * cos(p) - cimagf(v) * sin(p) + sg * gauss()) * 0.05);
+		y[i] = (float)((crealf(v) * cos(p) - cimagf(v) * sin(p) + sg * gauss()
+		                + (car_key && i / 480 % 2 ? 0 : pow(10, car_db / 20) * sin(fmod(2 * M_PI * car_f / NDS_FS * i, 2 * M_PI)))) * 0.05);
 	}
 	free(a); free(b);
 	return y;
@@ -65,6 +69,7 @@ static int sim(int argc, char **argv)
 	int noise = !strcmp(argv[2], "noise"), lv = !strcmp(argv[2], "XR") ? NDS_XR : !strcmp(argv[2], "F") ? NDS_F : NDS_R;
 	int total = atoi(argv[5]);
 	if (argc > 6) rs ^= (uint64_t)atoi(argv[6]) * 0x9E3779B97F4A7C15ull;
+	if (argc > 7) { car_db = atof(argv[7]); car_key = strchr(argv[7], 'k') != NULL; notch_off = strchr(argv[7], 'o') != NULL; }
 	for (char *s = strtok(argv[4], ","); s; s = strtok(NULL, ",")) {
 		double snr = atof(s);
 		tally t = {0};
@@ -80,10 +85,12 @@ static int sim(int argc, char **argv)
 			long lead = 4000 + (long)(rnd() * 8000), tot = lead + n + 8000;
 			float complex *z = calloc(tot, sizeof *z);
 			if (!noise) memcpy(z + lead, x, sizeof *x * n);
+			car_f = NDS_FC - 200 + rnd() * 400;
 			float *y = channel(z, tot, argv[3], snr, rnd() * 160 - 80);
 			nds_rx *r = malloc(sizeof *r);
 			t.b = noise ? NULL : b;
 			nds_rx_init(r, NDS_FS, NULL, on_block, &t);
+			r->notch_off = notch_off;
 			nds_rx_process(r, y, (int)tot);
 			nds_rx_flush(r);
 			tried += r->tried; bad += r->blk_bad;

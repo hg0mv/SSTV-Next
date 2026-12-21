@@ -1,6 +1,7 @@
 /* nds_rx.c - NDS-500 receiver
  *
- * Audio -> complex baseband at 2 kHz (1500 Hz -> 0) -> search: correlation with
+ * Audio -> complex baseband at 2 kHz (1500 Hz -> 0) -> automatic notch for
+ * steady carriers -> search: correlation with
  * the known sync symbols over +-110 Hz -> per block: channel estimate from the
  * pilots, Block Info, data (soft Viterbi) -> collection of blocks by file.
  *
@@ -24,6 +25,8 @@
 #define THRESH 0.07f                     /* white noise alone stays below it for hours */
 #define WIN0  8                          /* FFT window start in the symbol: 4 ms, +-2 ms free */
 #define MARGIN 80                        /* samples needed around a block */
+#define NHOP  (FFTN / 4)                 /* notch: frames of 1 s, every 0.26 s */
+#define NSEG  32                         /* bins per level estimate, 31 Hz */
 #define PHASES 64                        /* resampler filter phases */
 
 static double bessel_i0(double x)
@@ -46,14 +49,21 @@ int nds_rx_init(nds_rx *r, int fs, nds_file_fn on_file, nds_block_fn on_block, v
 	r->fir = malloc(sizeof(float) * (nt + 1));
 	r->incap = 8 * r->half + 65536;
 	r->in = malloc(sizeof(*r->in) * r->incap);
-	r->zcap = 3 * BLK2;
+	r->zcap = 4 * BLK2;
 	r->z = malloc(sizeof(*r->z) * r->zcap);
 	r->tw = malloc(sizeof(*r->tw) * FFTN / 2);
+	r->raw = calloc(FFTN, sizeof(*r->raw));
+	r->cut = calloc(FFTN, sizeof(*r->cut));
+	r->win = malloc(sizeof(float) * FFTN);
+	r->rawn = FFTN - NHOP;                   /* the first frame starts before the first sample */
 	r->ref = calloc(FFTN, sizeof(*r->ref));
 	r->spec = malloc(sizeof(*r->spec) * FFTN);
 	r->work = malloc(sizeof(*r->work) * FFTN);
 	r->met = malloc(sizeof(float) * (2 * NOFF + 1) * HOP);
-	if (!r->fir || !r->in || !r->z || !r->tw || !r->ref || !r->spec || !r->work || !r->met) { nds_rx_free(r); return -1; }
+	if (!r->fir || !r->in || !r->z || !r->tw || !r->raw || !r->cut || !r->win || !r->ref || !r->spec || !r->work || !r->met) { nds_rx_free(r); return -1; }
+	for (int i = 0; i < FFTN; i++) r->win[i] = (float)(0.5 - 0.5 * cos(2 * M_PI * i / FFTN));
+	r->z0 = -(FFTN - NHOP);
+	r->spos = r->z0;
 	double fc = 1000.0 / fs;                 /* cut-off, cycles per input sample */
 	for (int i = 0; i < nt; i++) {
 		double t = (double)i / PHASES - r->half, u = t / r->half, a = 2 * fc * t;
@@ -87,11 +97,77 @@ int nds_rx_init(nds_rx *r, int fs, nds_file_fn on_file, nds_block_fn on_block, v
 
 void nds_rx_free(nds_rx *r)
 {
-	free(r->fir); free(r->in); free(r->z); free(r->tw); free(r->ref); free(r->spec); free(r->work); free(r->met);
+	free(r->fir); free(r->in); free(r->z); free(r->tw); free(r->raw); free(r->cut); free(r->win); free(r->ref); free(r->spec); free(r->work); free(r->met);
 	for (int i = 0; i < NDS_RX_FILES; i++)
 		for (int j = 0; j < NDS_MAX_BLOCKS; j++) free(r->file[i].blk[j]);
 	for (int i = 0; i < NDS_RX_SOFT; i++) free(r->soft[i].llr);
 	memset(r, 0, sizeof *r);
+}
+
+/* ---- automatic notch ----
+ * A steady carrier (or slow CW) is a few bins far above their surroundings in a 1 s
+ * spectrum, while the OFDM signal is as flat as noise. Those bins are taken out of the
+ * signal; without a carrier the samples pass unchanged. */
+static int cmp_float(const void *a, const void *b)
+{
+	float x = *(const float *)a, y = *(const float *)b;
+	return (x > y) - (x < y);
+}
+
+static void notch_frame(nds_rx *r)
+{
+	enum { LO = FFTN / 2 - 512, HI = FFTN / 2 + 512, NS = (HI - LO) / NSEG };   /* +-500 Hz */
+	float p[FFTN], med[NS], pk = 0;
+	uint8_t out[FFTN] = {0};
+	for (int i = 0; i < FFTN; i++) r->work[i] = r->raw[i] * r->win[i];
+	nds_fft(r->work, FFTN, r->tw, 0);
+	for (int i = 0; i < FFTN; i++) {                         /* p[FFTN / 2] is 1500 Hz */
+		float complex v = r->work[(i + FFTN / 2) & (FFTN - 1)];
+		p[i] = crealf(v) * crealf(v) + cimagf(v) * cimagf(v);
+	}
+	for (int s = 0; s < NS; s++) {
+		float t[NSEG];
+		memcpy(t, p + LO + s * NSEG, sizeof t);
+		qsort(t, NSEG, sizeof *t, cmp_float);
+		med[s] = t[NSEG / 2];
+	}
+	r->notch = 0;
+	for (int i = LO; i < HI; i++) {
+		/* level: second highest median of five segments, right at the edge of the
+		   signal too, and not lifted by a segment full of CW */
+		int s = (i - LO) / NSEG;
+		float a = 0, b = 0;
+		for (int j = s - 2; j <= s + 2; j++) {
+			if (j < 0 || j >= NS) continue;
+			if (med[j] > a) { b = a; a = med[j]; } else if (med[j] > b) b = med[j];
+		}
+		if (p[i] <= 16 * b || out[i]) continue;          /* noise: once in 65000 bins */
+		int l = i, h = i;
+		while (l > LO && p[l - 1] > 4 * b) l--;
+		while (h < HI - 1 && p[h + 1] > 4 * b) h++;
+		for (int j = l; j <= h; j++) {
+			out[j] = 1;
+			if (p[j] > pk) { pk = p[j]; r->notch_hz = NDS_FC + (j - FFTN / 2) * (double)FS2 / FFTN; }
+		}
+		r->notch++;
+	}
+	if (!r->notch) return;
+	for (int i = 0; i < FFTN; i++) if (!out[(i + FFTN / 2) & (FFTN - 1)]) r->work[i] = 0;
+	nds_fft(r->work, FFTN, r->tw, 1);
+	for (int i = 0; i < FFTN; i++) r->cut[i] += r->work[i] / (2.0f * FFTN);     /* four windows add up to 2 */
+}
+
+/* one sample into the notch; every NHOP samples as many come out into z */
+static void baseband_put(nds_rx *r, float complex v)
+{
+	r->raw[r->rawn++] = v;
+	if (r->rawn < FFTN) return;
+	if (!r->notch_off) notch_frame(r);
+	for (int i = 0; i < NHOP; i++) r->z[r->zn++] = r->raw[i] - r->cut[i];
+	memmove(r->raw, r->raw + NHOP, sizeof(*r->raw) * (FFTN - NHOP));
+	memmove(r->cut, r->cut + NHOP, sizeof(*r->cut) * (FFTN - NHOP));
+	memset(r->cut + FFTN - NHOP, 0, sizeof(*r->cut) * NHOP);
+	r->rawn -= NHOP;
 }
 
 /* ---- search ---- */
@@ -486,7 +562,7 @@ void nds_rx_process(nds_rx *r, const float *x, int n)
 		x += m; n -= m;
 		/* output samples whose filter span is complete (next is relative to in[0]) */
 		double pos = r->next + r->half;
-		while (pos + r->half + 1 < r->inn && r->zn < r->zcap) {
+		while (pos + r->half + 1 < r->inn && r->zn + NHOP <= r->zcap) {
 			int i0 = (int)ceil(pos - r->half);
 			if (i0 < 0) i0 = 0;
 			double q = (i0 - pos + r->half) * PHASES;
@@ -496,7 +572,7 @@ void nds_rx_process(nds_rx *r, const float *x, int n)
 				float h = r->fir[k] + fr * (r->fir[k + 1] - r->fir[k]);
 				re += h * crealf(r->in[i]); im += h * cimagf(r->in[i]);
 			}
-			r->z[r->zn++] = re + I * im;
+			baseband_put(r, re + I * im);
 			pos += r->step;
 		}
 		r->next = pos - r->half;
@@ -513,6 +589,6 @@ void nds_rx_process(nds_rx *r, const float *x, int n)
 void nds_rx_flush(nds_rx *r)
 {
 	float z[512] = {0};
-	int left = (int)(r->step * (FFTN + 4 * MARGIN)) + 4 * r->half;
+	int left = (int)(r->step * (3 * FFTN + 4 * MARGIN)) + 4 * r->half;
 	for (; left > 0; left -= 512) nds_rx_process(r, z, 512);
 }
