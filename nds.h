@@ -84,6 +84,7 @@ int  nds_rs_solve(uint8_t *const *blk, const int *idx, int k, int len, uint8_t *
 int  nds_file_type(const uint8_t *d, int len);          /* from the content, 0 = unknown */
 const char *nds_type_ext(int type);
 void nds_header_build(const nds_file *f, uint8_t *h);
+int  nds_header_read(const uint8_t *h, int avail, nds_file *f);             /* the fields only */
 int  nds_header_parse(const uint8_t *h, int avail, nds_file *f);            /* checks length and CRC */
 int  nds_file_id(const uint8_t *h);
 /* the blocks of a file (malloc'd), m < 0: default parity; NULL if it does not fit */

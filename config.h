@@ -22,6 +22,7 @@ typedef struct {
     /* digital (HamDRM) transmission */
     int  drm_rob, drm_qam, drm_prot, drm_so;   /* mode A/B/E, 4/16/64-QAM, high/normal, 2.3/2.5 kHz */
     int  drm_size, drm_kb;                     /* picture size index, JPEG size limit (kB) */
+    int  nds_level, nds_kb;                    /* NDS-500: 0 XR 1 R 2 F, picture size limit (kB) */
     int  drm_rs;                               /* Reed-Solomon protection 0 (off) .. 4 */
     int  fskid;                                /* send FSK ID (callsign) after analog pictures */
     int  tpl_report;                           /* the "Report" template has been created once */

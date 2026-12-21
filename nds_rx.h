@@ -33,6 +33,7 @@ typedef struct {
 	nds_bi bi;                       /* last block */
 	double foff;                     /* frequency offset, Hz */
 	double snr;                      /* dB in 2500 Hz, last block */
+	double hint;                     /* best sync waiting for its block to end (0: none) */
 	double metric;                   /* sync correlation of the last block */
 	long blk_ok, blk_bad;            /* data CRC */
 	long tried;                      /* sync candidates tried */
@@ -68,7 +69,11 @@ typedef struct {
 
 int  nds_rx_init(nds_rx *r, int input_fs, nds_file_fn on_file, nds_block_fn on_block, void *user);
 void nds_rx_free(nds_rx *r);
+void nds_rx_reset(nds_rx *r);        /* new audio stream; the blocks collected stay */
 void nds_rx_process(nds_rx *r, const float *x, int n);
+/* the start of a file whose first blocks are all there (progressive picture): bytes of the
+   content, malloc'd; 0 if the header block is missing */
+int  nds_rx_prefix(const nds_coll *f, nds_file *head, uint8_t **data);
 void nds_rx_flush(nds_rx *r);        /* end of a recording: decode what is in the buffers */
 
 #endif

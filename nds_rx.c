@@ -55,15 +55,12 @@ int nds_rx_init(nds_rx *r, int fs, nds_file_fn on_file, nds_block_fn on_block, v
 	r->raw = calloc(FFTN, sizeof(*r->raw));
 	r->cut = calloc(FFTN, sizeof(*r->cut));
 	r->win = malloc(sizeof(float) * FFTN);
-	r->rawn = FFTN - NHOP;                   /* the first frame starts before the first sample */
 	r->ref = calloc(FFTN, sizeof(*r->ref));
 	r->spec = malloc(sizeof(*r->spec) * FFTN);
 	r->work = malloc(sizeof(*r->work) * FFTN);
 	r->met = malloc(sizeof(float) * (2 * NOFF + 1) * HOP);
 	if (!r->fir || !r->in || !r->z || !r->tw || !r->raw || !r->cut || !r->win || !r->ref || !r->spec || !r->work || !r->met) { nds_rx_free(r); return -1; }
 	for (int i = 0; i < FFTN; i++) r->win[i] = (float)(0.5 - 0.5 * cos(2 * M_PI * i / FFTN));
-	r->z0 = -(FFTN - NHOP);
-	r->spos = r->z0;
 	double fc = 1000.0 / fs;                 /* cut-off, cycles per input sample */
 	for (int i = 0; i < nt; i++) {
 		double t = (double)i / PHASES - r->half, u = t / r->half, a = 2 * fc * t;
@@ -71,10 +68,6 @@ int nds_rx_init(nds_rx *r, int fs, nds_file_fn on_file, nds_block_fn on_block, v
 		                    bessel_i0(6.0 * sqrt(fmax(0, 1 - u * u))) / bessel_i0(6.0));
 	}
 	r->fir[nt] = 0;
-	/* silence before the first sample, so that filter output 0 is input 0 */
-	r->inn = r->half;
-	r->in0 = -r->half;
-	for (int i = 0; i < r->inn; i++) r->in[i] = 0;
 
 	nds_grid_init(&r->grid);
 	r->ilv_bi = nds_ilv_step(264);
@@ -92,7 +85,27 @@ int nds_rx_init(nds_rx *r, int fs, nds_file_fn on_file, nds_block_fn on_block, v
 	free(s8);
 	for (int i = 0; i < SYNC2; i++) r->ref[i] /= (float)(sqrt(e) * FFTN);
 	nds_fft(r->ref, FFTN, r->tw, 0);
+	nds_rx_reset(r);
 	return 0;
+}
+
+void nds_rx_reset(nds_rx *r)
+{
+	int64_t t = r->z0 + r->zn;               /* positions go on: the age of the files stays right */
+	/* silence before the first sample, so that filter output 0 is input 0 */
+	r->inn = r->half;
+	r->in0 = -r->half;
+	for (int i = 0; i < r->inn; i++) r->in[i] = 0;
+	r->next = 0; r->ph = 0;
+	memset(r->raw, 0, sizeof(*r->raw) * FFTN);
+	memset(r->cut, 0, sizeof(*r->cut) * FFTN);
+	r->rawn = FFTN - NHOP;                   /* the first frame starts before the first sample */
+	r->zn = 0;
+	r->z0 = t - (t ? 0 : FFTN - NHOP);
+	r->spos = r->z0;
+	r->ncand = 0; r->fly = 0; r->misses = 0;
+	r->state = NDS_RX_SEARCH;
+	r->hint = 0; r->notch = 0;
 }
 
 void nds_rx_free(nds_rx *r)
@@ -427,6 +440,23 @@ static void coll_add(nds_rx *r, const nds_bi *b, int64_t t, const uint8_t *paylo
 	if (!f->done && f->have >= f->k) coll_try(r, f, b);
 }
 
+int nds_rx_prefix(const nds_coll *f, nds_file *head, uint8_t **data)
+{
+	if (!f->used || !f->got[0]) return 0;
+	int P = nds_payload(f->level), c = 0;
+	while (c < f->k && f->got[c]) c++;
+	uint8_t *d = malloc((size_t)c * P);
+	if (!d) return 0;
+	for (int i = 0; i < c; i++) memcpy(d + (size_t)i * P, f->blk[i], P);
+	if (nds_header_read(d, c * P, head)) { free(d); return 0; }
+	int n = c * P - NDS_HEADER;
+	if (n > head->len) n = head->len;
+	memmove(d, d + NDS_HEADER, n);
+	head->data = NULL;
+	*data = d;
+	return n;
+}
+
 /* try a block at t with offset f; guess: Block Info to use when it does not decode; 1 = block */
 static int try_block(nds_rx *r, int64_t t, double f, float metric, const nds_bi *guess)
 {
@@ -489,7 +519,8 @@ static int try_block(nds_rx *r, int64_t t, double f, float metric, const nds_bi 
 	if (ok && bi.level != NDS_CTRL) coll_add(r, &bi, t, payload);
 	if (r->on_block) r->on_block(r->user, &bi, ok ? payload : NULL, ok);
 	/* what comes next */
-	r->fly = bi.level != NDS_CTRL && bi.index + 1 < 255;
+	r->fly = bi.level != NDS_CTRL && bi.index + 1 < bi.n && bi.index + 1 < 255;
+	if (!r->fly) r->state = NDS_RX_SEARCH;           /* that was the last one */
 	r->fly_t = t + BLK2; r->fly_f = f;
 	r->fly_bi = bi; r->fly_bi.index++;
 	r->misses = 0;
@@ -540,6 +571,8 @@ static void run_baseband(nds_rx *r)
 {
 	while (r->z0 + r->zn - r->spos >= FFTN) { search_chunk(r); run_blocks(r); }
 	run_blocks(r);
+	r->hint = 0;
+	for (int i = 0; i < r->ncand; i++) if (r->cand[i].m > r->hint) r->hint = r->cand[i].m;
 	/* forget what no block can need any more */
 	int64_t keep = r->z0 + r->zn - BLK2 - 4 * FFTN;
 	if (keep > r->spos) keep = r->spos;

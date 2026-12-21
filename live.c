@@ -24,6 +24,7 @@
 #include "imgio.h"
 #include "combine.h"
 #include "drm_rx.h"
+#include "nds_rx.h"
 #include "jp2.h"
 #include "fskid.h"
 
@@ -82,6 +83,11 @@ struct live {
     int     muted_now;
     drm_rx  drm;
     int     drm_shown; long drm_shown_at;
+    nds_rx  nds;
+    int     nds_shown;       /* blocks in the preview shown */
+    int     nds_id;          /* file being received, -1 none */
+    double  nds_hint_t;      /* last "sync found" message, s */
+    char    nds_announced[13];
     fskid_rx fid;
     char    drm_announced[12];
     char    bsr_req[4096]; int bsr_req_len; int bsr_have;     /* omx */
@@ -618,7 +624,7 @@ static void work_idle(live *l)
         }
     }
 
-    else if (l->n - l->last_auto >= (long)(0.5 * l->fs)) {
+    else if (l->nds.state != NDS_RX_SYNC && l->n - l->last_auto >= (long)(0.5 * l->fs)) {
         /* no VIS (missed, faded, or tuned in late): recognise the mode from its sync pulses */
         l->last_auto = l->n;
         long from = l->n - (long)(15 * l->fs);
@@ -782,6 +788,7 @@ static void drm_status(live *l)
     int was = st->drm_sync;
     st->drm_sync = r->state == DRM_RX_SYNC && r->params_ok;
     if (st->drm_sync) {
+        st->nds_k = 0;                            /* the status line shows the newer one */
         snprintf(st->drm_info, sizeof st->drm_info, "Mode %c  %s  %s  %s kHz", "ABE"[r->mode], qam_name[r->qam],
                  r->prot ? "Norm" : "High", r->so ? "2.5" : "2.3");
         snprintf(st->drm_call, sizeof st->drm_call, "%s", r->label);
@@ -833,6 +840,136 @@ static void drm_status(live *l)
     if (!have) l->drm_shown = 0;
 }
 
+/* ------------------------------------------------- narrow digital (NDS-500) --- */
+
+static const char *nds_lname[4] = {"XR", "R", "F", "ctrl"};
+
+/* the callsign comes from the air: only what a callsign can hold */
+static void nds_clean_call(const char *in, char *out)
+{
+    int n = 0;
+    for (; *in && n < 12; in++) {
+        int ch = toupper((unsigned char)*in);
+        if (isalnum(ch) || ch == '/' || ch == '-') out[n++] = (char)ch;
+    }
+    out[n] = 0;
+}
+
+/* a file is complete */
+static void nds_done(void *user, const nds_file *f, const nds_bi *bi)
+{
+    live *l = user;
+    char dir[256], ddir[300], raw[600], msg[120], call[13];
+    pthread_mutex_lock(&l->omx); snprintf(dir, sizeof dir, "%s", l->dir); pthread_mutex_unlock(&l->omx);
+    snprintf(ddir, sizeof ddir, "%.250s/digital", dir);
+    mkdir_p(ddir);
+    nds_clean_call(f->call, call);
+    time_t now = lnow(l); struct tm g; gmtime_r(&now, &g);
+    char ts[32]; strftime(ts, sizeof ts, "%Y%m%d_%H%M%SZ", &g);
+    snprintf(raw, sizeof raw, "%s/%s_NDS_%04X.%s", ddir, ts, bi->id, nds_type_ext(f->type));
+    int saved = 0;
+    FILE *o = fopen(raw, "wb");
+    if (o) { saved = fwrite(f->data, 1, (size_t)f->len, o) == (size_t)f->len; if (fclose(o)) saved = 0; }
+    if (f->type == NDS_T_TEXT) {
+        char t[80]; int n = 0;
+        for (int i = 0; i < f->len && n < 70; i++) t[n++] = f->data[i] < 32 ? ' ' : (char)f->data[i];
+        while (n > 0 && ((unsigned char)t[n - 1] & 0x80)) n--;      /* no letter cut in half at the end */
+        t[n] = 0;
+        snprintf(msg, sizeof msg, "NDS-500 text from %s: %s", call[0] ? call : "?", t);
+        set_msg(l, msg);
+        return;
+    }
+    image *img = f->type == NDS_T_J2K ? jp2_load_mem(f->data, f->len, 0) : img_load_mem(f->data, f->len);
+    if (img) {
+        char path[300], meta[200], iso[32];
+        strftime(iso, sizeof iso, "%Y-%m-%dT%H:%M:%SZ", &g);
+        int k = snprintf(meta, sizeof meta, "mode=nds;utc=%s;snr=%.1f;offset=%+.0f", iso, l->nds.snr, l->nds.foff);
+        if (call[0]) snprintf(meta + k, sizeof meta - (size_t)k, ";call=%s", call);
+        snprintf(path, sizeof path, "%.200s/%s_NDS.png", dir, ts);
+        if (img_save_png_meta(path, img, meta) == 0) push_saved(l, path); else saved = 0;
+        live_status st; pthread_mutex_lock(&l->omx); st = l->st; pthread_mutex_unlock(&l->omx);
+        if (st.state != LIVE_RX) { st.mode = NULL; publish(l, img, &st); } else image_free(img);
+        snprintf(msg, sizeof msg, "NDS-500 picture received%s%s (%d bytes)%s", call[0] ? " from " : "", call, f->len, saved ? "" : " - COULD NOT SAVE IT");
+    } else if (f->type == NDS_T_J2K && !jp2_available())
+        snprintf(msg, sizeof msg, "JPEG 2000 received but libopenjp2 is missing - saved as file");
+    else snprintf(msg, sizeof msg, "NDS-500 file received, cannot show it (%s, %d bytes)", nds_type_ext(f->type), f->len);
+    set_msg(l, msg);
+}
+
+static nds_coll *nds_cur(live *l)
+{
+    for (int i = 0; i < NDS_RX_FILES; i++) {
+        nds_coll *f = &l->nds.file[i];
+        if (f->used && f->id == l->nds.bi.id && f->level == l->nds.bi.level && f->k == l->nds.bi.k) return f;
+    }
+    return NULL;
+}
+
+/* a block came in, good or bad */
+static void nds_block_cb(void *user, const nds_bi *bi, const uint8_t *payload, int ok)
+{
+    live *l = user;
+    (void)payload;
+    if (bi->level == NDS_CTRL) return;             /* repeat requests: not yet */
+    nds_coll *f = nds_cur(l);
+    nds_file head; uint8_t *d = NULL;
+    int n = f ? nds_rx_prefix(f, &head, &d) : 0;
+    char call[13] = "", msg[120];
+    if (n) nds_clean_call(head.call, call);
+    pthread_mutex_lock(&l->omx);
+    live_status *st = &l->st;
+    int fresh = l->nds_id != bi->id || !st->nds_sync;
+    if (l->nds_id != bi->id) { l->nds_shown = 0; l->nds_announced[0] = 0; st->nds_call[0] = 0; }
+    if (fresh) st->nds_bad = 0;
+    l->nds_id = bi->id;
+    st->nds_sync = 1;
+    st->nds_level = bi->level;
+    st->nds_k = bi->k;
+    st->nds_have = !f ? 0 : f->have > f->k ? f->k : f->have;
+    st->nds_done = f && f->done;
+    st->nds_snr = l->nds.snr; st->nds_foff = l->nds.foff;
+    if (!ok) st->nds_bad++;
+    if (call[0]) snprintf(st->nds_call, sizeof st->nds_call, "%s", call);
+    live_status cur = *st;
+    pthread_mutex_unlock(&l->omx);
+    if (fresh && !(f && f->done)) {
+        snprintf(msg, sizeof msg, "NDS-500 %s - receiving, about %.0f s left", nds_lname[bi->level],
+                 (bi->n > bi->index ? bi->n - bi->index - 1 : 0) * NDS_BLOCK_S);
+        set_msg(l, msg);
+    }
+    if (call[0] && strcmp(call, l->nds_announced) && fskid_valid_call(call)) {
+        snprintf(l->nds_announced, sizeof l->nds_announced, "%s", call);
+        heard(l, call, 2);
+    }
+    /* the picture so far: a JPEG 2000 cut short is a soft one, it sharpens block by block */
+    if (n && f && !f->done && cur.state != LIVE_RX && f->have > l->nds_shown && n > 200) {
+        image *img = head.type == NDS_T_J2K ? jp2_load_mem(d, n, 1) : head.type == NDS_T_JPEG ? img_load_mem(d, n) : NULL;
+        if (img) { cur.mode = NULL; publish(l, img, &cur); }
+        l->nds_shown = f->have;
+    }
+    free(d);
+}
+
+static void nds_status(live *l)
+{
+    double t = (double)l->fed / l->fs;
+    int sync = l->nds.state == NDS_RX_SYNC, end = 0, miss = 0;
+    pthread_mutex_lock(&l->omx);
+    live_status *st = &l->st;
+    if (st->nds_sync && !sync) { st->nds_sync = 0; end = 1; miss = st->nds_done ? 0 : st->nds_k - st->nds_have; }
+    pthread_mutex_unlock(&l->omx);
+    if (end && miss > 0) {
+        char m[120];
+        snprintf(m, sizeof m, "NDS-500 ended - %d more block%s needed; the same picture sent again completes it", miss, miss > 1 ? "s" : "");
+        set_msg(l, m);
+    }
+    /* the first block takes 8 s: say early that something is coming */
+    if (!sync && !end && l->nds.hint > 0.25 && t - l->nds_hint_t > 10) {
+        l->nds_hint_t = t;
+        set_msg(l, "NDS-500 signal found - the first block takes 8 s");
+    }
+}
+
 static void *engine(void *arg)
 {
     live *l = arg;
@@ -864,7 +1001,9 @@ static void *engine(void *arg)
             ts_free(l->ts); l->ts = ts_new(l->fs, fmdemod_delay(l->dm));
             l->abs0 = 0; l->tn = 0; l->tbase = 0;
             drm_rx_reset(&l->drm);
-            if (rst) l->fed = 0;
+            nds_rx_reset(&l->nds);                 /* (the blocks collected so far stay) */
+            nds_status(l);
+            if (rst) { l->fed = 0; l->nds_hint_t = -100; }
         }
         l->muted_now = muted;
         if (muted) { if (!more) nanosleep(&nap, NULL); continue; }
@@ -884,6 +1023,7 @@ static void *engine(void *arg)
                 l->drm_clk = own; l->drm_clk_set = 1;
             }
             drm_rx_process(&l->drm, tmp, (int)avail); drm_status(l);
+            nds_rx_process(&l->nds, tmp, (int)avail); nds_status(l);
         }
 
         live_status st; pthread_mutex_lock(&l->omx); st = l->st; pthread_mutex_unlock(&l->omx);
@@ -920,6 +1060,8 @@ live *live_new(double fs, const char *save_dir)
     snprintf(l->dir, sizeof l->dir, "%s", save_dir);
     snprintf(l->st.msg, sizeof l->st.msg, "Waiting for an SSTV signal");
     drm_rx_init(&l->drm, (int)fs, drm_done, l);
+    nds_rx_init(&l->nds, (int)fs, nds_done, nds_block_cb, l);
+    l->nds_id = -1; l->nds_hint_t = -100;
     fskid_init(&l->fid, fs, fskid_cb, l);
     atomic_store(&l->nr, 1);
     atomic_store(&l->run, 1);
@@ -940,6 +1082,7 @@ void live_free(live *l)
     image_free(l->last_img);
     for (int i = 0; i < l->nrec; i++) { image_free(l->rec[i].img); free(l->rec[i].rq); }
     drm_rx_free(&l->drm);
+    nds_rx_free(&l->nds);
     fskid_free(&l->fid);
     free(l->ring); free(l->f); free(l->Y); free(l->P); free(l->Q);
     free(l->nf); free(l->nY); free(l->nP); free(l->nQ);

@@ -32,6 +32,14 @@ typedef struct {
     int    drm_have, drm_total; /* picture segments received / total */
     char   drm_name[64];        /* file being received */
     unsigned drm_new;           /* counts finished digital pictures */
+    /* narrow digital (NDS-500) receiver */
+    int    nds_sync;            /* 1: receiving blocks */
+    int    nds_level;           /* 0 XR, 1 R, 2 F */
+    int    nds_have, nds_k;     /* good blocks / blocks needed (0: nothing yet) */
+    int    nds_done;            /* the file is complete */
+    int    nds_bad;             /* blocks lost in this transmission */
+    char   nds_call[13];
+    double nds_snr, nds_foff;
     int    drm_can_bsr;         /* the last digital picture is incomplete: a repeat request is possible */
     unsigned bsr_new;           /* counts repeat requests (BSR) received from other stations */
     /* callsign heard from the other station (FSK ID after an analog picture, or the DRM label) */

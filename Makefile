@@ -18,7 +18,7 @@ BINS    = sstv_next sstv_enc sstv_dec sstv_combine drm_enc drm_dec nds_enc nds_d
 CORE = modes.o wav.o image.o demod.o tones.o rx.o tx.o
 DRM  = drm_common.o drm_tx.o drm_rx.o mot.o rsfile.o
 NDS  = nds_common.o nds_tx.o nds_rx.o
-APP  = $(CORE) $(DRM) fskid.o jp2.o imgio.o combine.o live.o audio.o rig.o adif.o config.o tpl.o ui.o ftp.o tls.o netget.o contests.o spots.o spotpost.o anaglyph.o camera.o txlevel.o
+APP  = $(CORE) $(DRM) $(NDS) nds_pic.o fskid.o jp2.o imgio.o combine.o live.o audio.o rig.o adif.o config.o tpl.o ui.o ftp.o tls.o netget.o contests.o spots.o spotpost.o anaglyph.o camera.o txlevel.o
 
 all: $(BINS)
 

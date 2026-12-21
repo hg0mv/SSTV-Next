@@ -217,7 +217,7 @@ int spots_is_sstv(spot *s)
     char up[sizeof s->comment];
     for (size_t i = 0; i < sizeof up; i++) up[i] = (char)toupper((unsigned char)s->comment[i]);
     up[sizeof up - 1] = 0;
-    static const char *const any[] = { "SSTV", "EASYPAL", "HAMDRM", "PD50", "PD90", "PD120", "PD160", "PD180",
+    static const char *const any[] = { "SSTV", "EASYPAL", "HAMDRM", "NDS-500", "NDS500", "PD50", "PD90", "PD120", "PD160", "PD180",
         "PD240", "PD290", "SCOTTIE", "ROBOT36", "ROBOT 36", "ROBOT72", "ROBOT 72", "WRAASE", "PASOKON", NULL };
     for (int i = 0; any[i]; i++) if (strstr(up, any[i])) return 1;
     static const char *const word[] = { "DRM", "MARTIN M1", "MARTIN M2", "SC2-180", "SC2 180", "PICTURE", "PICTURES", "PIC", NULL };

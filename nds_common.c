@@ -284,16 +284,21 @@ void nds_header_build(const nds_file *f, uint8_t *h)
 	be32(h + 41, f->utc);
 }
 
-int nds_header_parse(const uint8_t *h, int avail, nds_file *f)
+int nds_header_read(const uint8_t *h, int avail, nds_file *f)
 {
 	if (avail < NDS_HEADER || memcmp(h, "NDS", 3) || h[3] != 1) return -1;
 	f->type = h[4];
 	f->len = h[6] << 16 | h[7] << 8 | h[8];
-	if (f->len > avail - NDS_HEADER) return -1;
 	memcpy(f->call, h + 9, 12);  f->call[12] = 0;
 	memcpy(f->name, h + 21, 16); f->name[16] = 0;
 	f->utc = rd32(h + 41);
 	f->data = h + NDS_HEADER;
+	return 0;
+}
+
+int nds_header_parse(const uint8_t *h, int avail, nds_file *f)
+{
+	if (nds_header_read(h, avail, f) || f->len > avail - NDS_HEADER) return -1;
 	return nds_crc32(f->data, f->len) == rd32(h + 37) ? 0 : -1;
 }
 

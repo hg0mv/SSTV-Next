@@ -95,6 +95,7 @@ static int load_file(const char *path, int ours)
         }
         else if (!strcmp(k, "template")) snprintf(cfg.tpl, sizeof cfg.tpl, "%.46s", v);
         else if (!strcmp(k, "drm")) sscanf(v, "%d,%d,%d,%d,%d,%d,%d", &cfg.drm_rob, &cfg.drm_qam, &cfg.drm_prot, &cfg.drm_so, &cfg.drm_size, &cfg.drm_kb, &cfg.drm_rs);
+        else if (!strcmp(k, "nds")) sscanf(v, "%d,%d", &cfg.nds_level, &cfg.nds_kb);
     }
     fclose(f);
     return 0;
@@ -119,6 +120,7 @@ void config_load(void)
     cfg.spots_online = 1;
     snprintf(cfg.cluster_node, sizeof cfg.cluster_node, "%s", SPOTPOST_DEFAULT_NODE);
     cfg.drm_rob = 1; cfg.drm_qam = 1; cfg.drm_prot = 1; cfg.drm_so = 1; cfg.drm_size = 0; cfg.drm_kb = 3;
+    cfg.nds_level = 1; cfg.nds_kb = 3;
     char p[400];
     cfg_path(p, sizeof p, "sstvnext", 0);
     if (load_file(p, 1) != 0) {                  /* first start: borrow DigiPan's setup */
@@ -157,6 +159,7 @@ void config_save(void)
     for (int i = 0; i < cfg.nclk; i++) fprintf(f, "%s%.0f", i ? "," : "", cfg.clk[i]);
     fprintf(f, "\n");
     fprintf(f, "drm=%d,%d,%d,%d,%d,%d,%d\n", cfg.drm_rob, cfg.drm_qam, cfg.drm_prot, cfg.drm_so, cfg.drm_size, cfg.drm_kb, cfg.drm_rs);
+    fprintf(f, "nds=%d,%d\n", cfg.nds_level, cfg.nds_kb);
     fprintf(f, "ftp_on=%d\nftp_host=%s\nftp_port=%d\nftp_user=%s\nftp_pass=%s\nftp_dir=%s\nftp_latest=%d\nftp_tls=%d\nftp_verify=%d\n",
             cfg.ftp_on, cfg.ftp_host, cfg.ftp_port, cfg.ftp_user, cfg.ftp_pass, cfg.ftp_dir, cfg.ftp_latest, cfg.ftp_tls, cfg.ftp_verify);
     fprintf(f, "contests_url=%s\ncontests_online=%d\n", cfg.contests_url, cfg.contests_online);

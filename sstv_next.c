@@ -42,6 +42,8 @@
 #include "tpl.h"
 #include "ui.h"
 #include "drm_tx.h"
+#include "nds.h"
+#include "nds_pic.h"
 #include "mot.h"
 #include "rsfile.h"
 #include "fskid.h"
@@ -241,9 +243,20 @@ static char tx_bsr_text[4096]; static int tx_bsr_len;
 static int fix_idx = -1, fix_n; static int fix_list[4096]; static char fix_from[10];
 static unsigned seen_bsr, seen_heard;
 static int tx_is_drm(void) { return tx_mode_i == NMODEIDS; }
-static int tx_w(void) { return tx_is_drm() ? drm_sizes[cfg.drm_size][0] : tx_mode()->width; }
-static int tx_h(void) { return tx_is_drm() ? drm_sizes[cfg.drm_size][1] : tx_mode()->height; }
-static const char *tx_name(void) { return tx_is_drm() ? "Digital DRM" : tx_mode()->name; }
+static int tx_is_nds(void) { return tx_mode_i == NMODEIDS + 1; }        /* NDS-500, narrow digital */
+static int tx_is_digital(void) { return tx_mode_i >= NMODEIDS; }
+static const char *const nds_level_name[] = {"XR", "R", "F"};
+#define NDS_PW 320
+#define NDS_PH 256
+/* blocks (data + parity) and seconds of the largest file of the size chosen */
+static int nds_blocks(void)
+{
+    int P = nds_payload(cfg.nds_level), k = (cfg.nds_kb * 1000 + NDS_HEADER + P - 1) / P;
+    return k + (k + 7) / 8;
+}
+static int tx_w(void) { return tx_is_nds() ? NDS_PW : tx_is_drm() ? drm_sizes[cfg.drm_size][0] : tx_mode()->width; }
+static int tx_h(void) { return tx_is_nds() ? NDS_PH : tx_is_drm() ? drm_sizes[cfg.drm_size][1] : tx_mode()->height; }
+static const char *tx_name(void) { return tx_is_nds() ? "NDS-500" : tx_is_drm() ? "Digital DRM" : tx_mode()->name; }
 static drm_params tx_drm_params(void)
 {
     drm_params p = { cfg.drm_rob, cfg.drm_so, cfg.drm_qam, cfg.drm_prot, 1, "" };
@@ -252,8 +265,8 @@ static drm_params tx_drm_params(void)
 }
 static void tx_mode_set(int i)
 {
-    tx_mode_i = (i + NMODEIDS + 1) % (NMODEIDS + 1);
-    snprintf(cfg.tx_mode, sizeof cfg.tx_mode, "%s", tx_is_drm() ? "drm" : MODE_ID(tx_mode_i));
+    tx_mode_i = (i + NMODEIDS + 2) % (NMODEIDS + 2);
+    snprintf(cfg.tx_mode, sizeof cfg.tx_mode, "%s", tx_is_nds() ? "nds" : tx_is_drm() ? "drm" : MODE_ID(tx_mode_i));
 }
 
 /* ================================================================ drawing */
@@ -575,7 +588,7 @@ static void tx_render(void)
         int len = 0, q = 0;
         free(img_jpeg_fit(im, drm_kbs[cfg.drm_kb] * 1024, &len, &q));
         tx_jpeg_len = len; tx_jpeg_q = q;
-    } else if (sstv_is_bw(tx_mode())) {          /* B/W mode: the preview shows what goes out */
+    } else if (!tx_is_nds() && sstv_is_bw(tx_mode())) {          /* B/W mode: the preview shows what goes out */
         for (long i = 0; i < (long)im->w * im->h; i++) {
             unsigned char *p = im->px + i * 3;
             unsigned char g = (unsigned char)(0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2] + 0.5);
@@ -596,7 +609,7 @@ static void tx_prepare(int reload)
     }
     image_free(tx_bg);
     tx_bg = img_fit(tx_src, tx_w(), tx_h());
-    if (cfg.tx3d && tx_bg && (tx_is_drm() || !sstv_is_bw(tx_mode()))) {   /* red-cyan 3D from the photo (templates stay in the screen plane) */
+    if (cfg.tx3d && tx_bg && (tx_is_digital() || !sstv_is_bw(tx_mode()))) {   /* red-cyan 3D from the photo (templates stay in the screen plane) */
         image *a = anaglyph_make(tx_bg, cfg.tx3d);
         if (a) { image_free(tx_bg); tx_bg = a; }
     }
@@ -671,14 +684,16 @@ static void tx_session(void)
     atomic_store(&tx_state, 1);
     tx_set_msg("TX: preparing...");
     int kind = tx_kind;
-    int drm = (tx_is_drm() || kind != 0) && kind != 3 && kind != 4;
+    int nds = tx_is_nds() && kind == 0;
+    int drm = !nds && (tx_is_drm() || kind != 0) && kind != 3 && kind != 4;
     const sstv_mode *m = tx_mode();
     char mname[32];
-    double tune_hz = !tx_is_drm() && sstv_is_narrow(m) ? TUNE_HZ_NARROW : TUNE_HZ;
+    double tune_hz = !tx_is_digital() && sstv_is_narrow(m) ? TUNE_HZ_NARROW : TUNE_HZ;
     if (kind == 3) snprintf(mname, sizeof mname, "tune tone %.0f Hz", tune_hz);
     else if (kind == 4) snprintf(mname, sizeof mname, "level tone %.0f Hz", tune_hz);
     else if (kind == 1) snprintf(mname, sizeof mname, "repeat request");
     else if (kind == 2) snprintf(mname, sizeof mname, "fix (%d segments)", fix_n);
+    else if (nds) snprintf(mname, sizeof mname, "NDS-500 %s", nds_level_name[cfg.nds_level]);
     else if (drm) snprintf(mname, sizeof mname, "DRM %c %d-QAM", "ABE"[cfg.drm_rob], 4 << (2 * cfg.drm_qam));
     else snprintf(mname, sizeof mname, "%s", m->name);
     image *img = NULL;
@@ -697,6 +712,19 @@ static void tx_session(void)
             double r = fmin(1.0, fmin(i, n - 1 - i) / (0.005 * AUDIO_RATE));   /* 5 ms ramps, no clicks */
             x[i] = (float)(0.5 * r * sin(2 * M_PI * tune_hz * i / AUDIO_RATE));
         }
+    } else if (nds) {
+        int len = 0, type = 0, w, h, nb = 0;
+        tx_set_msg("TX: coding the picture...");
+        unsigned char *pic = nds_picture(img, NDS_PW, NDS_PH, cfg.nds_kb * 1000, &len, &type, &w, &h);
+        nds_file f = { .type = type, .utc = (uint32_t)time(NULL), .data = pic, .len = len };
+        snprintf(f.call, sizeof f.call, "%.12s", cfg.call);
+        time_t now = time(NULL); struct tm g; gmtime_r(&now, &g);
+        char ts[16]; strftime(ts, sizeof ts, "%m%d%H%M%S", &g);
+        snprintf(f.name, sizeof f.name, "%.10s.%.4s", ts, nds_type_ext(type));
+        nds_block *b = pic ? nds_file_blocks(&f, cfg.nds_level, -1, &nb) : NULL;
+        if (b) x = nds_tx_render(b, nb, AUDIO_RATE, &n);
+        if (x) for (long i = 0; i < n; i++) x[i] *= 0.5f;      /* the peaks as high as an analog picture: same drive */
+        free(b); free(pic);
     } else if (kind == 1) {                       /* ask for the missing segments */
         drm_params p = tx_drm_params();
         tx_set_msg("TX: coding the repeat request...");
@@ -1014,7 +1042,7 @@ static void draw_picture(void)
         ui_text(F_TITLE, cx - ui_text_w(F_TITLE, m1) / 2, cy + 66, m1, na ? c.yellow : c.text);
         char m2[96];
         if (na) snprintf(m2, sizeof m2, "Click \"Choose audio input\" above and pick the sound card of your radio");
-        else snprintf(m2, sizeof m2, "Automatic detection - all %d analog modes and digital SSTV (HamDRM)", sstv_mode_count());
+        else snprintf(m2, sizeof m2, "Automatic detection - all %d analog modes, digital SSTV (HamDRM) and NDS-500", sstv_mode_count());
         ui_text(F_SMALL, cx - ui_text_w(F_SMALL, m2) / 2, cy + 88, m2, c.muted);
     }
     /* badges in the top margin */
@@ -1032,6 +1060,14 @@ static void draw_picture(void)
         ui_text(F_SMALLB, LX + 32, LY + 23, "DIGITAL", RGB(200, 230, 255));
         int w = chip(LX + 92, LY + 10, rx_st.drm_info, c.text, c.panel2);
         if (rx_st.drm_call[0]) chip(LX + 100 + w, LY + 10, rx_st.drm_call, c.accent2, c.panel2);
+    } else if (rx_st.nds_sync) {
+        char t[40];
+        ui_rrect(LX + 12, LY + 10, 74, 18, 9, RGB(20, 70, 110), 1);
+        ui_circle(LX + 23, LY + 19, 4, c.accent, 1);
+        ui_text(F_SMALLB, LX + 32, LY + 23, "DIGITAL", RGB(200, 230, 255));
+        snprintf(t, sizeof t, "NDS-500 %s", nds_level_name[rx_st.nds_level % 3]);
+        int w = chip(LX + 92, LY + 10, t, c.text, c.panel2);
+        if (rx_st.nds_call[0]) chip(LX + 100 + w, LY + 10, rx_st.nds_call, c.accent2, c.panel2);
     } else if (rx_st.mode && im) {
         int w = chip(LX + 12, LY + 10, rx_st.mode->name, c.muted, c.panel2);
         if (rx_st.combined) {
@@ -1067,7 +1103,8 @@ static void draw_rx_status(void)
             char v[64], t[40];
             int x = LX + 2, ty = y + 22;
             if (img_meta_get(view_meta, "mode", v, sizeof v)) {   /* the mode and when it came */
-                for (int i = 0; i < NMODEIDS; i++) if (!strcmp(MODE_ID(i), v)) { snprintf(v, sizeof v, "%s", sstv_mode_at(i)->name); break; }
+                if (!strcmp(v, "nds")) snprintf(v, sizeof v, "NDS-500");
+                else for (int i = 0; i < NMODEIDS; i++) if (!strcmp(MODE_ID(i), v)) { snprintf(v, sizeof v, "%s", sstv_mode_at(i)->name); break; }
                 x += kv(x, ty, "", v, c.cyan) - 5;
             }
             if (img_meta_get(view_meta, "utc", v, sizeof v) && strlen(v) >= 16) {   /* 2026-12-13T17:42:05Z */
@@ -1097,7 +1134,7 @@ static void draw_rx_status(void)
         }
         char v[64];
         int x = LX + 2, ty = y + 28;
-        if (s->state != LIVE_RX && (s->drm_sync || (s->drm_total > 0 && s->drm_have > 0))) {
+        if (s->state != LIVE_RX && (s->drm_sync || (s->drm_total > 0 && s->drm_have > 0 && !s->nds_k))) {
             /* digital picture: progress in segments */
             double f2 = s->drm_total ? (double)s->drm_have / s->drm_total : 0;
             if (f2 > 0) {
@@ -1117,6 +1154,23 @@ static void draw_rx_status(void)
             int bw2 = s->drm_can_bsr && !tx_active() ? 112 : 0;
             if (s->drm_name[0]) ui_text_fit(F_SMALL, x, ty, s->drm_name, c.muted, LX + LPW - x - 8 - bw2);
             if (bw2) button(LX + LPW - bw2, y + 10, bw2, 26, "Ask repeat", 1);
+        } else if (s->state != LIVE_RX && (s->nds_sync || (s->nds_k > 0 && !s->mode))) {
+            /* narrow digital: progress in blocks */
+            if (s->nds_have > 0) {
+                int fw = LPW * s->nds_have / s->nds_k; if (fw < 7) fw = 7;
+                if (s->nds_sync) ui_rrect_grad(LX, y + 1, fw, 7, 3, RGB(83, 155, 245), RGB(50, 110, 200));
+                else ui_rrect(LX, y + 1, fw, 7, 3, RGB(56, 110, 170), 1);
+            }
+            snprintf(v, sizeof v, "NDS-500 %s", nds_level_name[s->nds_level % 3]);
+            x += ui_text(F_BOLD, x, ty, v, s->nds_sync ? c.accent : c.text) + 14;
+            if (s->nds_call[0]) x += kv(x, ty, "from", s->nds_call, c.accent2);
+            snprintf(v, sizeof v, "%d / %d", s->nds_have, s->nds_k);  x += kv(x, ty, "blocks", v, c.text);
+            snprintf(v, sizeof v, "%+.0f dB", s->nds_snr);            x += kv(x, ty, "SNR", v, s->nds_snr < (s->nds_level == 2 ? 7 : 1) ? c.yellow : c.text);
+            snprintf(v, sizeof v, "%+.0f Hz", fabs(s->nds_foff) < 0.5 ? 0.0 : s->nds_foff);   x += kv(x, ty, "offset", v, c.text);
+            if (s->nds_bad) { snprintf(v, sizeof v, "%d", s->nds_bad); x += kv(x, ty, "lost", v, c.yellow); }
+            const char *w = s->nds_done ? "complete" : s->nds_sync ? "" : "incomplete";
+            int ww = ui_text_w(F_SMALL, w);
+            if (x < LX + LPW - ww - 4) ui_text(F_SMALL, LX + LPW - ww - 4, ty, w, s->nds_done ? c.accent2 : c.muted);
         } else if (s->state == LIVE_RX || s->mode) {
             x += ui_text(F_BOLD, x, ty, s->mode->name, s->state == LIVE_RX ? c.accent2 : c.text) + 14;
             snprintf(v, sizeof v, "%d / %d", s->lines, H);           x += kv(x, ty, "lines", v, c.text);
@@ -1331,9 +1385,10 @@ static void draw_tx_panel(void)
         ui_text_fit(F_SMALL, cx + 84, y + 46, fn, c.muted, fw - 4);
     } else ui_text_fit(F_SMALL, cx + 84, y + 46, "No pictures yet", c.muted, fw - 4);
     ui_text(F_SMALL, cx, y + 85, "Mode", c.muted);
-    button(cx + 44, y + 66, 120, 28, tx_name(), tx_is_drm()); menu_mark(cx + 44, y + 66, 120, 28, tx_is_drm());
+    button(cx + 44, y + 66, 120, 28, tx_name(), tx_is_digital()); menu_mark(cx + 44, y + 66, 120, 28, tx_is_digital());
     char dur[32];
-    if (tx_is_drm()) {
+    if (tx_is_nds()) snprintf(dur, sizeof dur, "~%.0f s  %d kB", nds_blocks() * NDS_BLOCK_S, cfg.nds_kb);
+    else if (tx_is_drm()) {
         drm_params p = tx_drm_params();
         long sent = cfg.drm_rs ? (long)((tx_jpeg_len + 7 + rs_kk(cfg.drm_rs) - 1) / rs_kk(cfg.drm_rs)) * 255 : tx_jpeg_len;
         snprintf(dur, sizeof dur, "~%.0f s  %.1f kB", drm_tx_duration(&p, (int)sent) + 0.5, tx_jpeg_len / 1024.0);
@@ -1371,18 +1426,28 @@ static void draw_tx_panel(void)
         button(cx + 130, y + 148, 80, 28, b, 0);
     } else button(cx + 130, y + 148, 80, 28, "Rescan", 0);
     if (cw - 216 >= 56) { button(cx + 216, y + 148, cw - 216, 28, on && tx_kind == 3 ? "Stop" : "Tune", on && tx_kind == 3); menu_mark(cx + 216, y + 148, cw - 216, 28, on && tx_kind == 3); }
-    if (!tx_is_drm() && !on) {
+    if (!tx_is_digital() && !on) {
         ui_text(F_SMALL, cx, y + 205, "ID", c.muted);
         button(cx + 44, y + 187, 120, 26, cfg.fskid ? "FSK ID on" : "FSK ID off", cfg.fskid);
     }
     if (!on) {     /* own sound card clock: measured on received pictures, corrects the transmission */
         char b[40];
         double e = own_clock();
-        int bx = cx + 172, bw = tx_is_drm() ? 0 : cw - 172;   /* analog: next to FSK ID (the DRM row is full) */
+        int bx = cx + 172, bw = tx_is_digital() ? 0 : cw - 172;   /* analog: next to FSK ID (the DRM row is full) */
         if (bw >= 90) {
             if (isnan(e)) { snprintf(b, sizeof b, "Clock: %d/%d pics", cfg.nclk, CLK_MIN); button(bx, y + 187, bw, 26, b, 0); }
             else { snprintf(b, sizeof b, "Clock %s %+.0f", cfg.txclk ? "fix" : "off", e); button(bx, y + 187, bw, 26, b, cfg.txclk); }
         }
+    }
+    if (tx_is_nds() && !on) {
+        /* narrow digital: speed level, size of the picture file */
+        char b[24];
+        ui_text(F_SMALL, cx, y + 205, "NDS", c.muted);
+        for (int i = 0; i < 3; i++) button(cx + 44 + i * 44, y + 187, 40, 26, nds_level_name[i], cfg.nds_level == i);
+        ui_text_fit(F_SMALL, cx + 182, y + 205, cfg.nds_level == 0 ? "weak signals" : cfg.nds_level == 1 ? "normal" : "good signals", c.muted, cw - 182);
+        ui_text(F_SMALL, cx, y + 235, "Pic", c.muted);
+        snprintf(b, sizeof b, "max %d kB", cfg.nds_kb);           button(cx + 44, y + 217, 84, 26, b, 0);
+        ui_text_fit(F_SMALL, cx + 138, y + 235, "500 Hz, experimental", c.muted, cw - 138);
     }
     if (tx_is_drm() && !on) {
         /* digital settings: robustness, QAM, protection, bandwidth / picture size, JPEG size */
@@ -2854,7 +2919,7 @@ static int scan_tick(const live_status *st)
 {
     if (scan_state == SC_OFF) return 0;
     double t = now_s();
-    int act = st->state == LIVE_RX || st->drm_sync;
+    int act = st->state == LIVE_RX || st->drm_sync || st->nds_sync;
     if (act) scan_last_act = t;
     int old = scan_state;
     if (tx_active()) { scan_state = SC_HOLD; return old != SC_HOLD; }     /* a QSO: stay here */
@@ -2945,7 +3010,7 @@ static int mode_menu = 0;                 /* 0 closed, 1 RX mode, 2 TX mode */
 #define MM_COLS 3
 #define MM_CW 150
 #define MM_RH 24
-static int mm_n(void) { return NMODEIDS + 1; }   /* RX: Auto + modes; TX: modes + DRM */
+static int mm_n(void) { return NMODEIDS + (mode_menu == 1 ? 1 : 2); }   /* RX: Auto + modes; TX: modes + DRM + NDS */
 static int mm_rows(void) { return (mm_n() + MM_COLS - 1) / MM_COLS; }
 static int mm_w(void) { return MM_COLS * MM_CW + 16; }
 static int mm_h(void) { return mm_rows() * MM_RH + 40; }
@@ -2964,7 +3029,7 @@ static int mm_y(void)
 static const char *mm_label(int k)
 {
     if (mode_menu == 1) return k == 0 ? "Auto (all modes)" : sstv_mode_at(k - 1)->name;
-    return k == NMODEIDS ? "Digital DRM" : sstv_mode_at(k)->name;
+    return k == NMODEIDS + 1 ? "NDS-500 (test)" : k == NMODEIDS ? "Digital DRM" : sstv_mode_at(k)->name;
 }
 static int mm_current(void) { return mode_menu == 1 ? rx_force + 1 : tx_mode_i; }
 static void draw_mode_menu(void)
@@ -3230,6 +3295,7 @@ static void reply_prepare(const char *path)
     if (img_meta_get(view_meta, "snr", v, sizeof v)) rsv_from_snr(atof(v), lg_rs, sizeof lg_rs);
     /* the mode it came in: analog from the picture's data, digital ones are in rx/digital */
     if (strstr(path, "/digital/")) tx_mode_set(NMODEIDS);
+    else if (img_meta_get(view_meta, "mode", v, sizeof v) && !strcmp(v, "nds")) tx_mode_set(NMODEIDS + 1);
     else if (img_meta_get(view_meta, "mode", v, sizeof v))
         for (int i = 0; i < NMODEIDS; i++) if (!strcmp(MODE_ID(i), v)) { tx_mode_set(i); break; }
     /* a template with the report: "Report", else one with "reply" in its name */
@@ -3742,20 +3808,26 @@ static int right_click(int x, int y, int btn)
         if (!tx_active() && btn >= 1 && btn <= 5 && btn != 2 && hit(x, y, X + 10 + 264 - 52, TXP_Y + 32, 48, 22)) {
             int d = (btn == 3 || btn == 4) ? -1 : 1;    /* 3D: off, 1, 2, 3 (right click / wheel: back) */
             cfg.tx3d = (cfg.tx3d + 4 + d) % 4;
-            if (cfg.tx3d && sstv_is_bw(tx_mode()) && !tx_is_drm()) tx_set_msg("3D needs a colour mode");
+            if (cfg.tx3d && !tx_is_digital() && sstv_is_bw(tx_mode())) tx_set_msg("3D needs a colour mode");
             else tx_set_msg("");
             config_save(); tx_prepare(0); return 2;
         }
-        if (!tx_is_drm() && !tx_active() && btn == 1 && hit(x, y, cx + 44, TXP_Y + 187, 120, 26)) {
+        if (!tx_is_digital() && !tx_active() && btn == 1 && hit(x, y, cx + 44, TXP_Y + 187, 120, 26)) {
             cfg.fskid = !cfg.fskid; config_save(); return 2;
         }
         {   /* own clock correction on/off (right click: forget the measurements) */
-            int bx = cx + 172, bw = tx_is_drm() ? 0 : cw - 172;   /* analog: next to FSK ID (the DRM row is full) */
+            int bx = cx + 172, bw = tx_is_digital() ? 0 : cw - 172;   /* analog: next to FSK ID (the DRM row is full) */
             if (!tx_active() && bw >= 90 && (btn == 1 || btn == 3) && hit(x, y, bx, TXP_Y + 187, bw, 26)) {
                 if (btn == 3) { cfg.nclk = 0; cfg.txclk = 0; live_set_clock(lv, NAN); }
                 else if (!isnan(own_clock())) cfg.txclk = !cfg.txclk;
                 config_save(); return 2;
             }
+        }
+        if (tx_is_nds() && !tx_active() && btn >= 1 && btn <= 5 && btn != 2 && y >= TXP_Y + 185) {
+            int d = (btn == 3 || btn == 4) ? -1 : 1, hitp = 0;
+            for (int i = 0; i < 3; i++) if (btn == 1 && hit(x, y, cx + 44 + i * 44, TXP_Y + 187, 40, 26)) { cfg.nds_level = i; hitp = 1; }
+            if (hit(x, y, cx + 44, TXP_Y + 217, 84, 26)) { cfg.nds_kb = 2 + (cfg.nds_kb - 2 + 4 + d) % 4; hitp = 1; }   /* 2 .. 5 kB */
+            if (hitp) { config_save(); return 2; }
         }
         if (tx_is_drm() && !tx_active() && btn >= 1 && btn <= 5 && btn != 2 && y >= TXP_Y + 185) {
             int d = (btn == 3 || btn == 4) ? -1 : 1, hitp = 1, size = 0;
@@ -3987,6 +4059,9 @@ int main(int argc, char **argv)
     cfg.drm_prot = !!cfg.drm_prot; cfg.drm_so = !!cfg.drm_so;
     if (cfg.drm_rs < 0 || cfg.drm_rs > 4) cfg.drm_rs = 0;        /* (rs_kk() of anything else is 0: a division) */
     if (!strcmp(cfg.tx_mode, "drm")) tx_mode_i = NMODEIDS;
+    if (!strcmp(cfg.tx_mode, "nds")) tx_mode_i = NMODEIDS + 1;
+    if (cfg.nds_level < 0 || cfg.nds_level > 2) cfg.nds_level = 1;
+    if (cfg.nds_kb < 2 || cfg.nds_kb > 5) cfg.nds_kb = 3;
     for (int i = 0; i < NMODEIDS; i++) {
         if (!strcmp(MODE_ID(i), cfg.tx_mode)) tx_mode_i = i;
         if (!strcmp(MODE_ID(i), cfg.rx_mode)) rx_force = i;
@@ -4185,10 +4260,12 @@ int main(int argc, char **argv)
             if (!view_img) { tx_render(); if (!(rig_dlg || log_dlg || ftp_dlg || lvl_dlg || audio_menu || scan_menu || mode_menu || gal_menu) && !edit_mode) draw_tx_panel(); }   /* %S %O %K %Q in the reply */
         }
         int stchg = memcmp(&st, &rx_st, sizeof st) != 0;
-        int drmchg = st.drm_sync != rx_st.drm_sync || strcmp(st.drm_call, rx_st.drm_call) || strcmp(st.drm_info, rx_st.drm_info);
+        int drmchg = st.drm_sync != rx_st.drm_sync || strcmp(st.drm_call, rx_st.drm_call) || strcmp(st.drm_info, rx_st.drm_info) ||
+                     st.nds_sync != rx_st.nds_sync || strcmp(st.nds_call, rx_st.nds_call) || st.nds_level != rx_st.nds_level;
         rx_st = st;
         if (st.state == LIVE_RX && st.mode) snprintf(last_mode_name, sizeof last_mode_name, "%s", st.mode->name);
         else if (st.drm_sync) snprintf(last_mode_name, sizeof last_mode_name, "DRM");
+        else if (st.nds_sync) snprintf(last_mode_name, sizeof last_mode_name, "NDS-500 %s", nds_level_name[st.nds_level % 3]);
         if (newpic) { image_free(rx_img); rx_img = ni; }
         int covered = rig_dlg || log_dlg || ftp_dlg || lvl_dlg || audio_menu || scan_menu || mode_menu || gal_menu;     /* a dialog or menu lies over the panels */
         if (scan_tick(&st) && !rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg) { draw_scan_button(); draw_rx_msg(); if (scan_menu) draw_scan_menu(); if (mode_menu) { draw_mode_menu(); flush_ui(); } if (gal_menu) { draw_gal_menu(); flush_ui(); } }

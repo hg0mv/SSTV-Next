@@ -62,6 +62,9 @@ static int   (*p_decode)(void *, void *, opj_img *);
 static int   (*p_end)(void *, void *);
 static void  (*p_destroy_codec)(void *);
 static void  (*p_image_destroy)(opj_img *);
+static int   (*p_strict)(void *, int);              /* 2.5 and later, optional */
+static void  (*p_set_read)(void *, size_t (*)(void *, size_t, void *));
+static void  (*p_set_len)(void *, uint64_t);
 static opj_img *(*p_image_create)(uint32_t, opj_cmptparm *, int);
 static void *(*p_create_compress)(int);
 static void  (*p_default_enc)(void *);
@@ -97,6 +100,7 @@ static int load(void)
 	SYM(p_end, "opj_end_decompress");
 	SYM(p_destroy_codec, "opj_destroy_codec");
 	SYM(p_image_destroy, "opj_image_destroy");
+	*(void **)&p_strict = dlsym(lib, "opj_decoder_set_strict_mode");
 #define ESYM(v, n) if (!(*(void **)&v = dlsym(lib, n))) return 1;      /* can still decode */
 	ESYM(p_image_create, "opj_image_create");
 	ESYM(p_create_compress, "opj_create_compress");
@@ -106,6 +110,8 @@ static int load(void)
 	ESYM(p_encode, "opj_encode");
 	ESYM(p_end_enc, "opj_end_compress");
 	ESYM(p_stream_create, "opj_stream_create");
+	ESYM(p_set_read, "opj_stream_set_read_function");
+	ESYM(p_set_len, "opj_stream_set_user_data_length");
 	ESYM(p_set_write, "opj_stream_set_write_function");
 	ESYM(p_set_skip, "opj_stream_set_skip_function");
 	ESYM(p_set_seek, "opj_stream_set_seek_function");
@@ -115,6 +121,8 @@ static int load(void)
 }
 
 int jp2_available(void) { return load(); }
+
+static image *decode(void *st, int fmt, int partial);
 
 image *jp2_load(const char *path)
 {
@@ -129,15 +137,21 @@ image *jp2_load(const char *path)
 	else if (n >= 12 && !memcmp(sig + 4, "jP  ", 4)) fmt = 2;                                    /* JP2 file */
 	else return NULL;
 	void *st = p_stream_file(path, 1 << 20, 1);
-	if (!st) return NULL;
+	return st ? decode(st, fmt, 0) : NULL;
+}
+
+/* takes the stream st */
+static image *decode(void *st, int fmt, int partial)
+{
 	void *codec = p_create_decompress(fmt);
 	void *params = calloc(1, 1 << 16);       /* opj_dparameters_t, generously sized */
 	opj_img *im = NULL;
 	image *out = NULL;
 	p_default_params(params);
-	if (codec && p_setup(codec, params) && p_read_header(st, codec, &im) && p_decode(codec, st, im) && p_end(codec, st)) {
+	if (codec && p_setup(codec, params) && (!partial || (p_strict && p_strict(codec, 0))) &&
+	    p_read_header(st, codec, &im) && p_decode(codec, st, im) && (p_end(codec, st) || partial)) {
 		int nc = (int)im->numcomps;
-		if (nc >= 1 && im->comps[0].w > 0 && im->comps[0].h > 0 && im->comps[0].w < 10000 && im->comps[0].h < 10000) {
+		if (nc >= 1 && im->comps[0].data && (nc < 3 || (im->comps[1].data && im->comps[2].data)) && im->comps[0].w > 0 && im->comps[0].h > 0 && im->comps[0].w < 10000 && im->comps[0].h < 10000) {
 			int w = (int)im->comps[0].w, h = (int)im->comps[0].h;
 			out = image_new(w, h);
 			for (int y = 0; y < h; y++)
@@ -171,6 +185,46 @@ image *jp2_load(const char *path)
 	p_stream_destroy(st);
 	free(params);
 	return out;
+}
+
+/* ---- from memory ---- */
+typedef struct { const unsigned char *b; size_t len, pos; } rmem;
+static size_t rmem_read(void *d, size_t n, void *u)
+{
+	rmem *m = u;
+	if (m->pos >= m->len) return (size_t)-1;
+	if (n > m->len - m->pos) n = m->len - m->pos;
+	memcpy(d, m->b + m->pos, n);
+	m->pos += n;
+	return n;
+}
+static int64_t rmem_skip(int64_t n, void *u)
+{
+	rmem *m = u;
+	if (n < 0 || (uint64_t)n > m->len - m->pos) { m->pos = m->len; return -1; }
+	m->pos += (size_t)n;
+	return n;
+}
+static int rmem_seek(int64_t p, void *u)
+{
+	rmem *m = u;
+	if (p < 0 || (uint64_t)p > m->len) return 0;
+	m->pos = (size_t)p;
+	return 1;
+}
+
+image *jp2_load_mem(const unsigned char *data, int len, int partial)
+{
+	if (len < 60 || memcmp(data, "\xff\x4f\xff\x51", 4) || !load() || !enc_ok) return NULL;
+	rmem m = { data, (size_t)len, 0 };
+	void *st = p_stream_create(1 << 16, 1);
+	if (!st) return NULL;
+	p_set_read(st, rmem_read);
+	p_set_skip(st, rmem_skip);
+	p_set_seek(st, rmem_seek);
+	p_set_user(st, &m, NULL);
+	p_set_len(st, m.len);
+	return decode(st, 0, partial);
 }
 
 /* ---- encoding ---- */
