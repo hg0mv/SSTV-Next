@@ -7,8 +7,8 @@ parity blocks. The full specification for discussion is published as a document 
 
 ## Changes from draft 0.1 to draft 0.2
 
-The PDF here still describes draft 0.1; the program (`nds*.c`) follows draft 0.2. The two do not
-understand each other's data. The version field of the Block Info stays 0, because draft 0.1 was
+The PDF here and the program (`nds*.c`) follow draft 0.2. The two drafts do not understand each
+other's data. The version field of the Block Info stays 0, because draft 0.1 was
 never on the air.
 
 1. **Scrambler.** The information bits of a block (payload, CRC-32 and padding, but not the
