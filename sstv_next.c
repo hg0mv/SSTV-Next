@@ -1409,12 +1409,14 @@ static void draw_tx_panel(void)
     }
     char msg[sizeof tx_msg];
     pthread_mutex_lock(&tx_msg_mutex); snprintf(msg, sizeof msg, "%s", tx_msg); pthread_mutex_unlock(&tx_msg_mutex);
-    ui_text_fit(F_SMALL, cx, y + (on ? 230 : 256), msg, strstr(msg, "FAIL") ? c.red : c.yellow, cw);
+    /* above the folder name; with the two rows of digital settings there is no room for both */
+    int two_rows = tx_is_drm() && !on;
+    ui_text_fit(F_SMALL, cx, y + (two_rows ? h - 10 : on ? 230 : 237), msg, strstr(msg, "FAIL") ? c.red : c.yellow, cw);
     { const char *nm = "Test card"; if (cam_mode == 0 && tx_nfiles) { const char *b = strrchr(tx_files[tx_idx], '/'); nm = b ? b + 1 : tx_files[tx_idx]; }
       else if (cam_mode) nm = "Camera picture";
-      char d[300]; snprintf(d, sizeof d, "%s", short_path(cfg.tx_dir));
+      char d[300]; snprintf(d, sizeof d, "%s", two_rows && msg[0] ? "" : short_path(cfg.tx_dir));
       int dw = ui_text_w(F_SMALL, d);
-      ui_text_fit(F_REG, x + 12, y + h - 10, nm, c.text, w - 24 - dw - 20);
+      ui_text_fit(F_REG, x + 12, y + h - 10, nm, c.text, two_rows && msg[0] ? bw : w - 24 - dw - 20);
       ui_text(F_SMALL, x + w - 12 - dw, y + h - 10, d, c.muted); }
     end_buf();
 }

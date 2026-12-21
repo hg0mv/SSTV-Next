@@ -5,6 +5,7 @@
 ### Fixed
 - **Ask repeat of a digital (HamDRM) picture opened a reply** when RECEIVED had pictures: the
   hidden *Reply* button in the same place took the click.
+- **Messages in the TRANSMIT panel were printed over the folder name** and neither could be read.
 
 ## 1.1.1 (2026-12-21)
 
