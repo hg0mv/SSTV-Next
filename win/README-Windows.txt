@@ -58,7 +58,7 @@ Contents
 --------
   sstv_next.exe            the program
   sstv_dec.exe, sstv_enc.exe, sstv_combine.exe,
-  drm_dec.exe, drm_enc.exe                              command line tools
+  drm_dec.exe, drm_enc.exe, nds_dec.exe, nds_enc.exe    command line tools
   fonts\                   DejaVu fonts (fallback if Segoe UI is missing) - free license
   hamlib\                  Hamlib 4.6.5 (rigctld, rigctl) - LGPL/GPL,
                            source: https://github.com/Hamlib/Hamlib

@@ -13,10 +13,11 @@ DATADIR ?= $(PREFIX)/share
 MANDIR  ?= $(DATADIR)/man
 DOCDIR  ?= $(DATADIR)/doc/sstv-next
 INSTALL ?= install
-BINS    = sstv_next sstv_enc sstv_dec sstv_combine drm_enc drm_dec
+BINS    = sstv_next sstv_enc sstv_dec sstv_combine drm_enc drm_dec nds_enc nds_dec
 
 CORE = modes.o wav.o image.o demod.o tones.o rx.o tx.o
 DRM  = drm_common.o drm_tx.o drm_rx.o mot.o rsfile.o
+NDS  = nds_common.o nds_tx.o nds_rx.o
 APP  = $(CORE) $(DRM) fskid.o jp2.o imgio.o combine.o live.o audio.o rig.o adif.o config.o tpl.o ui.o ftp.o tls.o netget.o contests.o spots.o spotpost.o anaglyph.o camera.o txlevel.o
 
 all: $(BINS)
@@ -41,11 +42,17 @@ drm_enc: drm_enc.o $(DRM) wav.o
 drm_dec: drm_dec.o $(DRM) wav.o
 	$(CC) $(BASEFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $^ $(LDLIBS)
 
+nds_enc: nds_enc.o $(NDS) wav.o
+	$(CC) $(BASEFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $^ $(LDLIBS)
+
+nds_dec: nds_dec.o $(NDS) wav.o
+	$(CC) $(BASEFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $^ $(LDLIBS)
+
 %.o: %.c *.h
 	$(CC) $(BASEFLAGS) $(STB_INC) $(CPPFLAGS) $(CFLAGS) -c $<
 
 clean:
-	rm -f *.o $(BINS) txlevel_test
+	rm -f *.o $(BINS) txlevel_test nds_test
 
 install: all
 	$(INSTALL) -d $(DESTDIR)$(BINDIR) $(DESTDIR)$(MANDIR)/man1 $(DESTDIR)$(DATADIR)/applications \
@@ -68,11 +75,15 @@ uninstall:
 		$(DESTDIR)$(DATADIR)/icons/hicolor/scalable/apps/sstv-next.svg \
 		$(DESTDIR)$(DATADIR)/icons/hicolor/*/apps/sstv-next.png
 
-# unit test of the TX level search (no X11/ALSA needed)
-check: txlevel_test
+# unit tests of the TX level search and of NDS-500 (no X11/ALSA needed)
+check: txlevel_test nds_test
 	./txlevel_test
+	./nds_test
 
 txlevel_test: txlevel_test.o txlevel.o
+	$(CC) $(BASEFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $^ $(LDLIBS)
+
+nds_test: nds_test.o $(NDS)
 	$(CC) $(BASEFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $^ $(LDLIBS)
 
 .PHONY: all clean install uninstall check
@@ -86,10 +97,11 @@ WINOBJ   = win/obj
 WINAPP   = $(addprefix $(WINOBJ)/,$(APP:.o=.w.o)) $(WINOBJ)/winx.w.o $(WINOBJ)/glob.w.o
 WINCORE  = $(addprefix $(WINOBJ)/,$(CORE:.o=.w.o))
 WINDRM   = $(addprefix $(WINOBJ)/,$(DRM:.o=.w.o)) $(WINOBJ)/wav.w.o
+WINNDS   = $(addprefix $(WINOBJ)/,$(NDS:.o=.w.o)) $(WINOBJ)/wav.w.o
 WINDIST  = win/dist/SSTVNext
 WINLIBS  = -static -lwinmm -lmfplat -lmfreadwrite -lmfuuid -lgdi32 -luser32 -lws2_32 -lwinhttp -lsecur32 -lcrypt32 -ladvapi32 -lshell32 -lole32 -lcomdlg32 -lpthread -lm
 
-win: $(WINDIST)/sstv_next.exe $(WINDIST)/sstv_dec.exe $(WINDIST)/sstv_enc.exe $(WINDIST)/sstv_combine.exe $(WINDIST)/drm_dec.exe $(WINDIST)/drm_enc.exe
+win: $(WINDIST)/sstv_next.exe $(WINDIST)/sstv_dec.exe $(WINDIST)/sstv_enc.exe $(WINDIST)/sstv_combine.exe $(WINDIST)/drm_dec.exe $(WINDIST)/drm_enc.exe $(WINDIST)/nds_dec.exe $(WINDIST)/nds_enc.exe
 	@mkdir -p $(WINDIST)/fonts
 	cp win/fonts/*.ttf win/fonts/LICENSE-DejaVu.txt $(WINDIST)/fonts/
 	if [ -d win/bundle ]; then cp -r win/bundle/* $(WINDIST)/; fi
@@ -128,6 +140,14 @@ $(WINDIST)/drm_dec.exe: $(WINOBJ)/drm_dec.w.o $(WINDRM)
 	$(WINCC) -o $@ $^ $(WINLIBS)
 
 $(WINDIST)/drm_enc.exe: $(WINOBJ)/drm_enc.w.o $(WINDRM)
+	@mkdir -p $(WINDIST)
+	$(WINCC) -o $@ $^ $(WINLIBS)
+
+$(WINDIST)/nds_enc.exe: $(WINOBJ)/nds_enc.w.o $(WINNDS)
+	@mkdir -p $(WINDIST)
+	$(WINCC) -o $@ $^ $(WINLIBS)
+
+$(WINDIST)/nds_dec.exe: $(WINOBJ)/nds_dec.w.o $(WINNDS)
 	@mkdir -p $(WINDIST)
 	$(WINCC) -o $@ $^ $(WINLIBS)
 

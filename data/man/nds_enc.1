@@ -1,0 +1,46 @@
+.TH NDS_ENC 1 "December 2026" "SSTV Next" "Amateur radio"
+.SH NAME
+nds_enc \- encode a picture into an NDS-500 narrow digital SSTV WAV file
+.SH SYNOPSIS
+.B nds_enc
+.RB [ \-l
+.IR XR | R | F ]
+.RB [ \-c
+.IR call ]
+.RB [ \-n
+.IR name ]
+.RB [ \-p
+.IR blocks ]
+.RB [ \-s
+.IR rate ]
+.RB [ \-g
+.IR peak ]
+.I picture out.wav
+.SH DESCRIPTION
+.B nds_enc
+makes the audio of an NDS-500 transmission: a file sent within 500 Hz around 1500 Hz.
+The mode is experimental (draft 0.1), its signal may still change.
+The file is sent as it is and should be small, 2 to 5 kB; JPEG 2000 is recommended.
+JPEG, WebP, AVIF, PNG and UTF-8 text are accepted too.
+.SH OPTIONS
+.TP
+.BI \-l " level"
+Speed: XR (120 bit/s), R (244 bit/s, default) or F (495 bit/s).
+.TP
+.BI \-c " call"
+Callsign of the sender, up to 12 characters.
+.TP
+.BI \-n " name"
+File name to send, up to 16 bytes (default: the name of the file).
+.TP
+.BI \-p " blocks"
+Number of parity blocks: as many blocks may be lost. Default: one for every 8 data blocks.
+.TP
+.BI \-s " rate"
+Sample rate of the WAV file, default 48000.
+.TP
+.BI \-g " peak"
+Peak level, 0 to 1, default 0.8.
+.SH SEE ALSO
+.BR nds_dec (1),
+.BR sstv_next (1)

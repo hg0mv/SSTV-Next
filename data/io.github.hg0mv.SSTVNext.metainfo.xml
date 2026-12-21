@@ -49,6 +49,8 @@
     <binary>sstv_combine</binary>
     <binary>drm_dec</binary>
     <binary>drm_enc</binary>
+    <binary>nds_dec</binary>
+    <binary>nds_enc</binary>
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>

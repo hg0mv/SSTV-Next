@@ -8,7 +8,7 @@ What the package installs (`make install PREFIX=/usr`):
 
 | path | content |
 |------|---------|
-| `/usr/bin` | `sstv_next`, `sstv_dec`, `sstv_enc`, `sstv_combine`, `drm_dec`, `drm_enc` |
+| `/usr/bin` | `sstv_next`, `sstv_dec`, `sstv_enc`, `sstv_combine`, `drm_dec`, `drm_enc`, `nds_dec`, `nds_enc` |
 | `/usr/share/man/man1` | a man page for each program (`data/man`) |
 | `/usr/share/applications` | `io.github.hg0mv.SSTVNext.desktop` (menu entry) |
 | `/usr/share/metainfo` | `io.github.hg0mv.SSTVNext.metainfo.xml` (software centre entry) |

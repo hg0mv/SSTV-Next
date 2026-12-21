@@ -1,0 +1,25 @@
+.TH NDS_DEC 1 "December 2026" "SSTV Next" "Amateur radio"
+.SH NAME
+nds_dec \- decode NDS-500 narrow digital SSTV recordings
+.SH SYNOPSIS
+.B nds_dec
+.RB [ \-v ]
+.RB [ \-o
+.IR dir ]
+.I in.wav
+.RI [ more.wav ... ]
+.SH DESCRIPTION
+.B nds_dec
+receives NDS-500 transmissions (experimental, draft 0.1) from WAV recordings and saves
+the received files. Blocks missing from one recording are completed from the others given
+on the command line. The exit status is 0 if at least one file was received.
+.SH OPTIONS
+.TP
+.B \-v
+Print every block with its signal to noise ratio and frequency offset.
+.TP
+.BI \-o " dir"
+Output directory.
+.SH SEE ALSO
+.BR nds_enc (1),
+.BR sstv_next (1)

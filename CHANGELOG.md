@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2 (not released yet)
+
+### Added
+- **NDS-500, narrow digital SSTV in 500 Hz** (experimental, draft 0.1; `docs/narrow`):
+  modem and file layer in C, with the command line tools `nds_enc` and `nds_dec`. All three
+  levels (XR, R, F). Not in the main program yet, no repeat requests yet.
+
 ## 1.1.1 (2026-12-21)
 
 ### Changed

@@ -1,0 +1,69 @@
+/* nds_enc - command line NDS-500 encoder: file -> WAV */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include "nds.h"
+#include "wav.h"
+
+/* a .jp2 file is a JPEG 2000 codestream in boxes: the codestream alone is shorter */
+static int jp2_codestream(const uint8_t *d, long len, long *off, long *n)
+{
+	if (len < 12 || memcmp(d, "\0\0\0\x0CjP  ", 8)) return -1;
+	for (long p = 0; p + 8 <= len; ) {
+		uint32_t l = (uint32_t)d[p] << 24 | (uint32_t)d[p + 1] << 16 | (uint32_t)d[p + 2] << 8 | d[p + 3];
+		if (!l) l = (uint32_t)(len - p);
+		if (l < 8 || l > (uint32_t)(len - p)) return -1;
+		if (!memcmp(d + p + 4, "jp2c", 4)) { *off = p + 8; *n = l - 8; return 0; }
+		p += l;
+	}
+	return -1;
+}
+
+int main(int argc, char **argv)
+{
+	int level = NDS_R, m = -1, fs = 48000, opt = 1;
+	const char *call = "", *name = NULL;
+	double gain = 0.8;
+	while (opt + 1 < argc && argv[opt][0] == '-') {
+		const char *o = argv[opt], *v = argv[opt + 1];
+		if (!strcmp(o, "-l")) level = !strcmp(v, "XR") ? NDS_XR : !strcmp(v, "R") ? NDS_R : !strcmp(v, "F") ? NDS_F : -1;
+		else if (!strcmp(o, "-c")) call = v;
+		else if (!strcmp(o, "-n")) name = v;
+		else if (!strcmp(o, "-p")) m = atoi(v);
+		else if (!strcmp(o, "-s")) fs = atoi(v);
+		else if (!strcmp(o, "-g")) gain = atof(v);
+		else break;
+		opt += 2;
+	}
+	if (argc - opt != 2 || level < 0 || fs < 6000 || fs > 192000) {
+		fprintf(stderr, "usage: nds_enc [-l XR|R|F] [-c CALL] [-n name.j2k] [-p parity_blocks] [-s sample_rate]\n"
+		                "               [-g peak 0..1] picture.j2k out.wav\n");
+		return 1;
+	}
+	FILE *f = fopen(argv[opt], "rb");
+	if (!f) { perror(argv[opt]); return 1; }
+	static uint8_t buf[1 << 20];
+	long len = (long)fread(buf, 1, sizeof buf, f), off = 0;
+	fclose(f);
+	jp2_codestream(buf, len, &off, &len);
+	nds_file nf = { .type = nds_file_type(buf + off, (int)len), .data = buf + off, .len = (int)len, .utc = (uint32_t)time(NULL) };
+	if (!nf.type) { fprintf(stderr, "%s: not JPEG 2000, JPEG, WebP, AVIF, PNG or text\n", argv[opt]); return 1; }
+	if (!name) { name = strrchr(argv[opt], '/'); name = name ? name + 1 : argv[opt]; }
+	snprintf(nf.call, sizeof nf.call, "%s", call);
+	snprintf(nf.name, sizeof nf.name, "%s", name);
+	int nb; long n;
+	nds_block *b = nds_file_blocks(&nf, level, m, &nb);
+	if (!b) {
+		fprintf(stderr, "%s: %ld bytes do not fit (at most %d at this level)\n", argv[opt], len, 254 * nds_payload(level) - NDS_HEADER);
+		return 1;
+	}
+	float *x = nds_tx_render(b, nb, fs, &n);
+	if (!x) { fprintf(stderr, "out of memory\n"); return 1; }
+	fprintf(stderr, "%ld bytes, level %s, %d + %d blocks, %.0f s, file ID %04X\n",
+	        len, level == NDS_XR ? "XR" : level == NDS_R ? "R" : "F", b->bi.k, nb - b->bi.k, nb * NDS_BLOCK_S, b->bi.id);
+	for (long i = 0; i < n; i++) x[i] *= (float)gain;
+	int e = wav_write(argv[opt + 1], x, n, fs);
+	free(x); free(b);
+	return e ? 1 : 0;
+}

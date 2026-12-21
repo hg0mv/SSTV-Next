@@ -100,7 +100,7 @@ set with `SSTV_UI_FONT=/path/to/font.ttf`.
 
     make
 
-This builds six programs:
+This builds eight programs:
 
 | program     | purpose |
 |-------------|---------|
@@ -110,6 +110,8 @@ This builds six programs:
 | `sstv_enc`  | command line encoder: picture to WAV (for tests, with simulated errors) |
 | `drm_dec`   | digital (HamDRM) decoder: received files from a WAV recording |
 | `drm_enc`   | digital (HamDRM) encoder: file to WAV |
+| `nds_dec`   | NDS-500 (narrow digital, experimental) decoder: received files from a WAV recording |
+| `nds_enc`   | NDS-500 encoder: file to WAV |
 
 JPEG 2000 pictures (QSSTV sends these by default) are shown with the system `libopenjp2`
 library, loaded at run time (Ubuntu package `libopenjp2-7`, normally installed). Without it
@@ -427,6 +429,8 @@ standard, with a signal bit-identical to QSSTV's).
     ./drm_enc -r 2 pic.jpg drm.wav                    # with Reed-Solomon protection (pic.rs2)
     ./drm_dec -b bsr.txt drm.wav                      # repeat request for the missing segments
     ./drm_enc -F bsr.txt pic.jpg fix.wav              # answer to a repeat request
+    ./nds_enc -l R -c HG0MV pic.j2k nds.wav           # NDS-500, 500 Hz wide (docs/narrow)
+    ./nds_dec -v -o /tmp nds.wav
 
 ## Privacy
 

@@ -5,6 +5,9 @@
 /sstv_enc
 /drm_enc
 /drm_dec
+/nds_enc
+/nds_dec
+/nds_test
 /sstv_combine
 /win/obj/
 /win/dist/
