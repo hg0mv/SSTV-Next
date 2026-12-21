@@ -241,6 +241,14 @@ static atomic_int lvl_gain_cdb;                    /* level tone: TX level in 1/
 #define TUNE_S  10.0            /* s; Tune or Esc stops it earlier */
 static char tx_bsr_text[4096]; static int tx_bsr_len;
 static int fix_idx = -1, fix_n; static int fix_list[4096]; static char fix_from[10];
+/* NDS-500 transmissions we made: sent again they keep name and time, so that the blocks of
+   both fit together; repeat requests are answered with parity blocks not sent before */
+typedef struct { nds_file f; unsigned char *data; int id, level, next; } NdsSent;
+static NdsSent nds_sent[NSENT];
+static int nds_nsent;
+static int nds_fix_idx = -1, nds_fix_n;
+static nds_request nds_ask;
+static unsigned seen_ndsreq;
 static unsigned seen_bsr, seen_heard;
 static int tx_is_drm(void) { return tx_mode_i == NMODEIDS; }
 static int tx_is_nds(void) { return tx_mode_i == NMODEIDS + 1; }        /* NDS-500, narrow digital */
@@ -685,7 +693,7 @@ static void tx_session(void)
     tx_set_msg("TX: preparing...");
     int kind = tx_kind;
     int nds = tx_is_nds() && kind == 0;
-    int drm = !nds && (tx_is_drm() || kind != 0) && kind != 3 && kind != 4;
+    int drm = !nds && (tx_is_drm() || kind != 0) && kind < 3;
     const sstv_mode *m = tx_mode();
     char mname[32];
     double tune_hz = !tx_is_digital() && sstv_is_narrow(m) ? TUNE_HZ_NARROW : TUNE_HZ;
@@ -693,6 +701,8 @@ static void tx_session(void)
     else if (kind == 4) snprintf(mname, sizeof mname, "level tone %.0f Hz", tune_hz);
     else if (kind == 1) snprintf(mname, sizeof mname, "repeat request");
     else if (kind == 2) snprintf(mname, sizeof mname, "fix (%d segments)", fix_n);
+    else if (kind == 5) snprintf(mname, sizeof mname, "NDS-500 repeat request");
+    else if (kind == 6) snprintf(mname, sizeof mname, "NDS-500 fix (%d blocks)", nds_fix_n);
     else if (nds) snprintf(mname, sizeof mname, "NDS-500 %s", nds_level_name[cfg.nds_level]);
     else if (drm) snprintf(mname, sizeof mname, "DRM %c %d-QAM", "ABE"[cfg.drm_rob], 4 << (2 * cfg.drm_qam));
     else snprintf(mname, sizeof mname, "%s", m->name);
@@ -721,10 +731,42 @@ static void tx_session(void)
         time_t now = time(NULL); struct tm g; gmtime_r(&now, &g);
         char ts[16]; strftime(ts, sizeof ts, "%m%d%H%M%S", &g);
         snprintf(f.name, sizeof f.name, "%.10s.%.4s", ts, nds_type_ext(type));
+        for (int i = 0; i < NSENT && pic; i++) {      /* the same picture again: the same file */
+            NdsSent *o = &nds_sent[i];
+            if (o->data && o->level == cfg.nds_level && o->f.len == len && !strcmp(o->f.call, f.call) && !memcmp(o->data, pic, (size_t)len)) {
+                f = o->f; f.data = pic;
+            }
+        }
         nds_block *b = pic ? nds_file_blocks(&f, cfg.nds_level, -1, &nb) : NULL;
         if (b) x = nds_tx_render(b, nb, AUDIO_RATE, &n);
         if (x) for (long i = 0; i < n; i++) x[i] *= 0.5f;      /* the peaks as high as an analog picture: same drive */
+        if (x) {                                      /* remember it for repeat requests */
+            int i = 0;
+            while (i < NSENT && !(nds_sent[i].data && nds_sent[i].id == b->bi.id && nds_sent[i].level == cfg.nds_level)) i++;
+            if (i == NSENT) {
+                NdsSent *o = &nds_sent[nds_nsent++ % NSENT];
+                free(o->data);
+                o->data = pic; pic = NULL;
+                o->f = f; o->f.data = o->data;
+                o->id = b->bi.id; o->level = cfg.nds_level; o->next = nb;
+            }
+            nds_fix_idx = -1;                         /* the whole picture goes: requests are answered */
+        }
         free(b); free(pic);
+    } else if (kind == 5) {                       /* NDS-500: ask for more blocks */
+        nds_block b;
+        nds_request_build(&nds_ask, &b);
+        x = nds_tx_render(&b, 1, AUDIO_RATE, &n);
+        if (x) for (long i = 0; i < n; i++) x[i] *= 0.5f;
+    } else if (kind == 6) {                       /* NDS-500: fresh parity blocks for those who asked */
+        NdsSent *o = &nds_sent[nds_fix_idx];
+        int k = nds_data_blocks(o->f.len, o->level);
+        if (o->next + nds_fix_n > NDS_MAX_BLOCKS) o->next = k;       /* all used up: from the first one again */
+        if (nds_fix_n > NDS_MAX_BLOCKS - k) nds_fix_n = NDS_MAX_BLOCKS - k;
+        nds_block *b = nds_parity_blocks(&o->f, o->level, o->next - k, nds_fix_n);
+        if (b) x = nds_tx_render(b, nds_fix_n, AUDIO_RATE, &n);
+        if (x) { for (long i = 0; i < n; i++) x[i] *= 0.5f; o->next += nds_fix_n; }
+        free(b);
     } else if (kind == 1) {                       /* ask for the missing segments */
         drm_params p = tx_drm_params();
         tx_set_msg("TX: coding the repeat request...");
@@ -773,6 +815,7 @@ static void tx_session(void)
         }
     }
     image_free(img);
+    if (kind == 6) nds_fix_idx = -1;
     if (kind == 2) fix_idx = -1;                  /* answered */
     if (!x) { tx_set_msg("TX: cannot code the picture"); atomic_store(&tx_req, 0); atomic_store(&tx_state, 0); return; }
     x = clock_fix(x, &n);
@@ -1078,6 +1121,13 @@ static void draw_picture(void)
     end_buf();
 }
 
+/* the "Ask repeat" button of an incomplete NDS-500 picture is on the status line */
+static int nds_ask_shown(void)
+{
+    const live_status *s = &rx_st;
+    return s->nds_can_ask && !s->drm_sync && s->state != LIVE_RX && !s->mode && !view_img && !edit_mode && !tx_active();
+}
+
 /* "label value" pairs in one line */
 static int kv(int x, int y, const char *k, const char *v, col_t vc)
 {
@@ -1170,7 +1220,8 @@ static void draw_rx_status(void)
             if (s->nds_bad) { snprintf(v, sizeof v, "%d", s->nds_bad); x += kv(x, ty, "lost", v, c.yellow); }
             const char *w = s->nds_done ? "complete" : s->nds_sync ? "" : "incomplete";
             int ww = ui_text_w(F_SMALL, w);
-            if (x < LX + LPW - ww - 4) ui_text(F_SMALL, LX + LPW - ww - 4, ty, w, s->nds_done ? c.accent2 : c.muted);
+            if (nds_ask_shown()) button(LX + LPW - 112, y + 10, 112, 26, "Ask repeat", 1);
+            else if (x < LX + LPW - ww - 4) ui_text(F_SMALL, LX + LPW - ww - 4, ty, w, s->nds_done ? c.accent2 : c.muted);
         } else if (s->state == LIVE_RX || s->mode) {
             x += ui_text(F_BOLD, x, ty, s->mode->name, s->state == LIVE_RX ? c.accent2 : c.text) + 14;
             snprintf(v, sizeof v, "%d / %d", s->lines, H);           x += kv(x, ty, "lines", v, c.text);
@@ -1417,8 +1468,8 @@ static void draw_tx_panel(void)
         ui_text(F_BOLD, cx + 36, y + 167, "Send", RGB(255, 255, 255));
         ui_text(F_SMALL, cx + 76, y + 167, "F1", RGB(255, 230, 210));
     }
-    if (fix_idx >= 0 && !on) {
-        char b[32]; snprintf(b, sizeof b, "Fix %d", fix_n);
+    if ((fix_idx >= 0 || nds_fix_idx >= 0) && !on) {
+        char b[32]; snprintf(b, sizeof b, "Fix %d", nds_fix_idx >= 0 ? nds_fix_n : fix_n);
         button(cx + 130, y + 148, 80, 28, b, 1);
     } else if (on && cfg.cluster_spot && tx_kind != 3) {   /* own spot to the cluster: only on this click */
         long left = cfg.self_spot_last + SPOTPOST_GAP - (long)time(NULL);
@@ -3864,6 +3915,7 @@ static int right_click(int x, int y, int btn)
         else if (hit(x, y, cx + 78 + nw, TXP_Y + 104, 26, 28)) tpl_step(1);
         else if (hit(x, y, cx + cw - 64, TXP_Y + 104, 64, 28)) { edit_open(); return 1; }
         else if (hit(x, y, cx, TXP_Y + 146, 120, 32)) { tx_toggle(); return 1; }
+        else if (hit(x, y, cx + 130, TXP_Y + 148, 80, 28) && nds_fix_idx >= 0) { tx_kind = 6; tx_set_msg(""); atomic_store(&tx_req, 1); }
         else if (hit(x, y, cx + 130, TXP_Y + 148, 80, 28) && fix_idx >= 0) { tx_kind = 2; tx_set_msg(""); atomic_store(&tx_req, 1); }
         else if (hit(x, y, cx + 130, TXP_Y + 148, 80, 28)) { tx_scan(); tx_prepare(1); }
         return 2;
@@ -4240,6 +4292,13 @@ int main(int argc, char **argv)
                          (!view_img && rx_st.state != LIVE_RX && ngal > 0 && hit(bx, by, LX + LPW - 82, LY + lp_h() + 14, 82, 26)))) {
                     reply_prepare(reply_source()); draw();
                 }
+                else if (nds_ask_shown() && hit(bx, by, LX + LPW - 112, LY + lp_h() + 14, 112, 26)) {
+                    if (!cfg.call[0]) tx_set_msg("Set your callsign first (top right)");
+                    else if (live_nds_request(lv, &nds_ask)) {
+                        snprintf(nds_ask.from, sizeof nds_ask.from, "%.12s", cfg.call);
+                        tx_kind = 5; tx_set_msg(""); atomic_store(&tx_req, 1);
+                    }
+                }
                 else if (!view_img && !edit_mode && rx_st.drm_can_bsr && !tx_active() &&
                          hit(bx, by, LX + LPW - 112, LY + lp_h() + 14, 112, 26)) {
                     tx_bsr_len = live_bsr_request(lv, tx_bsr_text, sizeof tx_bsr_text);
@@ -4286,6 +4345,21 @@ int main(int argc, char **argv)
                 tx_render();                                         /* %C in the reply */
                 if (!covered && !edit_mode) { draw_log_bar(); draw_tx_panel(); }
             }
+        }
+        if (st.nds_req_new != seen_ndsreq) {      /* NDS-500: a station asks for more blocks */
+            seen_ndsreq = st.nds_req_new;
+            nds_request q; live_last_nds_request(lv, &q);
+            int idx = -1; char m[120];
+            for (int i = 0; i < NSENT; i++) if (nds_sent[i].data && nds_sent[i].id == q.id && nds_sent[i].level == q.level) idx = i;
+            if (q.type == NDS_Q_REPEAT && idx >= 0 && q.need > 0) {
+                int want = q.need + 1;               /* one more for safety */
+                if (nds_fix_idx != idx || want > nds_fix_n) nds_fix_n = want;       /* several stations: the largest number */
+                nds_fix_idx = idx;
+                snprintf(m, sizeof m, "%s needs %d more block%s - press Fix", q.from[0] ? q.from : "?", q.need, q.need == 1 ? "" : "s");
+            } else if (q.type == NDS_Q_REPEAT) snprintf(m, sizeof m, "Repeat request from %s for another station's picture", q.from[0] ? q.from : "?");
+            else snprintf(m, sizeof m, "%s has received %s", q.from[0] ? q.from : "?", idx >= 0 ? "your picture" : "a picture");
+            tx_set_msg(m);
+            if (!covered && !edit_mode) draw_tx_panel();
         }
         if (st.bsr_new != seen_bsr) {             /* a repeat request arrived */
             seen_bsr = st.bsr_new;

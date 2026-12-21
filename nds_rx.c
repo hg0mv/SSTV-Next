@@ -409,6 +409,12 @@ static void coll_try(nds_rx *r, nds_coll *f, const nds_bi *bi)
 	if (c == f->k && !nds_rs_solve(blk, idx, f->k, P, out) && !nds_header_parse(out, f->k * P, &nf)) {
 		f->done = 1;
 		if (r->on_file) r->on_file(r->user, &nf, bi);
+	} else if (c == f->k) {
+		/* good blocks that give a bad file: two files with the same ID (the ID does not cover
+		   the time in the header). Start again with the newest block. */
+		memset(f->got, 0, sizeof f->got);
+		f->got[bi->index] = 1;
+		f->have = 1;
 	}
 	free(out);
 }

@@ -203,6 +203,26 @@ int main(int argc, char **argv)
 		CHECK(!nds_rs_solve(bl, id, k, 16, out) && !memcmp(out, data, k * 16));
 	}
 
+	/* repeat request: lose 4 of 13 + 2 blocks, fresh parity completes the file */
+	{
+		uint8_t c3[3000];
+		for (int i = 0; i < 3000; i++) c3[i] = (uint8_t)(rnd() * 256);
+		nds_file q = { .type = NDS_T_J2K, .call = "HG0MV", .name = "a.j2k", .data = c3, .len = 3000, .utc = 5 };
+		int nb; nds_block *a3 = nds_file_blocks(&q, NDS_R, -1, &nb), *fx = nds_parity_blocks(&q, NDS_R, 2, 3), cb;
+		CHECK(a3 && fx && nb == 15 && fx[0].bi.index == 15 && fx[2].bi.index == 17 && fx[0].bi.id == a3[0].bi.id && fx[2].bi.n == 18);
+		CHECK(!nds_parity_blocks(&q, NDS_R, 240, 3));
+		uint8_t *bl[13], out[13 * 242]; int ix[13], m = 0;
+		for (int i = 4; i < 15; i++) { ix[m] = i; bl[m++] = a3[i].payload; }
+		for (int i = 0; i < 2; i++) { ix[m] = fx[i + 1].bi.index; bl[m++] = fx[i + 1].payload; }
+		nds_file g3;
+		CHECK(!nds_rs_solve(bl, ix, 13, 242, out) && !nds_header_parse(out, sizeof out, &g3) && !memcmp(g3.data, c3, 3000));
+		nds_request r1 = { NDS_Q_REPEAT, "OE1XYZ", "HG0MV", a3[0].bi.id, NDS_R, 2, { 0xF0, 0x7F } }, r2;
+		nds_request_build(&r1, &cb);
+		CHECK(!nds_request_parse(&cb, &r2) && !memcmp(&r1, &r2, sizeof r1));
+		CHECK(cb.payload[0] == 1 && !memcmp(cb.payload + 13, "HG0MV", 6) && cb.payload[28] == 2 && cb.payload[29] == 0xF0);
+		free(a3); free(fx);
+	}
+
 	/* the whole chain */
 	int lost2[] = { 0, 5 }, lost3[] = { 0, 5, 6 };
 	CHECK(roundtrip(NDS_R, 3000, 6, 48000, NULL, 0));

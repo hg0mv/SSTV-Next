@@ -8,7 +8,9 @@
   and automatic reception next to the other modes. The picture appears from the first blocks
   and sharpens as more arrive; lost blocks are filled in when the same picture is sent again.
   Command line tools: `nds_enc` and `nds_dec`. The receiver has an automatic notch against steady carriers. `nds_enc`
-  makes a JPEG 2000 picture of a chosen size (3 kB by default) from any picture. No repeat requests yet.
+  makes a JPEG 2000 picture of a chosen size (3 kB by default) from any picture.
+  *Ask repeat* sends a repeat request for the missing blocks; the sender's program shows *Fix*,
+  which sends that many new parity blocks (and one more).
 
 ## 1.1.1 (2026-12-21)
 

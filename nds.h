@@ -89,6 +89,22 @@ int  nds_header_parse(const uint8_t *h, int avail, nds_file *f);            /* c
 int  nds_file_id(const uint8_t *h);
 /* the blocks of a file (malloc'd), m < 0: default parity; NULL if it does not fit */
 nds_block *nds_file_blocks(const nds_file *f, int level, int m, int *count);
+/* count parity blocks from row r on (block index k + r): the answer to a repeat request.
+   f must be the same as in the first transmission, name and time too */
+nds_block *nds_parity_blocks(const nds_file *f, int level, int r, int count);
+int nds_data_blocks(int len, int level);                /* k for a content of len bytes */
+
+/* control block: a repeat request, or "file received" */
+enum { NDS_Q_REPEAT = 1, NDS_Q_RECEIVED = 2 };
+typedef struct {
+	int type;                    /* NDS_Q_... */
+	char from[13], to[13];       /* the station asking, the station asked */
+	int id, level;               /* the file and the level of its blocks */
+	int need;                    /* blocks still needed */
+	uint8_t have[32];            /* bitmap of the blocks received */
+} nds_request;
+void nds_request_build(const nds_request *q, nds_block *b);
+int  nds_request_parse(const nds_block *b, nds_request *q);                 /* 0 = good */
 
 /* radix-2 FFT, n a power of two; tw: n/2 factors from nds_fft_init */
 void nds_fft_init(float complex *tw, int n);

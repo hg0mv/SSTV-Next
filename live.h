@@ -10,6 +10,7 @@
 #include <stddef.h>
 #include "sstv.h"
 #include "image.h"
+#include "nds.h"
 
 typedef enum { LIVE_IDLE = 0, LIVE_RX = 1 } live_state;
 
@@ -37,6 +38,8 @@ typedef struct {
     int    nds_level;           /* 0 XR, 1 R, 2 F */
     int    nds_have, nds_k;     /* good blocks / blocks needed (0: nothing yet) */
     int    nds_done;            /* the file is complete */
+    int    nds_can_ask;         /* incomplete and quiet: a repeat request is possible */
+    unsigned nds_req_new;       /* counts control blocks received from other stations */
     int    nds_bad;             /* blocks lost in this transmission */
     char   nds_call[13];
     double nds_snr, nds_foff;
@@ -75,6 +78,10 @@ int   live_snapshot(live *l, unsigned *gen, image **img, live_status *st);
 int   live_take_saved(live *l, char *path, size_t n);
 /* text of a repeat request (bsr.bin) for the last incomplete digital picture; 0 if none */
 int   live_bsr_request(live *l, char *out, int max);
+/* NDS-500: the repeat request for the incomplete file (from is filled in by the caller); 0 if none */
+int   live_nds_request(live *l, nds_request *q);
+/* NDS-500: the last control block received */
+void  live_last_nds_request(live *l, nds_request *q);
 /* the last repeat request received from another station: transport id, segments, sender */
 int   live_last_bsr(live *l, unsigned *tid, int *list, int max, char *from, size_t fn);
 

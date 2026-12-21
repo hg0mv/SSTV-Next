@@ -85,6 +85,7 @@ struct live {
     int     drm_shown; long drm_shown_at;
     nds_rx  nds;
     int     nds_shown;       /* blocks in the preview shown */
+    nds_request nds_ask, nds_got;                    /* omx: ours for the file being received, the last one heard */
     int     nds_id;          /* file being received, -1 none */
     double  nds_hint_t;      /* last "sync found" message, s */
     char    nds_announced[13];
@@ -624,7 +625,7 @@ static void work_idle(live *l)
         }
     }
 
-    else if (l->nds.state != NDS_RX_SYNC && l->n - l->last_auto >= (long)(0.5 * l->fs)) {
+    else if (l->nds.state != NDS_RX_SYNC && l->nds.hint < 0.25 && l->n - l->last_auto >= (long)(0.5 * l->fs)) {
         /* no VIS (missed, faded, or tuned in late): recognise the mode from its sync pulses */
         l->last_auto = l->n;
         long from = l->n - (long)(15 * l->fs);
@@ -864,6 +865,11 @@ static void nds_done(void *user, const nds_file *f, const nds_bi *bi)
     snprintf(ddir, sizeof ddir, "%.250s/digital", dir);
     mkdir_p(ddir);
     nds_clean_call(f->call, call);
+    pthread_mutex_lock(&l->omx); snprintf(l->st.nds_call, sizeof l->st.nds_call, "%s", call); pthread_mutex_unlock(&l->omx);
+    if (call[0] && strcmp(call, l->nds_announced) && fskid_valid_call(call)) {     /* the header block came from the parity */
+        snprintf(l->nds_announced, sizeof l->nds_announced, "%s", call);
+        heard(l, call, 2);
+    }
     time_t now = lnow(l); struct tm g; gmtime_r(&now, &g);
     char ts[32]; strftime(ts, sizeof ts, "%Y%m%d_%H%M%SZ", &g);
     snprintf(raw, sizeof raw, "%s/%s_NDS_%04X.%s", ddir, ts, bi->id, nds_type_ext(f->type));
@@ -909,8 +915,24 @@ static nds_coll *nds_cur(live *l)
 static void nds_block_cb(void *user, const nds_bi *bi, const uint8_t *payload, int ok)
 {
     live *l = user;
-    (void)payload;
-    if (bi->level == NDS_CTRL) return;             /* repeat requests: not yet */
+    if (bi->level == NDS_CTRL) {
+        nds_block b; nds_request q; char m[120], from[13], to[13];
+        if (!ok) return;
+        b.bi = *bi;
+        memcpy(b.payload, payload, sizeof b.payload < 119 ? sizeof b.payload : 119);
+        if (nds_request_parse(&b, &q)) return;
+        nds_clean_call(q.from, from); nds_clean_call(q.to, to);
+        snprintf(q.from, sizeof q.from, "%s", from); snprintf(q.to, sizeof q.to, "%s", to);
+        pthread_mutex_lock(&l->omx); l->nds_got = q; l->st.nds_req_new++; pthread_mutex_unlock(&l->omx);
+        if (q.type == NDS_Q_REPEAT) snprintf(m, sizeof m, "NDS-500: %s asks %s for %d more block%s", from[0] ? from : "?", to[0] ? to : "the sender", q.need, q.need == 1 ? "" : "s");
+        else snprintf(m, sizeof m, "NDS-500: %s has received the picture", from[0] ? from : "?");
+        set_msg(l, m);
+        return;
+    }
+    pthread_mutex_lock(&l->omx);
+    int guess = l->st.state == LIVE_RX && l->st.vis == -1 && !l->force;
+    pthread_mutex_unlock(&l->omx);
+    if (guess) { finish_rx(l, 1); rs_drop(l, 1); }     /* an analog "picture" from sync pulses alone: it was this signal */
     nds_coll *f = nds_cur(l);
     nds_file head; uint8_t *d = NULL;
     int n = f ? nds_rx_prefix(f, &head, &d) : 0;
@@ -923,6 +945,7 @@ static void nds_block_cb(void *user, const nds_bi *bi, const uint8_t *payload, i
     if (fresh) st->nds_bad = 0;
     l->nds_id = bi->id;
     st->nds_sync = 1;
+    if (st->state != LIVE_RX) st->mode = NULL;     /* the status line is ours now, picture or not */
     st->nds_level = bi->level;
     st->nds_k = bi->k;
     st->nds_have = !f ? 0 : f->have > f->k ? f->k : f->have;
@@ -930,6 +953,14 @@ static void nds_block_cb(void *user, const nds_bi *bi, const uint8_t *payload, i
     st->nds_snr = l->nds.snr; st->nds_foff = l->nds.foff;
     if (!ok) st->nds_bad++;
     if (call[0]) snprintf(st->nds_call, sizeof st->nds_call, "%s", call);
+    if (f) {                                       /* keep a repeat request ready */
+        nds_request *q = &l->nds_ask;
+        memset(q, 0, sizeof *q);
+        q->type = NDS_Q_REPEAT; q->id = bi->id; q->level = bi->level;
+        q->need = f->have < f->k ? f->k - f->have : 0;
+        for (int i = 0; i < NDS_MAX_BLOCKS; i++) if (f->got[i]) q->have[i / 8] |= (uint8_t)(1 << (i % 8));
+        snprintf(q->to, sizeof q->to, "%s", st->nds_call);
+    }
     live_status cur = *st;
     pthread_mutex_unlock(&l->omx);
     if (fresh && !(f && f->done)) {
@@ -957,10 +988,11 @@ static void nds_status(live *l)
     pthread_mutex_lock(&l->omx);
     live_status *st = &l->st;
     if (st->nds_sync && !sync) { st->nds_sync = 0; end = 1; miss = st->nds_done ? 0 : st->nds_k - st->nds_have; }
+    st->nds_can_ask = !sync && st->nds_have > 0 && !st->nds_done && l->nds_ask.need > 0;
     pthread_mutex_unlock(&l->omx);
     if (end && miss > 0) {
         char m[120];
-        snprintf(m, sizeof m, "NDS-500 ended - %d more block%s needed; the same picture sent again completes it", miss, miss > 1 ? "s" : "");
+        snprintf(m, sizeof m, "NDS-500: %d more block%s needed - Ask repeat sends a request", miss, miss > 1 ? "s" : "");
         set_msg(l, m);
     }
     /* the first block takes 8 s: say early that something is coming */
@@ -1148,6 +1180,19 @@ int live_take_saved(live *l, char *path, size_t n)
     if (l->sv_tail < l->sv_head) { snprintf(path, n, "%s", l->saved[l->sv_tail % NSAVED]); l->sv_tail++; r = 1; }
     pthread_mutex_unlock(&l->omx);
     return r;
+}
+
+int live_nds_request(live *l, nds_request *q)
+{
+    pthread_mutex_lock(&l->omx);
+    int r = l->st.nds_can_ask;
+    *q = l->nds_ask;
+    pthread_mutex_unlock(&l->omx);
+    return r;
+}
+void live_last_nds_request(live *l, nds_request *q)
+{
+    pthread_mutex_lock(&l->omx); *q = l->nds_got; pthread_mutex_unlock(&l->omx);
 }
 
 int live_bsr_request(live *l, char *out, int max)

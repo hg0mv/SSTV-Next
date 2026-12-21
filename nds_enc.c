@@ -2,7 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
+#include <sys/stat.h>
 #include "nds.h"
 #include "wav.h"
 #include "imgio.h"
@@ -73,7 +73,9 @@ int main(int argc, char **argv)
 		}
 	}
 	jp2_codestream(buf, len, &off, &len);
-	nds_file nf = { .type = nds_file_type(buf + off, (int)len), .data = buf + off, .len = (int)len, .utc = (uint32_t)time(NULL) };
+	nds_file nf = { .type = nds_file_type(buf + off, (int)len), .data = buf + off, .len = (int)len, .utc = 0 };
+	struct stat sb;                  /* the time of the file: sent again it must be the same, the ID does not cover it */
+	if (!stat(argv[opt], &sb)) nf.utc = (uint32_t)sb.st_mtime;
 	if (!nf.type) { fprintf(stderr, "%s: not JPEG 2000, JPEG, WebP, AVIF, PNG or text\n", argv[opt]); return 1; }
 	if (!name) { name = strrchr(argv[opt], '/'); name = name ? name + 1 : argv[opt]; }
 	snprintf(nf.call, sizeof nf.call, "%s", call);

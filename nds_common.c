@@ -304,28 +304,82 @@ int nds_header_parse(const uint8_t *h, int avail, nds_file *f)
 
 int nds_file_id(const uint8_t *h) { return (int)nds_crc16(h + 6, 35); }
 
-nds_block *nds_file_blocks(const nds_file *f, int level, int m, int *count)
+int nds_data_blocks(int len, int level)
 {
-	if (level < NDS_XR || level > NDS_F || f->len < 1) return NULL;
 	int P = nds_payload(level);
-	if (f->len > 254 * P - NDS_HEADER) return NULL;
-	int k = (f->len + NDS_HEADER + P - 1) / P;
-	if (m < 0) m = (k + 7) / 8;
-	if (k + m > NDS_MAX_BLOCKS) m = NDS_MAX_BLOCKS - k;
+	return (len + NDS_HEADER + P - 1) / P;
+}
+
+/* blocks first .. first + count - 1; n: "blocks sent" field, the index after the last one */
+static nds_block *make_blocks(const nds_file *f, int level, int first, int count)
+{
+	int P = nds_payload(level), k = nds_data_blocks(f->len, level);
 	uint8_t *d = calloc(k, P);
-	nds_block *b = calloc(k + m, sizeof *b);
+	nds_block *b = calloc(count, sizeof *b);
 	if (!d || !b) { free(d); free(b); return NULL; }
 	nds_header_build(f, d);
 	memcpy(d + NDS_HEADER, f->data, f->len);
 	int id = nds_file_id(d);
-	for (int i = 0; i < k + m; i++) {
-		b[i].bi = (nds_bi){ level, id, i, k, k + m };
-		if (i < k) memcpy(b[i].payload, d + (size_t)i * P, P);
-		else nds_rs_parity(d, k, P, i - k, b[i].payload);
+	for (int i = 0; i < count; i++) {
+		int x = first + i;
+		b[i].bi = (nds_bi){ level, id, x, k, first + count };
+		if (x < k) memcpy(b[i].payload, d + (size_t)x * P, P);
+		else nds_rs_parity(d, k, P, x - k, b[i].payload);
 	}
 	free(d);
-	*count = k + m;
 	return b;
+}
+
+static int fits(const nds_file *f, int level)
+{
+	return level >= NDS_XR && level <= NDS_F && f->len >= 1 && f->len <= 254 * nds_payload(level) - NDS_HEADER;
+}
+
+nds_block *nds_file_blocks(const nds_file *f, int level, int m, int *count)
+{
+	if (!fits(f, level)) return NULL;
+	int k = nds_data_blocks(f->len, level);
+	if (m < 0) m = (k + 7) / 8;
+	if (k + m > NDS_MAX_BLOCKS) m = NDS_MAX_BLOCKS - k;
+	*count = k + m;
+	return make_blocks(f, level, 0, k + m);
+}
+
+nds_block *nds_parity_blocks(const nds_file *f, int level, int r, int count)
+{
+	if (!fits(f, level) || r < 0 || count < 1) return NULL;
+	int k = nds_data_blocks(f->len, level);
+	return k + r + count > NDS_MAX_BLOCKS ? NULL : make_blocks(f, level, k + r, count);
+}
+
+/* ---- control blocks ---- */
+void nds_request_build(const nds_request *q, nds_block *b)
+{
+	memset(b, 0, sizeof *b);
+	b->bi = (nds_bi){ NDS_CTRL, q->id, 0, 1, 1 };
+	uint8_t *p = b->payload;
+	p[0] = q->type;
+	memcpy(p + 1, q->from, strnlen(q->from, 12));
+	memcpy(p + 13, q->to, strnlen(q->to, 12));
+	p[25] = q->id >> 8; p[26] = q->id;
+	p[27] = q->level;
+	p[28] = q->need;
+	memcpy(p + 29, q->have, 32);
+}
+
+int nds_request_parse(const nds_block *b, nds_request *q)
+{
+	const uint8_t *p = b->payload;
+	memset(q, 0, sizeof *q);
+	q->type = p[0];
+	memcpy(q->from, p + 1, 12);
+	memcpy(q->to, p + 13, 12);
+	q->id = p[25] << 8 | p[26];
+	q->level = p[27];
+	q->need = p[28];
+	memcpy(q->have, p + 29, 32);
+	return b->bi.level != NDS_CTRL || q->id != b->bi.id || q->level > NDS_F ||
+	       (q->type != NDS_Q_REPEAT && q->type != NDS_Q_RECEIVED) ? -1 : 0;
 }
 
 /* ---- FFT ---- */
