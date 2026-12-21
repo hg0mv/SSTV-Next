@@ -429,7 +429,7 @@ standard, with a signal bit-identical to QSSTV's).
     ./drm_enc -r 2 pic.jpg drm.wav                    # with Reed-Solomon protection (pic.rs2)
     ./drm_dec -b bsr.txt drm.wav                      # repeat request for the missing segments
     ./drm_enc -F bsr.txt pic.jpg fix.wav              # answer to a repeat request
-    ./nds_enc -l R -c HG0MV pic.j2k nds.wav           # NDS-500, 500 Hz wide (docs/narrow)
+    ./nds_enc -l R -c HG0MV -b 3000 pic.jpg nds.wav   # NDS-500, 500 Hz wide (docs/narrow)
     ./nds_dec -v -o /tmp nds.wav
 
 ## Privacy
@@ -496,8 +496,10 @@ Tune button sends 2100 Hz in a narrow mode, so nothing leaves the 500 Hz.
 | `drm_tx.c` / `drm_rx.c` | digital transmitter (OFDM) / receiver (sync, channel estimation, decoding) |
 | `mot.c` | picture transfer in packets (MOT objects, segments, BSR) |
 | `rsfile.c` | Reed-Solomon protected files (.rs1-.rs4): encoder, error-correcting decoder |
+| `nds_common.c`, `nds_tx.c` / `nds_rx.c` | NDS-500 narrow digital mode: coding and file layer, transmitter / receiver |
+| `nds_pic.c` | pictures of a chosen file size for NDS-500 |
 | `fskid.c` | FSK ID (callsign after the picture): decoder and encoder |
-| `jp2.c` | JPEG 2000 loading with the system OpenJPEG library |
+| `jp2.c` | JPEG 2000 loading and saving with the system OpenJPEG library |
 | `audio.c`, `rig.c`, `adif.c` | sound card, rigctld, ADIF log (from DigiPan Next) |
 | `config.c` | settings (`~/.config/sstvnext/config`) |
 | `ftp.c` | background FTP / FTPS upload of received pictures |

@@ -15,13 +15,18 @@ nds_enc \- encode a picture into an NDS-500 narrow digital SSTV WAV file
 .IR rate ]
 .RB [ \-g
 .IR peak ]
+.RB [ \-b
+.IR bytes ]
+.RB [ \-z
+.IR width x height ]
 .I picture out.wav
 .SH DESCRIPTION
 .B nds_enc
 makes the audio of an NDS-500 transmission: a file sent within 500 Hz around 1500 Hz.
 The mode is experimental (draft 0.1), its signal may still change.
-The file is sent as it is and should be small, 2 to 5 kB; JPEG 2000 is recommended.
-JPEG, WebP, AVIF, PNG and UTF-8 text are accepted too.
+A file of up to 5000 bytes (JPEG 2000, JPEG, WebP, AVIF, PNG or UTF-8 text) is sent as it is.
+A larger picture is first made into a JPEG 2000 file of at most 3000 bytes within 320x256
+pixels, or into a JPEG when the OpenJPEG library is missing.
 .SH OPTIONS
 .TP
 .BI \-l " level"
@@ -41,6 +46,12 @@ Sample rate of the WAV file, default 48000.
 .TP
 .BI \-g " peak"
 Peak level, 0 to 1, default 0.8.
+.TP
+.BI \-b " bytes"
+Make a picture of at most this many bytes; 2000 to 5000 is useful.
+.TP
+.BI \-z " width" x height
+Largest picture size in pixels, default 320x256. The proportions are kept.
 .SH SEE ALSO
 .BR nds_dec (1),
 .BR sstv_next (1)

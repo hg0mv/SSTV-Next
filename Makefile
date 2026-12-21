@@ -42,8 +42,8 @@ drm_enc: drm_enc.o $(DRM) wav.o
 drm_dec: drm_dec.o $(DRM) wav.o
 	$(CC) $(BASEFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $^ $(LDLIBS)
 
-nds_enc: nds_enc.o $(NDS) wav.o
-	$(CC) $(BASEFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $^ $(LDLIBS)
+nds_enc: nds_enc.o nds_pic.o $(NDS) wav.o image.o imgio.o jp2.o
+	$(CC) $(BASEFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $^ -ldl $(LDLIBS)
 
 nds_dec: nds_dec.o $(NDS) wav.o
 	$(CC) $(BASEFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $^ $(LDLIBS)
@@ -143,7 +143,7 @@ $(WINDIST)/drm_enc.exe: $(WINOBJ)/drm_enc.w.o $(WINDRM)
 	@mkdir -p $(WINDIST)
 	$(WINCC) -o $@ $^ $(WINLIBS)
 
-$(WINDIST)/nds_enc.exe: $(WINOBJ)/nds_enc.w.o $(WINNDS)
+$(WINDIST)/nds_enc.exe: $(WINOBJ)/nds_enc.w.o $(WINNDS) $(addprefix $(WINOBJ)/,nds_pic.w.o image.w.o imgio.w.o jp2.w.o)
 	@mkdir -p $(WINDIST)
 	$(WINCC) -o $@ $^ $(WINLIBS)
 

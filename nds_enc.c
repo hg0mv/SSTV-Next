@@ -5,6 +5,11 @@
 #include <time.h>
 #include "nds.h"
 #include "wav.h"
+#include "imgio.h"
+#include "jp2.h"
+#include "nds_pic.h"
+
+#define SMALL 5000               /* a file up to this size is sent as it is, unless -b is given */
 
 /* a .jp2 file is a JPEG 2000 codestream in boxes: the codestream alone is shorter */
 static int jp2_codestream(const uint8_t *d, long len, long *off, long *n)
@@ -22,7 +27,7 @@ static int jp2_codestream(const uint8_t *d, long len, long *off, long *n)
 
 int main(int argc, char **argv)
 {
-	int level = NDS_R, m = -1, fs = 48000, opt = 1;
+	int level = NDS_R, m = -1, fs = 48000, opt = 1, bytes = 0, pw = 320, ph = 256;
 	const char *call = "", *name = NULL;
 	double gain = 0.8;
 	while (opt + 1 < argc && argv[opt][0] == '-') {
@@ -33,25 +38,52 @@ int main(int argc, char **argv)
 		else if (!strcmp(o, "-p")) m = atoi(v);
 		else if (!strcmp(o, "-s")) fs = atoi(v);
 		else if (!strcmp(o, "-g")) gain = atof(v);
+		else if (!strcmp(o, "-b")) { if ((bytes = atoi(v)) < 300) level = -1; }
+		else if (!strcmp(o, "-z")) { if (sscanf(v, "%dx%d", &pw, &ph) != 2 || pw < 16 || ph < 16 || pw > 4000 || ph > 4000) level = -1; }
 		else break;
 		opt += 2;
 	}
 	if (argc - opt != 2 || level < 0 || fs < 6000 || fs > 192000) {
 		fprintf(stderr, "usage: nds_enc [-l XR|R|F] [-c CALL] [-n name.j2k] [-p parity_blocks] [-s sample_rate]\n"
-		                "               [-g peak 0..1] picture.j2k out.wav\n");
+		                "               [-g peak 0..1] [-b bytes] [-z 320x256] picture out.wav\n");
 		return 1;
 	}
 	FILE *f = fopen(argv[opt], "rb");
 	if (!f) { perror(argv[opt]); return 1; }
 	static uint8_t buf[1 << 20];
+	int made = 0;                    /* a new picture: the name gets its ending */
 	long len = (long)fread(buf, 1, sizeof buf, f), off = 0;
 	fclose(f);
+	/* a large file, or a size asked for: make a small picture of it */
+	if (bytes || len > SMALL) {
+		int pl = 0, type, w = 0, h = 0, small = bytes ? bytes : 3000;
+		image *img = img_load(argv[opt]);
+		if (!img) img = jp2_load(argv[opt]);
+		unsigned char *p = img ? nds_picture(img, pw, ph, small, &pl, &type, &w, &h) : NULL;
+		image_free(img);
+		if (p) {
+			fprintf(stderr, "picture made smaller: %s %dx%d, %d bytes\n", type == NDS_T_J2K ? "JPEG 2000" : "JPEG", w, h, pl);
+			memcpy(buf, p, pl);
+			len = pl;
+			made = 1;
+			free(p);
+		} else if (bytes) {
+			fprintf(stderr, "%s: cannot make a picture of %d bytes of it\n", argv[opt], bytes);
+			return 1;
+		}
+	}
 	jp2_codestream(buf, len, &off, &len);
 	nds_file nf = { .type = nds_file_type(buf + off, (int)len), .data = buf + off, .len = (int)len, .utc = (uint32_t)time(NULL) };
 	if (!nf.type) { fprintf(stderr, "%s: not JPEG 2000, JPEG, WebP, AVIF, PNG or text\n", argv[opt]); return 1; }
 	if (!name) { name = strrchr(argv[opt], '/'); name = name ? name + 1 : argv[opt]; }
 	snprintf(nf.call, sizeof nf.call, "%s", call);
-	snprintf(nf.name, sizeof nf.name, "%s", name);
+	const char *dot = strrchr(name, '.');
+	if (made) {
+		int stem = dot && dot != name ? (int)(dot - name) : (int)strlen(name);
+		if (stem > 12) stem = 12;
+		while (stem > 0 && ((unsigned char)name[stem] & 0xC0) == 0x80) stem--;      /* no half UTF-8 letter */
+		snprintf(nf.name, sizeof nf.name, "%.*s.%s", stem, name, nds_type_ext(nf.type));
+	} else snprintf(nf.name, sizeof nf.name, "%s", name);
 	int nb; long n;
 	nds_block *b = nds_file_blocks(&nf, level, m, &nb);
 	if (!b) {

@@ -1,7 +1,7 @@
-/* jp2.c - JPEG 2000 decoding through the system OpenJPEG library
+/* jp2.c - JPEG 2000 decoding and encoding through the system OpenJPEG library
  *
  * libopenjp2 is loaded at run time (dlopen), so it is not a build
- * dependency; without it JPEG 2000 pictures are only saved, not shown.
+ * dependency; without it JPEG 2000 pictures are only saved, not shown, and not made.
  * Only the small, stable part of the OpenJPEG 2.x API is used.
  */
 #include <dlfcn.h>
@@ -25,7 +25,32 @@ typedef struct {
 	uint32_t icclen;
 } opj_img;
 
+typedef struct { uint32_t dx, dy, w, h, x0, y0, prec, bpp, sgnd; } opj_cmptparm;
+
+/* opj_cparameters_t up to the last member used; the same in every 2.x since 2.1 */
+typedef struct {
+	int tile_size_on, cp_tx0, cp_ty0, cp_tdx, cp_tdy;
+	int cp_disto_alloc, cp_fixed_alloc, cp_fixed_quality;
+	int *cp_matrice;
+	char *cp_comment;
+	int csty, prog_order;
+	struct { uint32_t a[8]; int prg[2]; char order[5]; uint32_t tile; int32_t t[4]; uint32_t b[20]; } poc[32];
+	uint32_t numpocs;
+	int numlayers;
+	float rates[100], distoratio[100];
+	int numresolution, cblockw, cblockh, mode, irreversible, roi_compno, roi_shift, res_spec;
+	int prcw[33], prch[33];
+	char infile[4096], outfile[4096];
+	int index_on;
+	char index[4096];
+	int offset_x0, offset_y0, sub_dx, sub_dy, decod_format, cod_format;
+	int jpwl[2 + 16 * 2 + 16 * 3 + 4 + 16 * 2];
+	int cp_cinema, max_comp_size, cp_rsiz;
+	char tp_on, tp_flag, mct;
+} opj_cparams;
+
 static void *lib;
+static int enc_ok;                       /* the encoder functions were found too */
 static int tried;
 static void *(*p_stream_file)(const char *, size_t, int);
 static void  (*p_stream_destroy)(void *);
@@ -37,6 +62,18 @@ static int   (*p_decode)(void *, void *, opj_img *);
 static int   (*p_end)(void *, void *);
 static void  (*p_destroy_codec)(void *);
 static void  (*p_image_destroy)(opj_img *);
+static opj_img *(*p_image_create)(uint32_t, opj_cmptparm *, int);
+static void *(*p_create_compress)(int);
+static void  (*p_default_enc)(void *);
+static int   (*p_setup_enc)(void *, void *, opj_img *);
+static int   (*p_start)(void *, opj_img *, void *);
+static int   (*p_encode)(void *, void *);
+static int   (*p_end_enc)(void *, void *);
+static void *(*p_stream_create)(size_t, int);
+static void  (*p_set_write)(void *, size_t (*)(void *, size_t, void *));
+static void  (*p_set_skip)(void *, int64_t (*)(int64_t, void *));
+static void  (*p_set_seek)(void *, int (*)(int64_t, void *));
+static void  (*p_set_user)(void *, void *, void (*)(void *));
 
 static int load(void)
 {
@@ -60,6 +97,20 @@ static int load(void)
 	SYM(p_end, "opj_end_decompress");
 	SYM(p_destroy_codec, "opj_destroy_codec");
 	SYM(p_image_destroy, "opj_image_destroy");
+#define ESYM(v, n) if (!(*(void **)&v = dlsym(lib, n))) return 1;      /* can still decode */
+	ESYM(p_image_create, "opj_image_create");
+	ESYM(p_create_compress, "opj_create_compress");
+	ESYM(p_default_enc, "opj_set_default_encoder_parameters");
+	ESYM(p_setup_enc, "opj_setup_encoder");
+	ESYM(p_start, "opj_start_compress");
+	ESYM(p_encode, "opj_encode");
+	ESYM(p_end_enc, "opj_end_compress");
+	ESYM(p_stream_create, "opj_stream_create");
+	ESYM(p_set_write, "opj_stream_set_write_function");
+	ESYM(p_set_skip, "opj_stream_set_skip_function");
+	ESYM(p_set_seek, "opj_stream_set_seek_function");
+	ESYM(p_set_user, "opj_stream_set_user_data");
+	enc_ok = 1;
 	return 1;
 }
 
@@ -120,4 +171,119 @@ image *jp2_load(const char *path)
 	p_stream_destroy(st);
 	free(params);
 	return out;
+}
+
+/* ---- encoding ---- */
+typedef struct { unsigned char *b; size_t len, cap, pos; int bad; } mem;
+
+static int mem_room(mem *m, size_t end)
+{
+	if (end > m->cap) {
+		size_t c = end * 2 + 4096;
+		unsigned char *b = realloc(m->b, c);
+		if (!b) { m->bad = 1; return 0; }
+		memset(b + m->cap, 0, c - m->cap);
+		m->b = b; m->cap = c;
+	}
+	if (end > m->len) m->len = end;
+	return 1;
+}
+static size_t mem_write(void *d, size_t n, void *u)
+{
+	mem *m = u;
+	if (!mem_room(m, m->pos + n)) return (size_t)-1;
+	memcpy(m->b + m->pos, d, n);
+	m->pos += n;
+	return n;
+}
+static int64_t mem_skip(int64_t n, void *u)
+{
+	mem *m = u;
+	if (n < 0 || !mem_room(m, m->pos + (size_t)n)) return -1;
+	m->pos += (size_t)n;
+	return n;
+}
+static int mem_seek(int64_t p, void *u)
+{
+	mem *m = u;
+	if (p < 0 || !mem_room(m, (size_t)p)) return 0;
+	m->pos = (size_t)p;
+	return 1;
+}
+
+/* the comment "Created by OpenJPEG ..." is 1 % of a 3 kB picture: out of the main header */
+static size_t strip_comment(unsigned char *b, size_t n)
+{
+	size_t p = 2;
+	while (p + 4 <= n && b[p] == 0xff && b[p + 1] != 0x90) {         /* up to the first tile part */
+		size_t l = 2 + ((size_t)b[p + 2] << 8 | b[p + 3]);
+		if (p + l > n) break;
+		if (b[p + 1] == 0x64) { memmove(b + p, b + p + l, n - p - l); n -= l; }
+		else p += l;
+	}
+	return n;
+}
+
+static unsigned char *encode_once(const image *img, double bytes, size_t *len)
+{
+	opj_cmptparm cp[3];
+	memset(cp, 0, sizeof cp);
+	for (int c = 0; c < 3; c++) {
+		cp[c].dx = cp[c].dy = 1;
+		cp[c].w = (uint32_t)img->w; cp[c].h = (uint32_t)img->h;
+		cp[c].prec = cp[c].bpp = 8;
+	}
+	opj_cparams *par = calloc(1, 1 << 16);   /* the library fills its own, longer structure */
+	opj_img *im = p_image_create(3, cp, 1);
+	void *codec = p_create_compress(0), *st = p_stream_create(1 << 16, 0);
+	mem m = {0};
+	int ok = 0;
+	if (par && im && codec && st) {
+		im->x1 = (uint32_t)img->w; im->y1 = (uint32_t)img->h;
+		size_t n = (size_t)img->w * img->h;
+		for (size_t i = 0; i < n; i++)
+			for (int c = 0; c < 3; c++) im->comps[c].data[i] = img->px[i * 3 + c];
+		p_default_enc(par);
+		par->cp_disto_alloc = 1;
+		par->irreversible = 1;           /* 9-7 wavelet */
+		par->mct = 1;                    /* RGB -> YCbCr */
+		par->numlayers = 1;
+		par->rates[0] = (float)(3.0 * n / bytes);
+		int s = img->w < img->h ? img->w : img->h;
+		while (par->numresolution > 1 && s >> (par->numresolution - 1) < 2) par->numresolution--;
+		p_set_write(st, mem_write);
+		p_set_skip(st, mem_skip);
+		p_set_seek(st, mem_seek);
+		p_set_user(st, &m, NULL);
+		ok = p_setup_enc(codec, par, im) && p_start(codec, im, st) && p_encode(codec, st) && p_end_enc(codec, st);
+	}
+	if (st) p_stream_destroy(st);
+	if (codec) p_destroy_codec(codec);
+	if (im) p_image_destroy(im);
+	free(par);
+	if (!ok || m.bad || m.len < 4) { free(m.b); return NULL; }
+	*len = strip_comment(m.b, m.len);
+	return m.b;
+}
+
+unsigned char *jp2_encode(const image *img, int max_bytes, int *len)
+{
+	if (!load() || !enc_ok || max_bytes < 200 || img->w < 1 || img->h < 1) return NULL;
+	/* the rate control of the library is close, not exact: search the target that fills the limit */
+	double lo = max_bytes * 0.5, hi = max_bytes + 200.0;
+	unsigned char *best = NULL;
+	size_t bl = 0;
+	for (int i = 0; i < 10; i++) {
+		double t = i ? (lo + hi) / 2 : max_bytes;
+		size_t n = 0;
+		unsigned char *b = encode_once(img, t, &n);
+		if (!b) break;
+		if (n <= (size_t)max_bytes) {
+			lo = t;
+			if (n > bl) { free(best); best = b; bl = n; b = NULL; }
+		} else hi = t;
+		free(b);
+	}
+	*len = (int)bl;
+	return best;
 }

@@ -5,7 +5,8 @@
 ### Added
 - **NDS-500, narrow digital SSTV in 500 Hz** (experimental, draft 0.1; `docs/narrow`):
   modem and file layer in C, with the command line tools `nds_enc` and `nds_dec`. All three
-  levels (XR, R, F), with an automatic notch against steady carriers. Not in the main program yet, no repeat requests yet.
+  levels (XR, R, F), with an automatic notch against steady carriers. `nds_enc`
+  makes a JPEG 2000 picture of a chosen size (3 kB by default) from any picture. Not in the main program yet, no repeat requests yet.
 
 ## 1.1.1 (2026-12-21)
 
