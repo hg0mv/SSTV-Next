@@ -23,6 +23,7 @@
   less than about 50 s apart: each one started the waiting again. Only a whole picture (or a
   digital signal) now gets the 45 s *F1: send* offer, and a later fragment does not extend
   it; after a fragment alone the scanner goes on after 6 s of quiet.
+- **Messages in the TRANSMIT panel were printed over the folder name** and neither could be read.
 
 ## 1.1.1 (2026-12-21)
 
