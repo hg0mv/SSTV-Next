@@ -1136,8 +1136,10 @@ static int kv(int x, int y, const char *k, const char *v, col_t vc)
     return w + 16;
 }
 
+static int reply_shown;      /* the Reply button is on the live status line (Ask repeat has the same place) */
 static void draw_rx_status(void)
 {
+    reply_shown = 0;
     int y = LY + lp_h() + 4;
     begin_buf(LX, y, LPW, 36);
     fill(LX, y, LPW, 36, c.bg);
@@ -1233,7 +1235,7 @@ static void draw_rx_status(void)
                 x += kv(x, ty, isnan(own) ? "slant" : "clock", v, c.text);
             }
             snprintf(v, sizeof v, "%+.0f Hz", s->offset);              x += kv(x, ty, "offset", v, fabs(s->offset) > 50 ? c.yellow : c.text);
-            if (s->state != LIVE_RX && ngal > 0 && !tx_active() && x < LX + LPW - 86) button(LX + LPW - 82, y + 10, 82, 26, "Reply", 0);
+            if (s->state != LIVE_RX && ngal > 0 && !tx_active() && x < LX + LPW - 86) { button(LX + LPW - 82, y + 10, 82, 26, "Reply", 0); reply_shown = 1; }
             else if (s->state != LIVE_RX && x < LX + LPW - ui_text_w(F_SMALL, "last picture") - 4) ui_text(F_SMALL, LX + LPW - ui_text_w(F_SMALL, "last picture") - 4, ty, "last picture", c.muted);
         } else {
             int na = !audio_ok();
@@ -4289,7 +4291,7 @@ int main(int argc, char **argv)
                 else if (hit(bx, by, 800, 43, 90, 32)) { cfg.nr = !cfg.nr; live_set_nr(lv, cfg.nr); config_save(); draw(); }
                 else if (view_img && hit(bx, by, LX + LPW - 80, LY + lp_h() + 8, 80, 28)) { close_view(); draw(); }
                 else if (!edit_mode && !tx_active() && ((view_img && hit(bx, by, LX + LPW - 170, LY + lp_h() + 8, 82, 28)) ||
-                         (!view_img && rx_st.state != LIVE_RX && ngal > 0 && hit(bx, by, LX + LPW - 82, LY + lp_h() + 14, 82, 26)))) {
+                         (!view_img && reply_shown && rx_st.state != LIVE_RX && ngal > 0 && hit(bx, by, LX + LPW - 82, LY + lp_h() + 14, 82, 26)))) {
                     reply_prepare(reply_source()); draw();
                 }
                 else if (nds_ask_shown() && hit(bx, by, LX + LPW - 112, LY + lp_h() + 14, 112, 26)) {
@@ -4445,7 +4447,7 @@ int main(int argc, char **argv)
         if (ticks % 5 == 0) {
             if (!audio_menu && !scan_menu && !mode_menu && !gal_menu && !rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg) { draw_log_bar(); draw_status_bar(); }
             int txnow = tx_active();
-            if ((txnow || was_tx) && !audio_menu && !scan_menu && !mode_menu && !gal_menu && !rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg && !edit_mode) { draw_tx_panel(); if (txnow != was_tx) draw_rx_msg(); }
+            if ((txnow || was_tx) && !audio_menu && !scan_menu && !mode_menu && !gal_menu && !rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg && !edit_mode) { draw_tx_panel(); if (txnow != was_tx) { draw_rx_status(); draw_rx_msg(); } }
             was_tx = txnow;
             flush_ui();
         }

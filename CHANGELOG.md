@@ -12,6 +12,10 @@
   *Ask repeat* sends a repeat request for the missing blocks; the sender's program shows *Fix*,
   which sends that many new parity blocks (and one more).
 
+### Fixed
+- **Ask repeat of a digital (HamDRM) picture opened a reply** when RECEIVED had pictures: the
+  hidden *Reply* button in the same place took the click.
+
 ## 1.1.1 (2026-12-21)
 
 ### Changed
