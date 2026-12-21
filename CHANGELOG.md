@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.2 (not released yet)
+
+### Fixed
+- **Ask repeat of a digital (HamDRM) picture opened a reply** when RECEIVED had pictures: the
+  hidden *Reply* button in the same place took the click.
+
 ## 1.1.1 (2026-12-21)
 
 ### Changed
