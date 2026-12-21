@@ -18,6 +18,15 @@ void nds_lfsr(uint8_t *bits, int n, unsigned s)
 	}
 }
 
+/* Without it constant data (control blocks, padding) gives a constant code word, that is steady
+   carriers instead of a noise-like signal, and such blocks are lost even with strong signals */
+void nds_scramble(uint8_t *info, int ni)
+{
+	uint8_t w[NDS_MAX_INFO];
+	nds_lfsr(w, ni, 0x1A7);
+	for (int i = 0; i < ni; i++) info[i] ^= w[i];
+}
+
 unsigned nds_crc16(const uint8_t *d, int n)
 {
 	unsigned c = 0xFFFF;

@@ -372,6 +372,7 @@ static int decode_data(const float *llr, int level, uint8_t *payload)
 	int P = nds_payload(level), ni = nds_info_bits(level);
 	uint8_t bits[NDS_MAX_INFO];
 	nds_viterbi(llr, ni, bits);
+	nds_scramble(bits, ni);
 	memset(payload, 0, P);
 	for (int i = 0; i < 8 * P; i++) payload[i / 8] |= bits[i] << (7 - i % 8);
 	uint32_t crc = 0;

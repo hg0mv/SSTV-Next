@@ -1,4 +1,4 @@
-/* nds.h - NDS-500, narrow digital SSTV in 500 Hz (experimental, draft 0.1)
+/* nds.h - NDS-500, narrow digital SSTV in 500 Hz (experimental, draft 0.2)
  *
  * 11 OFDM carriers around 1500 Hz, 30 ms symbols, self-contained blocks of
  * 7.92 s (sync + Block Info + data), K=7 convolutional code, and a Cauchy
@@ -66,6 +66,7 @@ int nds_info_bits(int level);                           /* information bits, wit
 
 /* coding */
 void     nds_lfsr(uint8_t *bits, int n, unsigned seed);
+void     nds_scramble(uint8_t *info, int ni);            /* information bits of a block; the same call undoes it */
 unsigned nds_crc16(const uint8_t *d, int n);
 uint32_t nds_crc32(const uint8_t *d, int n);
 void     nds_conv_encode(const uint8_t *in, int nin, uint8_t *out);         /* 2 (nin + 6) bits */

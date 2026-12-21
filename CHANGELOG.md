@@ -3,7 +3,7 @@
 ## 1.2 (not released yet)
 
 ### Added
-- **NDS-500, narrow digital SSTV in 500 Hz** (experimental, draft 0.1; `docs/narrow`):
+- **NDS-500, narrow digital SSTV in 500 Hz** (experimental, draft 0.2; `docs/narrow`):
   new transmit mode *NDS-500 (test)* in the mode menu (level XR, R or F, picture of 2 to 5 kB)
   and automatic reception next to the other modes. The picture appears from the first blocks
   and sharpens as more arrive; lost blocks are filled in when the same picture is sent again.

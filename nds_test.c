@@ -120,6 +120,38 @@ static int bits_eq(unsigned seed, const char *want)
 	return 1;
 }
 
+/* blocks of constant bytes and a repeat request, which is mostly zeros, must get through too */
+static nds_block want[10]; static int want_ok;
+static void on_const(void *u, const nds_bi *bi, const uint8_t *p, int ok)
+{
+	(void)u;
+	if (ok && bi->index < 10 && !memcmp(p, want[bi->index].payload, nds_payload(bi->level))) want_ok++;
+}
+static int constant_blocks(int level, double snr)
+{
+	static const uint8_t v[3] = { 0x00, 0xFF, 0x55 };
+	int nb = 3;
+	memset(want, 0, sizeof want);
+	if (level == NDS_CTRL) {
+		nds_request q = { NDS_Q_REPEAT, "OE1XYZ", "HG0MV", 0x4E44, NDS_R, 3, { 0xF8, 0x7F } };
+		nds_request_build(&q, &want[0]);
+		nb = 1;
+	} else for (int i = 0; i < nb; i++) {
+		want[i].bi = (nds_bi){ level, 0x4E44, i, 200, nb };
+		memset(want[i].payload, v[i], NDS_MAX_PAYLOAD);
+	}
+	long n; float *x = nds_tx_render(want, nb, NDS_FS, &n);
+	double sg = 0.47 * M_SQRT1_2 * sqrt(pow(10, -snr / 10) * 4000 / 2500);
+	for (long i = 0; i < n; i++) x[i] = (float)((x[i] + sg * gauss()) * 0.3);
+	nds_rx *r = malloc(sizeof *r);
+	nds_rx_init(r, NDS_FS, NULL, on_const, NULL);
+	want_ok = 0;
+	nds_rx_process(r, x, (int)n);
+	nds_rx_flush(r);
+	nds_rx_free(r); free(r); free(x);
+	return want_ok == nb;
+}
+
 static uint8_t got[8192]; static int got_len, got_files; static char got_call[13];
 static void on_file(void *u, const nds_file *f, const nds_bi *bi)
 {
@@ -160,6 +192,7 @@ int main(int argc, char **argv)
 	/* the table of test vectors in the specification */
 	CHECK(bits_eq(0x1D5, "101010111001011100101110"));
 	CHECK(bits_eq(0x0F3, "110011110101001100010000"));
+	CHECK(bits_eq(0x1A7, "111001011100101110010111"));
 	CHECK(nds_crc16((const uint8_t *)"123456789", 9) == 0x29B1);
 	CHECK(nds_crc32((const uint8_t *)"123456789", 9) == 0xCBF43926u);
 	CHECK(nds_rs_coef(0, 0) == 0xFD && nds_rs_coef(0, 1) == 0x7E && nds_rs_coef(1, 0) == 0x7E);
@@ -222,6 +255,11 @@ int main(int argc, char **argv)
 		CHECK(cb.payload[0] == 1 && !memcmp(cb.payload + 13, "HG0MV", 6) && cb.payload[28] == 2 && cb.payload[29] == 0xF0);
 		free(a3); free(fx);
 	}
+
+	CHECK(constant_blocks(NDS_XR, 0));
+	CHECK(constant_blocks(NDS_R, 3));
+	CHECK(constant_blocks(NDS_F, 10));
+	CHECK(constant_blocks(NDS_CTRL, -3));
 
 	/* the whole chain */
 	int lost2[] = { 0, 5 }, lost3[] = { 0, 5, 6 };

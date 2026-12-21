@@ -64,6 +64,7 @@ static void block_cells(const nds_grid *g, const nds_block *b, float complex cel
 	for (int i = 0; i < 8 * P; i++) info[i] = b->payload[i / 8] >> (7 - i % 8) & 1;
 	uint32_t crc = nds_crc32(b->payload, P);
 	for (int i = 0; i < 32; i++) info[8 * P + i] = crc >> (31 - i) & 1;
+	nds_scramble(info, ni);
 	nds_conv_encode(info, ni, dc);
 	interleave(dc, NDS_DATA_CELLS * bpc, dt);
 

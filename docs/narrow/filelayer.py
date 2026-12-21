@@ -90,6 +90,7 @@ if __name__ == "__main__":
     print("Cauchy RS: every pattern of up to m lost blocks recovered (k,m) in (7,1)(13,2)(13,3)(27,4)(40,10)")
     print("LFSR sync seed 0x1D5, first 24 bits:", "".join(map(str, lfsr(24, 0x1D5))))
     print("LFSR pilot seed 0x0F3, first 24 bits:", "".join(map(str, lfsr(24, 0x0F3))))
+    print("LFSR scrambler seed 0x1A7 (draft 0.2), first 24 bits:", "".join(map(str, lfsr(24, 0x1A7))))
     print("CRC-16 of '123456789': %04X" % crc16(b"123456789"))
     print("CRC-32 of '123456789': %08X" % crc32(b"123456789"))
     print("coef(0,0)=%02X coef(0,1)=%02X coef(1,0)=%02X" % (coef(0, 0), coef(0, 1), coef(1, 0)))
