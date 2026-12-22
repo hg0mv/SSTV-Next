@@ -190,7 +190,7 @@ Windows release, OpenJPEG `openjp2.dll` with `vcruntime140.dll`) are copied from
   down). Buttons with a small corner mark do more on a right click. The round
   button left of *Support* switches to a light theme.
 - **Keys**: **Esc** stops a transmission or closes a picture view, but never closes the
-  program; **Ctrl+Q** quits (or the window's close button). Ctrl+V pastes into the text
+  program; **Ctrl+Q** and the window's close button ask before quitting. Ctrl+V pastes into the text
   field being edited.
 - **Reception** is automatic. The mode comes from the VIS code; if the VIS was missed
   (weak signal, QSB, switched on in the middle of a picture), from the timing of the sync

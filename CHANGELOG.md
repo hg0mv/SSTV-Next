@@ -2,6 +2,10 @@
 
 ## 1.1.2 (not released yet)
 
+### Added
+- **Quit question**: the window's close button (Alt+F4) and Ctrl+Q ask *Quit SSTV Next?* first,
+  so that a stray click cannot end a reception or a transmission. Enter quits, Esc cancels.
+
 ### Fixed
 - **Ask repeat of a digital (HamDRM) picture opened a reply** when RECEIVED had pictures: the
   hidden *Reply* button in the same place took the click.
