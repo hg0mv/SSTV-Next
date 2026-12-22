@@ -888,6 +888,8 @@ static void tx_shutdown(void)
     pthread_join(tx_thread, NULL);
     rig_shutdown();                                       /* PTT off, rigctld stopped */
 }
+static void draw(void);
+static int quit_dlg = 0;                           /* "Quit SSTV Next?" is on screen */
 static void on_signal(int sig) { (void)sig; quit_sig = 1; }
 #ifdef _WIN32
 static void win_setup_home(void)
@@ -2827,6 +2829,34 @@ static void log_dlg_key(KeySym ks)
     else if (ks == XK_Next) log_dlg_select(LROWS);
 }
 
+/* ------------------------------------------------------------- quit question */
+/* asked for the window's close button and Ctrl+Q, so that a stray click cannot end
+ * a reception or a transmission; signals quit without it */
+#define QUIT_W 420
+#define QUIT_H 150
+static void quit_origin(int *x, int *y) { *x = (width - QUIT_W) / 2; *y = (height - QUIT_H) / 2; }
+static void draw_quit_dialog(void)
+{
+    if (!quit_dlg) return;
+    int x, y; quit_origin(&x, &y);
+    ui_dim(0, 0, width, height, 0.55);
+    dialog_frame(x, y, QUIT_W, QUIT_H, "Quit SSTV Next?", "Enter: quit    Esc: cancel");
+    const char *w = tx_active() ? "Transmitting - it will be cut off." :
+                    rx_st.state == LIVE_RX || rx_st.drm_sync || rx_st.nds_sync ? "Receiving - the picture will be lost." : "";
+    ui_text_fit(F_REG, x + 20, y + 72, w, c.yellow, QUIT_W - 40);
+    button(x + QUIT_W - 230, y + QUIT_H - 46, 100, 30, "Quit", 1);
+    button(x + QUIT_W - 120, y + QUIT_H - 46, 100, 30, "Cancel", 0);
+}
+/* a click while the question is shown; 1 = quit */
+static int quit_dlg_click(int bx, int by, int btn)
+{
+    int x, y; quit_origin(&x, &y);
+    if (btn != 1) return 0;
+    if (hit(bx, by, x + QUIT_W - 230, y + QUIT_H - 46, 100, 30)) return 1;
+    if (hit(bx, by, x + QUIT_W - 120, y + QUIT_H - 46, 100, 30)) { quit_dlg = 0; draw(); }
+    return 0;
+}
+
 /* ------------------------------------------------------------- whole window */
 /* Audio menu: two columns, Input (RX) on the left with the channel row under it,
  * Output (TX) on the right ("Same as input" first). */
@@ -3297,12 +3327,14 @@ static void draw(void)
     draw_log_dialog();
     draw_ftp_dialog();
     draw_lvl_dialog();
+    draw_quit_dialog();
     ui_present(0, 0, width, height);
     flush_ui();
 }
 /* redraw only the open dialog (inside its rounded edge, so nothing is blended twice) */
 static void redraw_dialog(void)
 {
+    if (quit_dlg) { draw(); return; }
     if (!(rig_dlg || log_dlg || ftp_dlg || lvl_dlg) || dlg_w <= 0) { draw(); return; }
     dlg_partial = 1;
     ui_clip(dlg_x + 5, dlg_y + 5, dlg_w - 10, dlg_h - 10);
@@ -4157,13 +4189,19 @@ int main(int argc, char **argv)
         while (XPending(dpy)) {
             XEvent e; XNextEvent(dpy, &e);
             if (e.type == Expose) { if (e.xexpose.count == 0) draw(); }
-            else if (e.type == ClientMessage) { if ((Atom)e.xclient.data.l[0] == wm_delete) quit = 1; }
+            else if (e.type == ClientMessage) { if ((Atom)e.xclient.data.l[0] == wm_delete && !quit_dlg) { quit_dlg = 1; draw(); } }
             else if (e.type == ConfigureNotify) {
                 if (e.xconfigure.width != width || e.xconfigure.height != height) { width = e.xconfigure.width; height = e.xconfigure.height; ui_resize(width, height); draw(); }
             }
             else if (e.type == KeyPress) {
                 char kb[16]; KeySym ks = NoSymbol;
                 int kl = XLookupString(&e.xkey, kb, (int)sizeof kb, &ks, NULL);
+                if (quit_dlg) {
+                    if (ks == XK_Return || ks == XK_KP_Enter) quit = 1;
+                    else if (ks == XK_Escape) { quit_dlg = 0; draw(); }
+                    continue;
+                }
+                if ((ks == XK_q || ks == XK_Q) && (e.xkey.state & ControlMask)) { quit_dlg = 1; draw(); continue; }   /* Ctrl+Q, not a bare q */
                 if ((ks == XK_v || ks == XK_V) && (e.xkey.state & ControlMask)) { if (paste_target()) paste_request(0); continue; }   /* Ctrl+V into the text field */
                 if (rig_dlg) { rig_dlg_key(ks, kb, kl); if (rig_dlg) redraw_dialog(); else draw(); continue; }
                 if (log_dlg) { log_dlg_key(ks); if (log_dlg) redraw_dialog(); else draw(); continue; }
@@ -4174,15 +4212,15 @@ int main(int argc, char **argv)
                 if (mode_menu || gal_menu) { mode_menu = gal_menu = 0; draw(); continue; }   /* any key closes the menu */
                 int txon = tx_active();
                 /* Esc stops a transmission or closes the picture view; it never closes the program
-                   (a stray key must not end a running reception) - the window's X button does */
+                   (a stray key must not end a running reception) - the window's X button and Ctrl+Q ask first */
                 if (ks == XK_Escape) { if (txon) { atomic_store(&tx_abort, 1); draw(); } else if (view_img) { close_view(); draw(); } }
                 else if (ks == XK_F1) { tx_toggle(); draw(); }
                 else if (ks == XK_F2 && !txon) { reply_prepare(reply_source()); draw(); }
                 else if (!txon && ks == XK_Left && tx_nfiles) { tx_idx = (tx_idx + tx_nfiles - 1) % tx_nfiles; tx_prepare(1); draw_tx_panel(); }
                 else if (!txon && ks == XK_Right && tx_nfiles) { tx_idx = (tx_idx + 1) % tx_nfiles; tx_prepare(1); draw_tx_panel(); }
                 else if (!txon && ks == XK_F3) { if (cam_mode == 1) cam_snap(); else cam_live(cfg.cam); draw_tx_panel(); }
-                else if (!txon && (ks == XK_q || ks == XK_Q) && (e.xkey.state & ControlMask)) quit = 1;   /* Ctrl+Q, not a bare q */
             }
+            else if (quit_dlg && (e.type == ButtonRelease || e.type == MotionNotify)) continue;
             else if (e.type == MotionNotify) {
                 while (XCheckTypedWindowEvent(dpy, win, MotionNotify, &e)) {}      /* only the newest position */
                 if (lvl_dlg) { lvl_motion(e.xmotion.x, e.xmotion.y); redraw_dialog(); }
@@ -4195,6 +4233,7 @@ int main(int argc, char **argv)
 #endif
             else if (e.type == ButtonPress) {
                 int bx = e.xbutton.x, by = e.xbutton.y, btn = (int)e.xbutton.button;
+                if (quit_dlg) { if (quit_dlg_click(bx, by, btn)) quit = 1; continue; }
                 if (btn == 2 && paste_target()) { paste_request(1); continue; }   /* middle click: the X selection into the focused field */
                 if (rig_dlg) { rig_dlg_click(bx, by, btn); if (rig_dlg) redraw_dialog(); else draw(); continue; }
                 if (log_dlg) { log_dlg_click(bx, by, btn); if (log_dlg) redraw_dialog(); else draw(); continue; }
@@ -4318,7 +4357,7 @@ int main(int argc, char **argv)
             last_rep.valid = 1; last_rep.snr = st.snr; last_rep.offset = st.offset;
             last_rep.ppm = isnan(own_clock()) ? st.clock_ppm : st.clock_ppm - own_clock();
             last_rep.syncs = st.syncs; last_rep.lines = st.lines_total; last_rep.call[0] = 0;
-            if (!view_img) { tx_render(); if (!(rig_dlg || log_dlg || ftp_dlg || lvl_dlg || audio_menu || scan_menu || mode_menu || gal_menu) && !edit_mode) draw_tx_panel(); }   /* %S %O %K %Q in the reply */
+            if (!view_img) { tx_render(); if (!(rig_dlg || log_dlg || ftp_dlg || lvl_dlg || quit_dlg || audio_menu || scan_menu || mode_menu || gal_menu) && !edit_mode) draw_tx_panel(); }   /* %S %O %K %Q in the reply */
         }
         int stchg = memcmp(&st, &rx_st, sizeof st) != 0;
         int drmchg = st.drm_sync != rx_st.drm_sync || strcmp(st.drm_call, rx_st.drm_call) || strcmp(st.drm_info, rx_st.drm_info) ||
@@ -4328,8 +4367,8 @@ int main(int argc, char **argv)
         else if (st.drm_sync) snprintf(last_mode_name, sizeof last_mode_name, "DRM");
         else if (st.nds_sync) snprintf(last_mode_name, sizeof last_mode_name, "NDS-500 %s", nds_level_name[st.nds_level % 3]);
         if (newpic) { image_free(rx_img); rx_img = ni; }
-        int covered = rig_dlg || log_dlg || ftp_dlg || lvl_dlg || audio_menu || scan_menu || mode_menu || gal_menu;     /* a dialog or menu lies over the panels */
-        if (scan_tick(&st) && !rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg) { draw_scan_button(); draw_rx_msg(); if (scan_menu) draw_scan_menu(); if (mode_menu) { draw_mode_menu(); flush_ui(); } if (gal_menu) { draw_gal_menu(); flush_ui(); } }
+        int covered = rig_dlg || log_dlg || ftp_dlg || lvl_dlg || quit_dlg || audio_menu || scan_menu || mode_menu || gal_menu;     /* a dialog or menu lies over the panels */
+        if (scan_tick(&st) && !rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg && !quit_dlg) { draw_scan_button(); draw_rx_msg(); if (scan_menu) draw_scan_menu(); if (mode_menu) { draw_mode_menu(); flush_ui(); } if (gal_menu) { draw_gal_menu(); flush_ui(); } }
         if (started && view_img) { close_view(); if (!covered) draw(); }
         else if (!covered) {
             if ((newpic || drmchg) && !view_img && !edit_mode) draw_picture();
@@ -4376,7 +4415,7 @@ int main(int argc, char **argv)
             tx_set_msg(m);
             if (!covered && !edit_mode) draw_tx_panel();
         }
-        if (wav_pick_poll() | wav_poll()) { if (!(rig_dlg || log_dlg || ftp_dlg || lvl_dlg || audio_menu || scan_menu || mode_menu || gal_menu)) draw(); }
+        if (wav_pick_poll() | wav_poll()) { if (!(rig_dlg || log_dlg || ftp_dlg || lvl_dlg || quit_dlg || audio_menu || scan_menu || mode_menu || gal_menu)) draw(); }
         char saved[300]; int got = 0;
         while (live_take_saved(lv, saved, sizeof saved)) {
             gal_add(saved, 1); gal_scroll = 0; got = 1;
@@ -4416,7 +4455,7 @@ int main(int argc, char **argv)
         {   /* %T in the template: new minute, new preview */
             static int last_min = -1;
             time_t now = time(NULL); int mn = (int)(now / 60);
-            if (mn != last_min) { if (last_min >= 0 && !drag) { tx_render(); if (!rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg && !audio_menu && !scan_menu && !mode_menu && !gal_menu) { if (edit_mode) draw_editor_canvas(); else draw_tx_panel(); } } last_min = mn; }
+            if (mn != last_min) { if (last_min >= 0 && !drag) { tx_render(); if (!rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg && !quit_dlg && !audio_menu && !scan_menu && !mode_menu && !gal_menu) { if (edit_mode) draw_editor_canvas(); else draw_tx_panel(); } } last_min = mn; }
         }
         if (cam_poll() && !covered && !edit_mode) { draw_tx_panel(); flush_ui(); }   /* webcam picture */
         if (lvl_tick() || (lvl_dlg && lvl_mode && ticks % 5 == 0)) redraw_dialog();   /* TX level wizard */
@@ -4439,15 +4478,15 @@ int main(int argc, char **argv)
         {   /* the tuning panel and waterfall: one step per waterfall row (40, 80 or 160 ms),
                so the speed setting takes effect (the rest of the screen every 200 ms) */
             static const int every[3] = { 4, 2, 1 };
-            if (ticks % every[cfg.wf_speed] == 0 && !audio_menu && !scan_menu && !mode_menu && !gal_menu && !rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg) {
+            if (ticks % every[cfg.wf_speed] == 0 && !audio_menu && !scan_menu && !mode_menu && !gal_menu && !rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg && !quit_dlg) {
                 update_spectrum(); draw_tuning();
                 flush_ui();
             }
         }
         if (ticks % 5 == 0) {
-            if (!audio_menu && !scan_menu && !mode_menu && !gal_menu && !rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg) { draw_log_bar(); draw_status_bar(); }
+            if (!audio_menu && !scan_menu && !mode_menu && !gal_menu && !rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg && !quit_dlg) { draw_log_bar(); draw_status_bar(); }
             int txnow = tx_active();
-            if ((txnow || was_tx) && !audio_menu && !scan_menu && !mode_menu && !gal_menu && !rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg && !edit_mode) { draw_tx_panel(); if (txnow != was_tx) { draw_rx_status(); draw_rx_msg(); } }
+            if ((txnow || was_tx) && !audio_menu && !scan_menu && !mode_menu && !gal_menu && !rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg && !quit_dlg && !edit_mode) { draw_tx_panel(); if (txnow != was_tx) { draw_rx_status(); draw_rx_msg(); } }
             was_tx = txnow;
             flush_ui();
         }

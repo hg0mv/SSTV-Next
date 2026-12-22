@@ -3,6 +3,8 @@
 ## 1.2 (not released yet)
 
 ### Added
+- **Quit question**: the window's close button (Alt+F4) and Ctrl+Q ask *Quit SSTV Next?* first,
+  so that a stray click cannot end a reception or a transmission. Enter quits, Esc cancels.
 - **NDS-500, narrow digital SSTV in 500 Hz** (experimental, draft 0.2; `docs/narrow`):
   new transmit mode *NDS-500 (test)* in the mode menu (level XR, R or F, picture of 2 to 5 kB)
   and automatic reception next to the other modes. The picture appears from the first blocks
