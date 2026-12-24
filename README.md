@@ -10,7 +10,7 @@ The radio control (rigctld), sound card handling and ADIF log come from
 
 **Status:** 1.1.1 (released 2026-12-21). Tested with recordings and
 simulated channels; on-air reports are welcome.
-This is the test version 1.2-test1 with the experimental NDS-500 mode: see
+This is the test version 1.2-test2 with the experimental NDS-500 mode: see
 [docs/narrow/TESTING.md](docs/narrow/TESTING.md).
 
 ![Main window](sstv_next_main_window.png)

@@ -1,9 +1,18 @@
-# Testing NDS-500 with SSTV Next 1.2-test1
+# Testing NDS-500 with SSTV Next 1.2-test2
 
 NDS-500 is an experimental digital picture mode in 500 Hz. This test version has it built in.
 It has been tested on simulated channels only: your test may be the first one on the air.
 **The signal may still change**, so both stations need the same test version.
 All other modes work as in 1.1.1.
+
+**New in test2** (the NDS-500 signal is the same as in test1, the two work together):
+
+- The TX mode follows the received picture, also *NDS-500*. Switch: *Auto: same as received*
+  at the bottom of the Mode list (on by default).
+- Right click on an analog picture being received: *Stop and discard*.
+- Scan: after a fragment or a false start it goes on after 6 s of quiet.
+- The program asks before quitting.
+- Messages in the TRANSMIT panel no longer overprint the folder name or the settings.
 
 ## Before you transmit
 
