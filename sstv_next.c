@@ -71,7 +71,8 @@
 #define TX_LIMIT_EXTRA 20       /* s: automatic stop beyond the mode's length */
 
 typedef struct { col_t bg, panel, panel2, grid, text, muted, green, cyan, blue, yellow, red, black, accent, accent2, tx, inset, hi,
-                 border, menu, menuline, hdr0, hdr1, btn0, btn1, title, callbg, calltext, warnbg, supbg, suptext; } Palette;
+                 border, menu, menuline, hdr0, hdr1, btn0, btn1, title, callbg, calltext, warnbg, supbg, suptext,
+                 ctrl, on_accent, on_tx, on_red; } Palette;   /* control outline; text on a filled accent */
 static Display *dpy;
 static Window win;
 static GC gc;
@@ -318,20 +319,24 @@ static void init_palette(void)
         c.btn0 = RGB(246, 248, 250); c.btn1 = RGB(231, 235, 240); c.title = RGB(36, 41, 47);
         c.callbg = RGB(218, 251, 225); c.calltext = RGB(26, 127, 55); c.warnbg = RGB(255, 244, 205);
         c.supbg = RGB(255, 235, 241); c.suptext = RGB(191, 57, 98);
+        c.ctrl = c.grid; c.on_accent = c.on_tx = c.on_red = RGB(255, 255, 255);
         return;
     }
-    /* dark theme: deep blue-grey surfaces, blue accent for controls, teal for receive, orange/red for transmit */
-    c.bg = RGB(13, 17, 23);     c.panel = RGB(22, 27, 34);   c.panel2 = RGB(33, 39, 48);
-    c.grid = RGB(48, 56, 68);   c.text = RGB(230, 237, 243); c.muted = RGB(178, 187, 197);
-    c.green = RGB(86, 211, 100); c.cyan = RGB(88, 166, 255); c.blue = RGB(31, 111, 235);
-    c.yellow = RGB(242, 204, 96); c.red = RGB(248, 81, 73);  c.black = RGB(1, 4, 9);
-    c.accent = RGB(47, 129, 247); c.accent2 = RGB(45, 212, 191); c.tx = RGB(240, 136, 62);
-    c.inset = RGB(10, 13, 18);  c.hi = RGB(52, 61, 74);
-    c.border = RGB(38, 45, 55); c.menu = RGB(28, 33, 41); c.menuline = RGB(60, 70, 84);
-    c.hdr0 = RGB(26, 32, 41); c.hdr1 = RGB(17, 21, 28);
-    c.btn0 = RGB(41, 48, 59); c.btn1 = RGB(31, 37, 46); c.title = RGB(201, 209, 217);
+    /* dark theme: three blue-grey surface levels; blue = controls, teal = receive, orange = transmit only.
+     * Text is at least 5:1 and control outlines 3:1 against the card. */
+    c.bg = RGB(11, 15, 20);     c.panel = RGB(18, 24, 33);    c.panel2 = RGB(32, 42, 55);
+    c.grid = RGB(46, 59, 77);   c.text = RGB(232, 238, 245);  c.muted = RGB(175, 188, 203);
+    c.green = RGB(95, 211, 141); c.cyan = RGB(106, 171, 255); c.blue = RGB(31, 78, 133);
+    c.yellow = RGB(242, 196, 90); c.red = RGB(255, 122, 122); c.black = RGB(1, 4, 9);
+    c.accent = RGB(106, 171, 255); c.accent2 = RGB(61, 214, 192); c.tx = RGB(255, 159, 90);
+    c.inset = RGB(8, 11, 16);   c.hi = RGB(44, 56, 71);
+    c.border = RGB(38, 50, 65); c.menu = RGB(24, 32, 43);     c.menuline = RGB(56, 70, 88);
+    c.hdr0 = c.hdr1 = RGB(18, 24, 33);
+    c.btn0 = c.btn1 = RGB(32, 42, 55); c.title = RGB(232, 238, 245);
     c.callbg = RGB(18, 52, 32); c.calltext = RGB(126, 231, 135); c.warnbg = RGB(56, 46, 16);
     c.supbg = RGB(58, 24, 36); c.suptext = RGB(255, 182, 202);
+    c.ctrl = RGB(104, 124, 150); c.on_accent = RGB(7, 18, 31);
+    c.on_tx = RGB(28, 14, 4);   c.on_red = RGB(34, 7, 7);
 }
 /* Drawing goes into ui.c's framebuffer. begin_buf()/end_buf() mark a region that is
  * sent to the window in one piece (no flicker); drawing is clipped to it. */
@@ -356,23 +361,40 @@ static void flush_ui(void) { ui_flush(); }
 /* a small corner mark: this button has more on a right click */
 static void menu_mark(int x, int y, int w, int h, int active)
 {
-    col_t m = active ? RGB(210, 228, 255) : c.muted;
+    col_t m = !active ? c.muted : cfg.light ? RGB(210, 228, 255) : c.accent;
     for (int j = 0; j < 5; j++) ui_fill_a(x + w - 4 - j, y + h - 8 + j, j + 1, 1, m, 0.9);
 }
+static void button_label(int x, int y, int w, int h, const char *s, col_t fg)
+{
+    int tw = ui_text_w(F_REG, s), ty = y + h / 2 + 5;
+    if (tw <= w - 12) ui_text(F_REG, x + (w - tw) / 2, ty, s, fg);
+    else ui_text_fit(F_REG, x + 6, ty, s, fg, w - 12);
+}
+/* active = switched on: in the dark theme tinted with an accent outline, in the light one filled */
 static void button(int x, int y, int w, int h, const char *s, int active)
 {
-    int r = h >= 30 ? 7 : 6;
-    if (active) {
+    int r = cfg.light ? (h >= 30 ? 7 : 6) : (h >= 30 ? 8 : 6);
+    col_t fg = c.text;
+    if (active && cfg.light) {
         ui_rrect_grad(x, y, w, h + 1, r, RGB(56, 139, 253), RGB(31, 106, 222));
         ui_rrect_line(x, y, w, h + 1, r, RGB(121, 184, 255), 0.55);
+        fg = RGB(255, 255, 255);
+    } else if (active) {
+        ui_rrect(x, y, w, h + 1, r, RGB(20, 46, 80), 1);
+        ui_rrect_line(x, y, w, h + 1, r, c.accent, 1);
     } else {
         ui_rrect_grad(x, y, w, h + 1, r, c.btn0, c.btn1);
-        ui_rrect_line(x, y, w, h + 1, r, c.grid, 1);
-        ui_fill_a(x + r, y + 1, w - 2 * r, 1, RGB(255, 255, 255), 0.06);     /* top light edge */
+        ui_rrect_line(x, y, w, h + 1, r, c.ctrl, 1);
+        if (cfg.light) ui_fill_a(x + r, y + 1, w - 2 * r, 1, RGB(255, 255, 255), 0.06);     /* top light edge */
     }
-    int tw = ui_text_w(F_REG, s), ty = y + h / 2 + 5;
-    if (tw <= w - 12) ui_text(F_REG, x + (w - tw) / 2, ty, s, active ? RGB(255, 255, 255) : c.text);
-    else ui_text_fit(F_REG, x + 6, ty, s, active ? RGB(255, 255, 255) : c.text, w - 12);
+    button_label(x, y, w, h, s, fg);
+}
+/* the main action of a row or a dialog (Log QSO, Apply, Save ...) */
+static void button_primary(int x, int y, int w, int h, const char *s)
+{
+    if (cfg.light) { button(x, y, w, h, s, 1); return; }
+    ui_rrect(x, y, w, h + 1, h >= 30 ? 8 : 6, c.accent, 1);
+    button_label(x, y, w, h, s, c.on_accent);
 }
 /* ---- one-line text editing: the caret can be put anywhere in the focused field ---- */
 static const char *caret_buf = NULL;     /* the field the caret is in */
@@ -479,15 +501,16 @@ static void field_box(int x, int y, int w, int h, const char *s, int focus)
 {
     if (focus) ui_rrect_line(x - 2, y - 2, w + 5, h + 5, 7, c.accent, 0.35);
     ui_rrect(x, y, w + 1, h + 1, 5, c.inset, 1);
-    ui_rrect_line(x, y, w + 1, h + 1, 5, focus ? c.accent : c.grid, 1);
+    ui_rrect_line(x, y, w + 1, h + 1, 5, focus ? c.accent : c.ctrl, 1);
     field_text(F_REG, x, y, w, h, s, focus, c.text);
 }
 /* panel: rounded surface with a title (accent mark + bold label) */
 static void panel(int x, int y, int w, int h, const char *title, col_t accent)
 {
     fill(x, y, w, h, c.bg);
-    ui_rrect(x, y, w, h, 10, c.panel, 1);
-    ui_rrect_line(x, y, w, h, 10, c.border, 1);
+    int r = cfg.light ? 10 : 12;
+    ui_rrect(x, y, w, h, r, c.panel, 1);
+    ui_rrect_line(x, y, w, h, r, c.border, 1);
     if (title) {
         ui_rrect(x + 12, y + 9, 3, 13, 1, accent, 1);
         ui_text(F_SMALLB, x + 21, y + 20, title, c.title);
@@ -1115,7 +1138,7 @@ static void draw_picture(void)
     }
     /* badges in the top margin */
     if (view_img) {
-        int w = chip(LX + 12, LY + 10, "VIEW", RGB(255, 255, 255), c.accent);
+        int w = chip(LX + 12, LY + 10, "VIEW", c.on_accent, c.accent);
         ui_text_fit(F_SMALL, LX + 20 + w, LY + 23, view_name, c.muted, LPW - w - 40);
     } else if (rx_st.state == LIVE_RX && rx_st.mode) {
         ui_rrect(LX + 12, LY + 10, 58, 18, 9, RGB(110, 22, 22), 1);
@@ -1140,7 +1163,7 @@ static void draw_picture(void)
         int w = chip(LX + 12, LY + 10, rx_st.mode->name, c.muted, c.panel2);
         if (rx_st.combined) {
             char t[48]; snprintf(t, sizeof t, "COMBINED FROM %d RECEPTIONS", rx_st.combined);
-            chip(LX + 20 + w, LY + 10, t, RGB(255, 255, 255), c.accent);
+            chip(LX + 20 + w, LY + 10, t, c.on_accent, c.accent);
         }
     }
     end_buf();
@@ -1198,7 +1221,7 @@ static void draw_rx_status(void)
             if (img_meta_get(view_meta, "combined", v, sizeof v)) x += kv(x, ty, "combined", v, c.accent);
         } else ui_text(F_SMALL, LX + 4, y + 22, "Saved picture - receiving goes on in the background", c.muted);
         if (!tx_active()) button(LX + LPW - 170, y + 4, 82, 28, "Reply", 0);
-        button(LX + LPW - 80, y + 4, 80, 28, "Live", 1);
+        button_primary(LX + LPW - 80, y + 4, 80, 28, "Live");
     } else {
         const live_status *s = &rx_st;
         int H = s->lines_total;
@@ -1206,7 +1229,7 @@ static void draw_rx_status(void)
         ui_rrect(LX, y + 1, LPW, 7, 3, c.panel2, 1);
         if (s->mode && fr > 0) {
             int fw = (int)(LPW * fr); if (fw < 7) fw = 7;
-            if (s->state == LIVE_RX) ui_rrect_grad(LX, y + 1, fw, 7, 3, RGB(64, 224, 180), RGB(35, 170, 140));
+            if (s->state == LIVE_RX) ui_rrect_grad(LX, y + 1, fw, 7, 3, cfg.light ? RGB(64, 224, 180) : c.accent2, cfg.light ? RGB(35, 170, 140) : c.accent2);
             else ui_rrect(LX, y + 1, fw, 7, 3, RGB(56, 110, 170), 1);
         }
         char v[64];
@@ -1230,7 +1253,7 @@ static void draw_rx_status(void)
             x += kv(x, ty, "segments", v, c.text);
             int bw2 = s->drm_can_bsr && !tx_active() ? 112 : 0;
             if (s->drm_name[0]) ui_text_fit(F_SMALL, x, ty, s->drm_name, c.muted, LX + LPW - x - 8 - bw2);
-            if (bw2) button(LX + LPW - bw2, y + 10, bw2, 26, "Ask repeat", 1);
+            if (bw2) button_primary(LX + LPW - bw2, y + 10, bw2, 26, "Ask repeat");
         } else if (s->state != LIVE_RX && (s->nds_sync || (s->nds_k > 0 && !s->mode))) {
             /* narrow digital: progress in blocks */
             if (s->nds_have > 0) {
@@ -1247,7 +1270,7 @@ static void draw_rx_status(void)
             if (s->nds_bad) { snprintf(v, sizeof v, "%d", s->nds_bad); x += kv(x, ty, "lost", v, c.yellow); }
             const char *w = s->nds_done ? "complete" : s->nds_sync ? "" : "incomplete";
             int ww = ui_text_w(F_SMALL, w);
-            if (nds_ask_shown()) button(LX + LPW - 112, y + 10, 112, 26, "Ask repeat", 1);
+            if (nds_ask_shown()) button_primary(LX + LPW - 112, y + 10, 112, 26, "Ask repeat");
             else if (x < LX + LPW - ww - 4) ui_text(F_SMALL, LX + LPW - ww - 4, ty, w, s->nds_done ? c.accent2 : c.muted);
         } else if (s->state == LIVE_RX || s->mode) {
             x += ui_text(F_BOLD, x, ty, s->mode->name, s->state == LIVE_RX ? c.accent2 : c.text) + 14;
@@ -1371,8 +1394,8 @@ static void draw_tuning(void)
         int v = (int)(rel[i] / wf_range_db[cfg.wf_range] * (sph - 4)); if (v < 0) v = 0; if (v > sph - 4) v = sph - 4;
         top[i] = py + sph - v;
     }
-    ui_vgrad_area(px + 2, py + 2, npw, top, py + sph, c.cyan, 0.38, 0.03);
-    for (int i = 1; i < npw; i++) ui_line(px + 2 + i - 0.5, top[i - 1] + 0.5, px + 2 + i + 0.5, top[i] + 0.5, RGB(121, 192, 255), 1);
+    ui_vgrad_area(px + 2, py + 2, npw, top, py + sph, cfg.light ? c.cyan : c.accent2, 0.38, 0.03);
+    for (int i = 1; i < npw; i++) ui_line(px + 2 + i - 0.5, top[i - 1] + 0.5, px + 2 + i + 0.5, top[i] + 0.5, cfg.light ? RGB(121, 192, 255) : c.accent2, 1);
 
     /* tone markers across both */
     static const struct { double f; const char *n; } mk[] = { {1200,"SYNC 1200"}, {1500,"BLACK 1500"}, {1900,"VIS 1900"}, {2300,"WHITE 2300"} };
@@ -1395,8 +1418,8 @@ static void draw_tuning(void)
             int on = i == 2 && cfg.wf_big;
             wf_ctl_w[i] = ui_text_w(F_SMALL, lab[i]) + 14; wf_ctl_x[i] = cx0;
             if (on) ui_rrect(cx0, y + 5, wf_ctl_w[i], 19, 5, c.accent, 1);
-            else ui_rrect_line(cx0, y + 5, wf_ctl_w[i], 19, 5, c.grid, 1);
-            ui_text(F_SMALL, cx0 + 7, y + 19, lab[i], on ? RGB(255, 255, 255) : c.muted);
+            else ui_rrect_line(cx0, y + 5, wf_ctl_w[i], 19, 5, c.ctrl, 1);
+            ui_text(F_SMALL, cx0 + 7, y + 19, lab[i], on ? c.on_accent : c.muted);
             cx0 += wf_ctl_w[i] + 6;
         }
     }
@@ -1405,7 +1428,7 @@ static void draw_tuning(void)
     int mw = 60, mx = x + w - mw - 12;
     ui_rrect(mx, y + 11, mw, 8, 4, c.inset, 1);
     int lw = (int)(mw * fmin(1.0, lv * 2.5));
-    if (lw > 3) ui_rrect_grad(mx, y + 11, lw, 8, 4, lv > 0.32 ? c.red : RGB(64, 224, 180), lv > 0.32 ? RGB(200, 60, 50) : RGB(35, 170, 140));
+    if (lw > 3) ui_rrect_grad(mx, y + 11, lw, 8, 4, lv > 0.32 ? c.red : cfg.light ? RGB(64, 224, 180) : c.accent2, lv > 0.32 ? (cfg.light ? RGB(200, 60, 50) : c.red) : cfg.light ? RGB(35, 170, 140) : c.accent2);
     int tx = mx - 8 - ui_text_w(F_SMALL, "audio");
     ui_text(F_SMALL, tx, y + 20, "audio", c.muted);
     char t[80];
@@ -1437,7 +1460,7 @@ static void draw_tx_panel(void)
         ui_round_corners(ix, iy, dw, dh, 6, c.inset);
     }
     pthread_mutex_unlock(&tx_img_mutex);
-    ui_rrect_line(x + 10, y + 28, bw, bh, 6, on ? c.red : c.grid, 1);
+    ui_rrect_line(x + 10, y + 28, bw, bh, 6, on ? c.red : c.ctrl, 1);
     if (!on) {     /* 3D anaglyph switch in the preview's corner */
         char b[8];
         if (cfg.tx3d) snprintf(b, sizeof b, "3D %d", cfg.tx3d); else snprintf(b, sizeof b, "3D");
@@ -1452,7 +1475,7 @@ static void draw_tx_panel(void)
     if (camw) { button(cx + cw - camw, y + 28, camw, 28, cam_mode == 1 ? "Snap" : "Cam", cam_mode == 1); menu_mark(cx + cw - camw, y + 28, camw, 28, cam_mode == 1); }
     int fw = cw - 84 - (camw ? camw + 6 : 0);
     if (cam_mode == 1) {
-        int nw = chip(cx + 84, y + 33, "LIVE", RGB(255, 255, 255), c.red);
+        int nw = chip(cx + 84, y + 33, "LIVE", c.on_red, c.red);
         ui_text_fit(F_REG, cx + 92 + nw, y + 47, cam_name[0] ? cam_name : "camera starting...", cam_name[0] ? c.text : c.muted, fw - 8 - nw);
     } else if (cam_mode == 2) {
         int nw = ui_text(F_SMALLB, cx + 84, y + 46, "Camera", c.muted);
@@ -1476,24 +1499,26 @@ static void draw_tx_panel(void)
     ui_text(F_SMALL, cx, y + 123, "Tmpl", c.muted);
     button(cx + 44, y + 104, 26, 28, "<", 0);
     { int nw = cw - 44 - 26 - 26 - 70 - 12;
-      ui_rrect(cx + 74, y + 104, nw + 1, 29, 5, c.inset, 1); ui_rrect_line(cx + 74, y + 104, nw + 1, 29, 5, c.grid, 1);
+      ui_rrect(cx + 74, y + 104, nw + 1, 29, 5, c.inset, 1); ui_rrect_line(cx + 74, y + 104, nw + 1, 29, 5, c.ctrl, 1);
       ui_text_fit(F_REG, cx + 81, y + 123, cur_tpl.name, c.text, nw - 12);
       button(cx + 78 + nw, y + 104, 26, 28, ">", 0); }
     button(cx + cw - 64, y + 104, 64, 28, "Edit", 0);
     /* send / abort */
     if (on) {
         ui_shadow(cx, y + 146, 120, 31, 7, 6, 0.35);
-        ui_rrect_grad(cx, y + 146, 120, 32, 7, RGB(248, 81, 73), RGB(200, 45, 40));
-        ui_rrect_line(cx, y + 146, 120, 32, 7, RGB(255, 160, 150), 0.5);
-        ui_circle(cx + 17, y + 162, 5, RGB(255, 255, 255), 1);
-        ui_text(F_BOLD, cx + 30, y + 167, "ON AIR - Esc", RGB(255, 255, 255));
+        if (cfg.light) { ui_rrect_grad(cx, y + 146, 120, 32, 7, RGB(248, 81, 73), RGB(200, 45, 40));
+                         ui_rrect_line(cx, y + 146, 120, 32, 7, RGB(255, 160, 150), 0.5); }
+        else ui_rrect(cx, y + 146, 120, 32, 8, c.red, 1);
+        ui_circle(cx + 17, y + 162, 5, c.on_red, 1);
+        ui_text(F_BOLD, cx + 30, y + 167, "ON AIR - Esc", c.on_red);
     } else {
         ui_shadow(cx, y + 146, 120, 31, 7, 6, 0.3);
-        ui_rrect_grad(cx, y + 146, 120, 32, 7, RGB(247, 150, 75), RGB(214, 104, 34));
-        ui_rrect_line(cx, y + 146, 120, 32, 7, RGB(255, 200, 150), 0.45);
-        tri_right(cx + 16, y + 155, 15, RGB(255, 255, 255));
-        ui_text(F_BOLD, cx + 36, y + 167, "Send", RGB(255, 255, 255));
-        ui_text(F_SMALL, cx + 76, y + 167, "F1", RGB(255, 230, 210));
+        if (cfg.light) { ui_rrect_grad(cx, y + 146, 120, 32, 7, RGB(247, 150, 75), RGB(214, 104, 34));
+                         ui_rrect_line(cx, y + 146, 120, 32, 7, RGB(255, 200, 150), 0.45); }
+        else ui_rrect(cx, y + 146, 120, 32, 8, c.tx, 1);
+        tri_right(cx + 16, y + 155, 15, c.on_tx);
+        ui_text(F_BOLD, cx + 36, y + 167, "Send", c.on_tx);
+        ui_text(F_SMALL, cx + 76, y + 167, "F1", cfg.light ? RGB(255, 230, 210) : c.on_tx);
     }
     if ((fix_idx >= 0 || nds_fix_idx >= 0) && !on) {
         char b[32]; snprintf(b, sizeof b, "Fix %d", nds_fix_idx >= 0 ? nds_fix_n : fix_n);
@@ -1616,7 +1641,7 @@ static void draw_calendar(int x, int y, int w, int h)
     {   /* UTC or local time: a click switches */
         const char *tz = cfg.cal_local ? "Local time" : "UTC";
         cal_tz_w = ui_text_w(F_SMALL, tz) + 14; cal_tz_x = x + w - 12 - cal_tz_w + 7;
-        ui_rrect_line(cal_tz_x - 7, y + 4, cal_tz_w, 19, 5, c.grid, 1);
+        ui_rrect_line(cal_tz_x - 7, y + 4, cal_tz_w, 19, 5, c.ctrl, 1);
         ui_text(F_SMALL, cal_tz_x, y + 18, tz, cfg.cal_local ? c.text : c.muted);
     }
     int ux = cal_tz_x - 7;
@@ -1624,14 +1649,14 @@ static void draw_calendar(int x, int y, int w, int h)
         int on = cfg.bottom_tab ? cfg.spots_online : cfg.contests_online;
         const char *sw = cfg.bottom_tab ? (on ? "spots: on" : "spots: off") : (on ? "web list: on" : "web list: off");
         cal_sw_w = ui_text_w(F_SMALL, sw) + 14; cal_sw_x = ux - 12 - cal_sw_w; cal_sw_y = y + 4;
-        ui_rrect_line(cal_sw_x, cal_sw_y, cal_sw_w, 19, 5, on ? c.cyan : c.grid, 1);
+        ui_rrect_line(cal_sw_x, cal_sw_y, cal_sw_w, 19, 5, on ? c.cyan : c.ctrl, 1);
         ui_text(F_SMALL, cal_sw_x + 7, y + 18, sw, on ? c.cyan : c.muted);
     }
     snd_sw_w = 0;
     if (cfg.bottom_tab) {   /* sending spots (the Spot me / Spot buttons): off by default */
         const char *sw = cfg.cluster_spot ? "send: on" : "send: off";
         snd_sw_w = ui_text_w(F_SMALL, sw) + 14; snd_sw_x = cal_sw_x - 8 - snd_sw_w;
-        ui_rrect_line(snd_sw_x, cal_sw_y, snd_sw_w, 19, 5, cfg.cluster_spot ? c.yellow : c.grid, 1);
+        ui_rrect_line(snd_sw_x, cal_sw_y, snd_sw_w, 19, 5, cfg.cluster_spot ? c.yellow : c.ctrl, 1);
         ui_text(F_SMALL, snd_sw_x + 7, y + 18, sw, cfg.cluster_spot ? c.yellow : c.muted);
     }
     if (cfg.bottom_tab) { spot_seen_new = 0; draw_spots(x, y, w, h); return; }
@@ -1645,7 +1670,7 @@ static void draw_calendar(int x, int y, int w, int h)
         char d[40], left[48];
         struct tm t; cal_tm(ev[i].start, &t);
         if (run) {
-            int cw = chip(x + 12, ly - 13, "NOW", RGB(255, 255, 255), c.red);
+            int cw = chip(x + 12, ly - 13, "NOW", c.on_red, c.red);
             snprintf(d, sizeof d, "%s", ""); (void)cw;
             char sp[32]; short_span((long)(ev[i].end - now), sp, sizeof sp); snprintf(left, sizeof left, "%s left", sp);
         } else {
@@ -1746,7 +1771,7 @@ static void draw_gallery(void)
                 int bw = ui_text_w(F_SMALLB, gal[i].snr) + 10;
                 int comb = gal[i].snr[strlen(gal[i].snr) - 1] == 'x';
                 ui_rrect(tx + TW - bw - 4, ty + TH - 20, bw, 16, 8, comb ? c.accent : RGB(0, 0, 0), comb ? 0.95 : 0.62);
-                ui_text(F_SMALLB, tx + TW - bw + 1, ty + TH - 8, gal[i].snr, RGB(235, 240, 245));
+                ui_text(F_SMALLB, tx + TW - bw + 1, ty + TH - 8, gal[i].snr, comb && !cfg.light ? c.on_accent : RGB(235, 240, 245));
             }
             int sel_ = view_img && !strcmp(view_name, strrchr(gal[i].path, '/') + 1);
             if (sel_) { ui_rrect_line(tx - 2, ty - 2, TW + 4, TH + 4, 8, c.accent, 1); ui_rrect_line(tx - 1, ty - 1, TW + 2, TH + 2, 7, c.accent, 1); }
@@ -2042,7 +2067,7 @@ static void log_box(int idx, int x, int y, int w, int h)
     size_t mx; char *s = log_field_ptr(idx, &mx); int foc = (log_focus == idx);
     if (foc) ui_rrect_line(x - 2, y - 2, w + 5, h + 5, 7, c.accent, 0.35);
     ui_rrect(x, y, w + 1, h + 1, 5, c.inset, 1);
-    ui_rrect_line(x, y, w + 1, h + 1, 5, foc ? c.accent : (idx == 0 && log_dupe_hard) ? c.red : c.grid, 1);
+    ui_rrect_line(x, y, w + 1, h + 1, 5, foc ? c.accent : (idx == 0 && log_dupe_hard) ? c.red : c.ctrl, 1);
     col_t tc = (idx == 0 && log_dupe_hard) ? c.red : (idx == 3 && freq_auto && s[0]) ? c.yellow : c.text;
     field_text(idx == 0 ? F_BOLD : F_REG, x, y, w, h, s, foc, tc);
 }static void draw_log_bar(void)
@@ -2075,7 +2100,7 @@ static void log_box(int idx, int x, int y, int w, int h)
         }
     }
     if (cfg.cluster_spot) button(width - 300, ly, 56, LB_H, "Spot", 0);
-    button(width - 236, ly, 84, LB_H, "Log QSO", 1); button(width - 142, ly, 56, LB_H, "Clear", 0); button(width - 78, ly, 64, LB_H, "List", 0);
+    button_primary(width - 236, ly, 84, LB_H, "Log QSO"); button(width - 142, ly, 56, LB_H, "Clear", 0); button(width - 78, ly, 64, LB_H, "List", 0);
     end_buf();
 }
 /* ------------------------------------------------------------ radio dialog */
@@ -2189,7 +2214,7 @@ static void draw_rig_dialog(void)
     field_box(dx + 20, dy + 108, 600, 28, rig_filter, rig_focus == 1);
     int ly = dy + 142;
     ui_rrect(dx + 20, ly, 601, DLG_ROWS * 22 + 5, 6, c.inset, 1);
-    ui_rrect_line(dx + 20, ly, 601, DLG_ROWS * 22 + 5, 6, c.grid, 1);
+    ui_rrect_line(dx + 20, ly, 601, DLG_ROWS * 22 + 5, 6, c.ctrl, 1);
     if (rig_nmodels == 0) ui_text_fit(F_SMALL, dx + 30, ly + 20, "No model list: rigctl not found. Install Hamlib, or type a model number and press Apply.", c.yellow, 580);
     for (int r = 0; r < DLG_ROWS; r++) {
         int i = rig_scroll + r; if (i >= rig_nvis) break;
@@ -2244,7 +2269,7 @@ static void draw_rig_dialog(void)
     button(dx + 522, dy + 472, 96, 28, "RTS +V", cfg_force_rts && cfg_ptt != PTT_RTS);
     ui_circle(dx + 344, dy + 545, 4, sc, 1);
     ui_text_fit(F_SMALL, dx + 354, dy + 550, rig_status, sc, DLG_W - 374);
-    button(dx + 20, dy + 532, 100, 28, "Apply", 1); button(dx + 130, dy + 532, 110, 28, "Disconnect", 0); button(dx + 250, dy + 532, 80, 28, "Close", 0);
+    button_primary(dx + 20, dy + 532, 100, 28, "Apply"); button(dx + 130, dy + 532, 110, 28, "Disconnect", 0); button(dx + 250, dy + 532, 80, 28, "Close", 0);
     if (rig_port_menu) {   /* the serial ports found, over the dialog above the Port field */
         int n = port_menu_n(), my = dy + port_menu_y(), mw = 560;
         ui_shadow(dx + 60, my, mw, n * 22 + 10, 8, 16, 0.5);
@@ -2409,7 +2434,7 @@ static void field_box_mask(int x, int y, int w, int h, const char *s, int focus)
     memset(m, '*', n); m[n] = 0;
     if (focus) ui_rrect_line(x - 2, y - 2, w + 5, h + 5, 7, c.accent, 0.35);
     ui_rrect(x, y, w + 1, h + 1, 5, c.inset, 1);
-    ui_rrect_line(x, y, w + 1, h + 1, 5, focus ? c.accent : c.grid, 1);
+    ui_rrect_line(x, y, w + 1, h + 1, 5, focus ? c.accent : c.ctrl, 1);
     size_t cur = focus ? caret_get(s) : n; if (cur > n) cur = n;
     size_t st = field_start(F_REG, m, cur, w - 16);
     ui_text_fit(F_REG, x + 7, y + h / 2 + 5, m + st, c.text, w - 14);
@@ -2440,7 +2465,7 @@ static void draw_ftp_dialog(void)
     col_t sc = code < 0 ? c.red : code > 0 ? c.yellow : strstr(st, "go to") || strstr(st, "uploaded") ? c.green : c.muted;
     ui_circle(dx + 24, dy + 298, 4, sc, 1);
     ui_text_fit(F_SMALL, dx + 34, dy + 303, st, sc, DLG_W - 54);
-    button(dx + 20, dy + 316, 100, 28, "Save", 1); button(dx + 130, dy + 316, 100, 28, "Test", 0); button(dx + 240, dy + 316, 80, 28, "Close", 0);
+    button_primary(dx + 20, dy + 316, 100, 28, "Save"); button(dx + 130, dy + 316, 100, 28, "Test", 0); button(dx + 240, dy + 316, 80, 28, "Close", 0);
     ui_text_fit(F_SMALL, dx + 340, dy + 335, cfg.ftp_tls ? "Password and pictures go encrypted"
                                                           : "Not encrypted - choose FTPS if your host has it", c.muted, DLG_W - 360);
 }
@@ -2666,7 +2691,7 @@ static int lvl_tick(void)
 static void lvl_bar(int x, int y, int w, double frac, col_t col)
 {
     ui_rrect(x, y, w, 16, 5, c.inset, 1);
-    ui_rrect_line(x, y, w, 16, 5, c.grid, 1);
+    ui_rrect_line(x, y, w, 16, 5, c.ctrl, 1);
     if (frac > 0) { int fw = (int)lround((w - 4) * (frac > 1 ? 1 : frac)); if (fw >= 3) ui_rrect(x + 2, y + 2, fw, 12, 4, col, 1); }
 }
 /* word wrapped text, returns the y after the last line */
@@ -2708,7 +2733,7 @@ static void draw_lvl_dialog(void)
     ui_text(F_SMALL, dx + 20, ry + 19, "TX level", c.muted);
     button(dx + LVL_BX - 34, ry + 1, 28, 26, "<", 0);
     ui_rrect(dx + LVL_BX, ry + 4, LVL_BW, 20, 6, c.inset, 1);
-    ui_rrect_line(dx + LVL_BX, ry + 4, LVL_BW, 20, 6, c.grid, 1);
+    ui_rrect_line(dx + LVL_BX, ry + 4, LVL_BW, 20, 6, c.ctrl, 1);
     { int px = dx + LVL_BX + (int)lround((lvl_db - LVL_MIN) / (LVL_MAX - LVL_MIN) * LVL_BW);
       int zx = dx + LVL_BX + (int)lround((0 - LVL_MIN) / (LVL_MAX - LVL_MIN) * LVL_BW);
       if (px - dx - LVL_BX >= 6) ui_rrect(dx + LVL_BX + 2, ry + 6, px - dx - LVL_BX - 2, 16, 5, lvl_mode ? c.tx : c.accent, 0.85);
@@ -2821,7 +2846,7 @@ static void draw_log_dialog(void)
     }
     if (nqso == 0) ui_text(F_REG, dx + 28, dy + 84, "No QSOs logged yet.", c.muted);
     button(dx + 20, dy + 382, 170, 28, log_confirm ? "Really delete?" : "Delete selected", log_confirm);
-    button(dx + 200, dy + 382, 80, 28, "Close", 1);
+    button_primary(dx + 200, dy + 382, 80, 28, "Close");
     ui_text(F_SMALL, dx + 300, dy + 401, "Up / Down / wheel: scroll    Esc: close", c.muted);
 }static void log_dlg_select(int d)
 {
@@ -2869,7 +2894,7 @@ static void draw_quit_dialog(void)
     const char *w = tx_active() ? "Transmitting - it will be cut off." :
                     rx_st.state == LIVE_RX || rx_st.drm_sync || rx_st.nds_sync ? "Receiving - the picture will be lost." : "";
     ui_text_fit(F_REG, x + 20, y + 72, w, c.yellow, QUIT_W - 40);
-    button(x + QUIT_W - 230, y + QUIT_H - 46, 100, 30, "Quit", 1);
+    button_primary(x + QUIT_W - 230, y + QUIT_H - 46, 100, 30, "Quit");
     button(x + QUIT_W - 120, y + QUIT_H - 46, 100, 30, "Cancel", 0);
 }
 /* a click while the question is shown; 1 = quit */
@@ -3357,7 +3382,7 @@ static void draw(void)
     ui_text(F_BOLD, sx + 18, 23, "Support", c.suptext);
     {   /* light / dark theme: a half-filled circle */
         int tx0 = sx - 30;
-        ui_rrect_line(tx0, 7, 22, 22, 11, c.grid, 1);
+        ui_rrect_line(tx0, 7, 22, 22, 11, c.ctrl, 1);
         ui_circle(tx0 + 11, 18, 6, c.text, 1);
         ui_rrect(tx0 + 11, 11, 7, 15, 0, c.hdr0, 1);
         ui_rrect_line(tx0 + 4, 11, 14, 14, 7, c.text, 1);
@@ -3617,7 +3642,7 @@ static void draw_editor_canvas(void)
         put_rgb(tx_img, ex0, ey0, dw, dh);
     }
     pthread_mutex_unlock(&tx_img_mutex);
-    chip(LX + 12, LY + 10, "EDIT", RGB(255, 255, 255), c.accent);
+    chip(LX + 12, LY + 10, "EDIT", c.on_accent, c.accent);
     { char t[96]; snprintf(t, sizeof t, "%s  -  %s, %dx%d", cur_tpl.name, tx_name(), tx_w(), tx_h());
       ui_text_fit(F_SMALL, LX + 64, LY + 23, t, c.muted, LPW - 80); }
     if (sel >= 0 && sel < cur_tpl.n) {
@@ -3644,7 +3669,8 @@ static edbtn edb[96];
 static int nedb = 0;
 static void eb(int x, int y, int w, int h, const char *label, int active, int id)
 {
-    button(x, y, w, h, label, active);
+    if (id == B_DONE) button_primary(x, y, w, h, label);
+    else button(x, y, w, h, label, active);
     if (nedb < 96) { edb[nedb].x = x; edb[nedb].y = y; edb[nedb].w = w; edb[nedb].h = h; edb[nedb].id = id; nedb++; }
 }
 static void eb_area(int x, int y, int w, int h, int id)
@@ -3683,7 +3709,7 @@ static void draw_editor_tools(void)
     elabel(x + 10, y + 92, "Text");
     { int on = o && o->type == OBJ_TEXT;
       if (on) field_box(x + 46, y + 74, w - 56, 26, o->text, ed_focus == 1);
-      else { ui_rrect(x + 46, y + 74, w - 55, 27, 5, c.inset, 1); ui_rrect_line(x + 46, y + 74, w - 55, 27, 5, c.grid, 1);
+      else { ui_rrect(x + 46, y + 74, w - 55, 27, 5, c.inset, 1); ui_rrect_line(x + 46, y + 74, w - 55, 27, 5, c.ctrl, 1);
              ui_text(F_SMALL, x + 53, y + 91, "select a text object to edit it", c.muted); }
       eb_area(x + 46, y + 74, w - 56, 26, B_TEXTF); }
     { static const char *mac[10][2] = { {"%M","my call"}, {"%C","his"}, {"%R","RST"}, {"%T","UTC"}, {"%D","date"}, {"%F","MHz"},
