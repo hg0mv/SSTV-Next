@@ -173,6 +173,7 @@ typedef struct { char path[300]; image *thumb; char snr[12]; } GalItem;
 static GalItem gal[NGAL];
 static int ngal = 0, gal_scroll = 0;
 static int gal_menu = 0, gal_menu_x, gal_menu_y;   /* right click on a picture: 1 + its index */
+static int rx_menu = 0, rx_menu_x, rx_menu_y;      /* right click on the picture being received */
 
 /* ---- transmit ---- */
 static char tx_files[512][300];
@@ -2982,8 +2983,12 @@ static int scan_next(void)
 
 static void scan_stop(void) { scan_state = SC_OFF; scan_err[0] = 0; }
 
+static double scan_whole_t;          /* when the last whole picture on this frequency ended, 0: none */
+static int scan_was_rx, scan_skip;   /* skip: the user discarded the reception */
+
 static void scan_go_next(void)
 {
+    scan_whole_t = 0; scan_skip = 0;
     int i = scan_next();
     if (i < 0) { scan_stop(); snprintf(scan_err, sizeof scan_err, "Scan: no frequency selected (right click on Scan)"); return; }
     if (scan_tune(i) != 0) { scan_stop(); snprintf(scan_err, sizeof scan_err, "Scan: the radio does not answer (CAT)"); return; }
@@ -3004,6 +3009,15 @@ static int scan_tick(const live_status *st)
     double t = now_s();
     int act = st->state == LIVE_RX || st->drm_sync || st->nds_sync;
     if (act) scan_last_act = t;
+    /* only a whole picture (or a digital signal) earns the offer to answer; a fragment or
+     * a false start does not, and does not restart the offer of the picture before it */
+    int rx = st->state == LIVE_RX;
+    if ((scan_was_rx && !rx && st->mode && st->lines >= sstv_nlines(st->mode)) || st->drm_sync || st->nds_sync) scan_whole_t = t;
+    scan_was_rx = rx;
+    if (scan_skip) {                     /* on, as soon as the receiver has dropped the picture */
+        if (rx) return 0;
+        scan_go_next(); return 1;
+    }
     int old = scan_state;
     if (tx_active()) { scan_state = SC_HOLD; return old != SC_HOLD; }     /* a QSO: stay here */
     switch (scan_state) {
@@ -3012,7 +3026,10 @@ static int scan_tick(const live_status *st)
         else if (t - scan_t0 > SCAN_DWELL) { scan_go_next(); return 1; }
         break;
     case SC_STAY:
-        if (!act && t - scan_last_act > SCAN_QUIET) { scan_state = SC_QUIET; scan_t0 = t; }
+        if (!act && t - scan_last_act > SCAN_QUIET) {
+            if (!scan_whole_t || t - (scan_whole_t + SCAN_QUIET) >= SCAN_OFFER) { scan_go_next(); return 1; }
+            scan_state = SC_QUIET; scan_t0 = scan_whole_t + SCAN_QUIET;
+        }
         break;
     case SC_QUIET:
         if (act) scan_state = SC_STAY;
@@ -3180,6 +3197,26 @@ static void gal_menu_click(int bx, int by)
         } else log_say("Could not delete the picture", 0);
     }
 }
+#define RM_W 220
+#define RM_H 66
+static void draw_rx_menu(void)
+{
+    if (!rx_menu) return;
+    int x = rx_menu_x, y = rx_menu_y;
+    ui_shadow(x, y, RM_W, RM_H, 8, 16, 0.5);
+    ui_rrect(x, y, RM_W, RM_H, 8, c.menu, 1);
+    ui_rrect_line(x, y, RM_W, RM_H, 8, c.menuline, 1);
+    ui_text(F_SMALL, x + 12, y + 20, "Picture being received", c.muted);
+    ui_text(F_REG, x + 16, y + 50, "Stop and discard", c.red);
+}
+static void rx_menu_click(int bx, int by)
+{
+    int x = rx_menu_x, y = rx_menu_y;
+    rx_menu = 0;
+    if (bx < x || bx >= x + RM_W || by < y + 32 || by >= y + RM_H || rx_st.state != LIVE_RX) return;
+    live_discard(lv);
+    if (scan_state != SC_OFF && scan_state != SC_HOLD) scan_skip = 1;   /* hold: a QSO, stay */
+}
 static void draw_scan_menu(void)
 {
     if (!scan_menu) return;
@@ -3323,6 +3360,7 @@ static void draw(void)
     draw_scan_menu();
     draw_mode_menu();
     draw_gal_menu();
+    draw_rx_menu();
     draw_rig_dialog();
     draw_log_dialog();
     draw_ftp_dialog();
@@ -4209,7 +4247,7 @@ int main(int argc, char **argv)
                 if (lvl_dlg) { lvl_dlg_key(ks); if (lvl_dlg) redraw_dialog(); else draw(); continue; }
                 if (log_focus >= 0) { log_key(ks, kb, kl); draw_log_bar(); flush_ui(); continue; }
                 if (edit_mode) { ed_key(ks, kb, kl); draw_editor_tools(); draw_editor_canvas(); draw_rx_status(); flush_ui(); continue; }
-                if (mode_menu || gal_menu) { mode_menu = gal_menu = 0; draw(); continue; }   /* any key closes the menu */
+                if (mode_menu || gal_menu || rx_menu) { mode_menu = gal_menu = rx_menu = 0; draw(); continue; }   /* any key closes the menu */
                 int txon = tx_active();
                 /* Esc stops a transmission or closes the picture view; it never closes the program
                    (a stray key must not end a running reception) - the window's X button and Ctrl+Q ask first */
@@ -4241,6 +4279,13 @@ int main(int argc, char **argv)
                 if (lvl_dlg) { lvl_dlg_click(bx, by, btn); if (lvl_dlg) redraw_dialog(); else draw(); continue; }
                 if (mode_menu) { mode_menu_click(bx, by); draw(); continue; }   /* the RX / TX mode list */
                 if (gal_menu) { if (btn == 1) gal_menu_click(bx, by); else gal_menu = 0; draw(); continue; }
+                if (rx_menu) { if (btn == 1) rx_menu_click(bx, by); else rx_menu = 0; draw(); continue; }
+                if (btn == 3 && !edit_mode && !view_img && rx_st.state == LIVE_RX && !tx_active() && hit(bx, by, LX, LY, LPW, lp_h())) {
+                    rx_menu = 1; rx_menu_x = bx; rx_menu_y = by;
+                    if (rx_menu_x + RM_W > width - 8) rx_menu_x = width - 8 - RM_W;
+                    if (rx_menu_y + RM_H > height - 30) rx_menu_y = height - 30 - RM_H;
+                    draw_rx_menu(); ui_present(rx_menu_x - 16, rx_menu_y - 16, RM_W + 32, RM_H + 32); flush_ui(); continue;
+                }
                 if (scan_menu) {                          /* frequency list of the scanner */
                     int i = (by - 78 - 28) / 25;
                     if (btn == 1 && bx >= 900 && bx < 1090 && by >= 106 && i >= 0 && i < NSCAN) {
@@ -4357,7 +4402,7 @@ int main(int argc, char **argv)
             last_rep.valid = 1; last_rep.snr = st.snr; last_rep.offset = st.offset;
             last_rep.ppm = isnan(own_clock()) ? st.clock_ppm : st.clock_ppm - own_clock();
             last_rep.syncs = st.syncs; last_rep.lines = st.lines_total; last_rep.call[0] = 0;
-            if (!view_img) { tx_render(); if (!(rig_dlg || log_dlg || ftp_dlg || lvl_dlg || quit_dlg || audio_menu || scan_menu || mode_menu || gal_menu) && !edit_mode) draw_tx_panel(); }   /* %S %O %K %Q in the reply */
+            if (!view_img) { tx_render(); if (!(rig_dlg || log_dlg || ftp_dlg || lvl_dlg || quit_dlg || audio_menu || scan_menu || mode_menu || gal_menu || rx_menu) && !edit_mode) draw_tx_panel(); }   /* %S %O %K %Q in the reply */
         }
         int stchg = memcmp(&st, &rx_st, sizeof st) != 0;
         int drmchg = st.drm_sync != rx_st.drm_sync || strcmp(st.drm_call, rx_st.drm_call) || strcmp(st.drm_info, rx_st.drm_info) ||
@@ -4367,7 +4412,8 @@ int main(int argc, char **argv)
         else if (st.drm_sync) snprintf(last_mode_name, sizeof last_mode_name, "DRM");
         else if (st.nds_sync) snprintf(last_mode_name, sizeof last_mode_name, "NDS-500 %s", nds_level_name[st.nds_level % 3]);
         if (newpic) { image_free(rx_img); rx_img = ni; }
-        int covered = rig_dlg || log_dlg || ftp_dlg || lvl_dlg || quit_dlg || audio_menu || scan_menu || mode_menu || gal_menu;     /* a dialog or menu lies over the panels */
+        if (rx_menu && st.state != LIVE_RX) { rx_menu = 0; draw(); }   /* nothing left to stop */
+        int covered = rig_dlg || log_dlg || ftp_dlg || lvl_dlg || quit_dlg || audio_menu || scan_menu || mode_menu || gal_menu || rx_menu;     /* a dialog or menu lies over the panels */
         if (scan_tick(&st) && !rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg && !quit_dlg) { draw_scan_button(); draw_rx_msg(); if (scan_menu) draw_scan_menu(); if (mode_menu) { draw_mode_menu(); flush_ui(); } if (gal_menu) { draw_gal_menu(); flush_ui(); } }
         if (started && view_img) { close_view(); if (!covered) draw(); }
         else if (!covered) {
@@ -4415,7 +4461,7 @@ int main(int argc, char **argv)
             tx_set_msg(m);
             if (!covered && !edit_mode) draw_tx_panel();
         }
-        if (wav_pick_poll() | wav_poll()) { if (!(rig_dlg || log_dlg || ftp_dlg || lvl_dlg || quit_dlg || audio_menu || scan_menu || mode_menu || gal_menu)) draw(); }
+        if (wav_pick_poll() | wav_poll()) { if (!(rig_dlg || log_dlg || ftp_dlg || lvl_dlg || quit_dlg || audio_menu || scan_menu || mode_menu || gal_menu || rx_menu)) draw(); }
         char saved[300]; int got = 0;
         while (live_take_saved(lv, saved, sizeof saved)) {
             gal_add(saved, 1); gal_scroll = 0; got = 1;
@@ -4455,7 +4501,7 @@ int main(int argc, char **argv)
         {   /* %T in the template: new minute, new preview */
             static int last_min = -1;
             time_t now = time(NULL); int mn = (int)(now / 60);
-            if (mn != last_min) { if (last_min >= 0 && !drag) { tx_render(); if (!rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg && !quit_dlg && !audio_menu && !scan_menu && !mode_menu && !gal_menu) { if (edit_mode) draw_editor_canvas(); else draw_tx_panel(); } } last_min = mn; }
+            if (mn != last_min) { if (last_min >= 0 && !drag) { tx_render(); if (!rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg && !quit_dlg && !audio_menu && !scan_menu && !mode_menu && !gal_menu && !rx_menu) { if (edit_mode) draw_editor_canvas(); else draw_tx_panel(); } } last_min = mn; }
         }
         if (cam_poll() && !covered && !edit_mode) { draw_tx_panel(); flush_ui(); }   /* webcam picture */
         if (lvl_tick() || (lvl_dlg && lvl_mode && ticks % 5 == 0)) redraw_dialog();   /* TX level wizard */
@@ -4478,15 +4524,15 @@ int main(int argc, char **argv)
         {   /* the tuning panel and waterfall: one step per waterfall row (40, 80 or 160 ms),
                so the speed setting takes effect (the rest of the screen every 200 ms) */
             static const int every[3] = { 4, 2, 1 };
-            if (ticks % every[cfg.wf_speed] == 0 && !audio_menu && !scan_menu && !mode_menu && !gal_menu && !rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg && !quit_dlg) {
+            if (ticks % every[cfg.wf_speed] == 0 && !audio_menu && !scan_menu && !mode_menu && !gal_menu && !rx_menu && !rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg && !quit_dlg) {
                 update_spectrum(); draw_tuning();
                 flush_ui();
             }
         }
         if (ticks % 5 == 0) {
-            if (!audio_menu && !scan_menu && !mode_menu && !gal_menu && !rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg && !quit_dlg) { draw_log_bar(); draw_status_bar(); }
+            if (!audio_menu && !scan_menu && !mode_menu && !gal_menu && !rx_menu && !rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg && !quit_dlg) { draw_log_bar(); draw_status_bar(); }
             int txnow = tx_active();
-            if ((txnow || was_tx) && !audio_menu && !scan_menu && !mode_menu && !gal_menu && !rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg && !quit_dlg && !edit_mode) { draw_tx_panel(); if (txnow != was_tx) { draw_rx_status(); draw_rx_msg(); } }
+            if ((txnow || was_tx) && !audio_menu && !scan_menu && !mode_menu && !gal_menu && !rx_menu && !rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg && !quit_dlg && !edit_mode) { draw_tx_panel(); if (txnow != was_tx) { draw_rx_status(); draw_rx_msg(); } }
             was_tx = txnow;
             flush_ui();
         }
