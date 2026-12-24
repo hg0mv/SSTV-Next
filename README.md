@@ -318,6 +318,8 @@ Windows release, OpenJPEG `openjp2.dll` with `vcruntime140.dll`) are copied from
   the received picture, so that the reply goes out in it. **Templ**
   selects the template put on the picture. **Send / F1** starts, **Esc** stops. PTT handling
   and the safety cut-offs are the same as in DigiPan Next.
+  **FM repeater**: in the *Radio* window, *Repeater* row, a **1750 Hz tone** of 0.5 or 1 s
+  can be sent before each transmission to open the repeater (off by default).
   **Tune** sends a steady 1500 Hz tone for 10 s at the same level as a picture, for the
   antenna tuner and for setting the drive (ALC) and power; click it again (**Stop**) or
   press Esc to end it earlier.

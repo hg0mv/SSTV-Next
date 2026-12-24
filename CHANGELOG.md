@@ -3,6 +3,9 @@
 ## 1.1.2 (not released yet)
 
 ### Added
+- **1750 Hz tone** to open an FM repeater: *Radio* window, *Repeater* row: off (the default),
+  0.5 s or 1 s. It is sent after the PTT and before every transmission of a picture (and of a
+  digital repeat request or fix), followed by a short pause; not before the tune and level tones.
 - **Quit question**: the window's close button (Alt+F4) and Ctrl+Q ask *Quit SSTV Next?* first,
   so that a stray click cannot end a reception or a transmission. Enter quits, Esc cancels.
 - **Stop and discard**: right click on the picture being received drops a false reception

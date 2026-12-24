@@ -53,6 +53,7 @@ static int load_file(const char *path, int ours)
         else if (!strcmp(k, "overlay")) snprintf(cfg.overlay, sizeof cfg.overlay, "%.60s", v);
         else if (!strcmp(k, "txmode")) snprintf(cfg.tx_mode, sizeof cfg.tx_mode, "%.12s", v);
         else if (!strcmp(k, "txfollow")) cfg.tx_follow = atoi(v) ? 1 : 0;
+        else if (!strcmp(k, "tone1750")) { int ms = atoi(v); cfg.tone1750 = ms == 500 || ms == 1000 ? ms : 0; }
         else if (!strcmp(k, "rxmode")) snprintf(cfg.rx_mode, sizeof cfg.rx_mode, "%.12s", v);
         else if (!strcmp(k, "nr")) cfg.nr = atoi(v) ? 1 : 0;
         else if (!strcmp(k, "fskid")) cfg.fskid = atoi(v);
@@ -148,6 +149,7 @@ void config_save(void)
     fprintf(f, "wav_dir=%s\n", cfg.wav_dir);
     fprintf(f, "fskid=%d\n", cfg.fskid);
     fprintf(f, "txfollow=%d\n", cfg.tx_follow);
+    fprintf(f, "tone1750=%d\n", cfg.tone1750);
     fprintf(f, "tpl_report=%d\n", cfg.tpl_report);
     fprintf(f, "scan_on=0x%x\n", cfg.scan_on);
     fprintf(f, "tune_ssb=%d\n", cfg.tune_ssb);

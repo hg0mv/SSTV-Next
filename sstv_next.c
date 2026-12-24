@@ -684,6 +684,21 @@ static const char *tx_device(void)
     return audio_devices[audio_device_selected];   /* same sound card as the input */
 }
 
+/* a 1750 Hz tone burst and a short pause in front of x, to open a repeater (Radio window) */
+static float *access_tone(float *x, long *n)
+{
+    if (!cfg.tone1750) return x;
+    long tone = (long)cfg.tone1750 * AUDIO_RATE / 1000, lead = tone + AUDIO_RATE / 5;
+    float *y = calloc((size_t)(lead + *n), sizeof(float));
+    if (!y) return x;                             /* rather send without it */
+    for (long i = 0; i < tone; i++) {
+        double r = fmin(1.0, fmin(i, tone - 1 - i) / (0.005 * AUDIO_RATE));   /* 5 ms ramps */
+        y[i] = (float)(0.5 * r * sin(2 * M_PI * 1750.0 * i / AUDIO_RATE));
+    }
+    memcpy(y + lead, x, sizeof(float) * (size_t)*n);
+    free(x); *n += lead;
+    return y;
+}
 /* Encode the whole picture, then play it with the PTT keyed. Safety as in DigiPan:
  * the PTT is released on normal end, Esc, error, time limit, window close,
  * SIGINT/SIGTERM/SIGHUP and X connection loss; RX is muted while transmitting. */
@@ -769,6 +784,7 @@ static void tx_session(void)
     image_free(img);
     if (kind == 2) fix_idx = -1;                  /* answered */
     if (!x) { tx_set_msg("TX: cannot code the picture"); atomic_store(&tx_req, 0); atomic_store(&tx_state, 0); return; }
+    if (kind != 3 && kind != 4) x = access_tone(x, &n);      /* not before a tune or level tone */
     x = clock_fix(x, &n);
     atomic_store(&tx_total, n); atomic_store(&tx_done, 0);
     char err[128] = "";
@@ -1963,7 +1979,7 @@ static void log_box(int idx, int x, int y, int w, int h)
 }
 /* ------------------------------------------------------------ radio dialog */
 #define DLG_W 640
-#define DLG_H 572
+#define DLG_H 608
 #define DLG_Y 100
 #define DLG_ROWS 8
 static void rig_refilter(void)
@@ -2125,9 +2141,12 @@ static void draw_rig_dialog(void)
     ui_text(F_SMALL, dx + 358, dy + 491, "Keep on", c.muted);
     button(dx + 420, dy + 472, 96, 28, "DTR +V", cfg_force_dtr && cfg_ptt != PTT_DTR);
     button(dx + 522, dy + 472, 96, 28, "RTS +V", cfg_force_rts && cfg_ptt != PTT_RTS);
-    ui_circle(dx + 344, dy + 545, 4, sc, 1);
-    ui_text_fit(F_SMALL, dx + 354, dy + 550, rig_status, sc, DLG_W - 374);
-    button(dx + 20, dy + 532, 100, 28, "Apply", 1); button(dx + 130, dy + 532, 110, 28, "Disconnect", 0); button(dx + 250, dy + 532, 80, 28, "Close", 0);
+    ui_text(F_SMALL, dx + 20, dy + 531, "Repeater", c.muted);
+    button(dx + 80, dy + 512, 200, 28, cfg.tone1750 == 1000 ? "1750 Hz tone: 1 s" : cfg.tone1750 ? "1750 Hz tone: 0.5 s" : "1750 Hz tone: off", cfg.tone1750 != 0);
+    ui_text_fit(F_SMALL, dx + 296, dy + 531, "sent before each picture, to open an FM repeater", c.muted, 324);
+    ui_circle(dx + 344, dy + 581, 4, sc, 1);
+    ui_text_fit(F_SMALL, dx + 354, dy + 586, rig_status, sc, DLG_W - 374);
+    button(dx + 20, dy + 568, 100, 28, "Apply", 1); button(dx + 130, dy + 568, 110, 28, "Disconnect", 0); button(dx + 250, dy + 568, 80, 28, "Close", 0);
     if (rig_port_menu) {   /* the serial ports found, over the dialog above the Port field */
         int n = port_menu_n(), my = dy + port_menu_y(), mw = 560;
         ui_shadow(dx + 60, my, mw, n * 22 + 10, 8, 16, 0.5);
@@ -2225,9 +2244,10 @@ static void draw_rig_dialog(void)
         else if (tx_active()) snprintf(rig_status, sizeof rig_status, "Stop the transmission first");
         else { if (dtr) cfg_force_dtr ^= 1; else cfg_force_rts ^= 1; if (cfg_cat || rig_own_ptt()) rig_do_apply(); else config_save(); }
     }
-    else if (hit(rx, ry, 20, 532, 100, 28)) { if (!cfg_cat && (cfg_ptt == PTT_CAT || rig_is_numeric(rig_filter))) cfg_cat = CAT_HAMLIB; rig_do_apply(); }
-    else if (hit(rx, ry, 130, 532, 110, 28)) { if (tx_active()) snprintf(rig_status, sizeof rig_status, "Stop the transmission first"); else { cfg_cat = 0; cfg_ptt = PTT_VOX; rig_do_apply(); } }
-    else if (hit(rx, ry, 250, 532, 80, 28)) rig_dlg_close();
+    else if (hit(rx, ry, 20, 568, 100, 28)) { if (!cfg_cat && (cfg_ptt == PTT_CAT || rig_is_numeric(rig_filter))) cfg_cat = CAT_HAMLIB; rig_do_apply(); }
+    else if (hit(rx, ry, 130, 568, 110, 28)) { if (tx_active()) snprintf(rig_status, sizeof rig_status, "Stop the transmission first"); else { cfg_cat = 0; cfg_ptt = PTT_VOX; rig_do_apply(); } }
+    else if (hit(rx, ry, 250, 568, 80, 28)) rig_dlg_close();
+    else if (hit(rx, ry, 80, 512, 200, 28)) { cfg.tone1750 = cfg.tone1750 == 0 ? 500 : cfg.tone1750 == 500 ? 1000 : 0; config_save(); }
 }
 static void rig_dlg_key(KeySym ks, const char *kb, int kl)
 {
