@@ -16,6 +16,7 @@ typedef struct {
     char wav_dir[256];      /* where "Decode WAV file..." opened a recording last ("" = home) */
     char overlay[64];       /* text put on the TX image, %M = my call */
     char tx_mode[16];       /* mode id, e.g. "s2" */
+    int tx_follow;          /* the TX mode follows the received picture */
     char rx_mode[16];       /* "auto" or a mode id (receive without VIS) */
     int  nr;                /* QRM speck removal on received pictures */
     char tpl[48];           /* template put on the transmitted picture */

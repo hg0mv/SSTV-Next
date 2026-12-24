@@ -257,6 +257,27 @@ static void tx_mode_set(int i)
     snprintf(cfg.tx_mode, sizeof cfg.tx_mode, "%s", tx_is_drm() ? "drm" : MODE_ID(tx_mode_i));
 }
 
+static void tx_prepare(int full);
+/* reply in the mode the other station uses: once per reception, at its clean VIS, or
+ * when a whole picture (started without one) is in; never from a fragment or noise */
+static void tx_follow(const live_status *was, const live_status *now)
+{
+    if (!cfg.tx_follow || tx_active()) return;
+    int want = -1;
+    if (now->drm_sync) { if (!was->drm_sync) want = NMODEIDS; }
+    else if (now->state == LIVE_RX) {
+        if (now->mode && now->vis >= 0 && (was->state != LIVE_RX || was->mode != now->mode))
+            for (int i = 0; i < NMODEIDS; i++) if (sstv_mode_at(i) == now->mode) want = i;
+    }
+    else if (was->state == LIVE_RX && was->vis < 0 && now->mode && now->lines >= sstv_nlines(now->mode)) {
+        for (int i = 0; i < NMODEIDS; i++) if (sstv_mode_at(i) == now->mode) want = i;
+    }
+    if (want < 0 || want == tx_mode_i) return;
+    tx_mode_set(want); config_save(); tx_prepare(0);
+    char m[80]; snprintf(m, sizeof m, "TX mode: %s, as received", want == NMODEIDS ? "Digital DRM" : tx_mode()->name);
+    tx_set_msg(m);
+}
+
 /* ================================================================ drawing */
 
 static col_t rgb(unsigned r, unsigned g, unsigned b) { return RGB(r, g, b); }
@@ -2999,7 +3020,8 @@ static int mode_menu = 0;                 /* 0 closed, 1 RX mode, 2 TX mode */
 static int mm_n(void) { return NMODEIDS + 1; }   /* RX: Auto + modes; TX: modes + DRM */
 static int mm_rows(void) { return (mm_n() + MM_COLS - 1) / MM_COLS; }
 static int mm_w(void) { return MM_COLS * MM_CW + 16; }
-static int mm_h(void) { return mm_rows() * MM_RH + 40; }
+static int mm_foot(void) { return mode_menu == 2 ? MM_RH + 6 : 0; }   /* TX: the "follow" switch */
+static int mm_h(void) { return mm_rows() * MM_RH + 40 + mm_foot(); }
 static int mm_x(void)
 {
     int x = mode_menu == 1 ? 440 : RX0() + 264 + 22 + 44;
@@ -3032,13 +3054,20 @@ static void draw_mode_menu(void)
         if (k == cur) ui_rrect(cx, cy, MM_CW - 4, MM_RH - 2, 5, c.blue, 1);
         ui_text_fit(F_REG, cx + 8, cy + 16, mm_label(k), c.text, MM_CW - 16);
     }
+    if (mm_foot()) {
+        int fy = y + 34 + mm_rows() * MM_RH;
+        ui_fill(x + 8, fy - 2, w - 16, 1, c.menuline);
+        if (cfg.tx_follow) ui_rrect(x + 8, fy + 2, w - 16, MM_RH - 2, 5, c.blue, 1);
+        ui_text_fit(F_REG, x + 16, fy + 18, cfg.tx_follow ? "Auto: same as received - on" : "Auto: same as received - off", c.text, w - 32);
+    }
 }
 /* a click with the menu open: picks a mode or closes it; 1 = a mode was chosen */
 static int mode_menu_click(int bx, int by)
 {
-    int x = mm_x(), y = mm_y(), which = mode_menu;
+    int x = mm_x(), y = mm_y(), which = mode_menu, foot = mm_foot(), h = mm_h();
     mode_menu = 0;
     if (bx < x + 8 || by < y + 30) return 0;
+    if (foot && by >= y + h - foot - 4 && by < y + h && bx < x + mm_w() - 8) { cfg.tx_follow = !cfg.tx_follow; config_save(); return 1; }
     int col = (bx - x - 8) / MM_CW, row = (by - y - 30) / MM_RH;
     if (col >= MM_COLS || row >= mm_rows()) return 0;
     int k = col * mm_rows() + row;
@@ -4274,13 +4303,17 @@ int main(int argc, char **argv)
         }
         int stchg = memcmp(&st, &rx_st, sizeof st) != 0;
         int drmchg = st.drm_sync != rx_st.drm_sync || strcmp(st.drm_call, rx_st.drm_call) || strcmp(st.drm_info, rx_st.drm_info);
+        live_status was = rx_st;
         rx_st = st;
         if (st.state == LIVE_RX && st.mode) snprintf(last_mode_name, sizeof last_mode_name, "%s", st.mode->name);
         else if (st.drm_sync) snprintf(last_mode_name, sizeof last_mode_name, "DRM");
         if (newpic) { image_free(rx_img); rx_img = ni; }
         if (rx_menu && st.state != LIVE_RX) { rx_menu = 0; draw(); }   /* nothing left to stop */
+        int tx_was = tx_mode_i;
+        tx_follow(&was, &st);
         int covered = rig_dlg || log_dlg || ftp_dlg || lvl_dlg || quit_dlg || audio_menu || scan_menu || mode_menu || gal_menu || rx_menu;     /* a dialog or menu lies over the panels */
         if (scan_tick(&st) && !rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg && !quit_dlg) { draw_scan_button(); draw_rx_msg(); if (scan_menu) draw_scan_menu(); if (mode_menu) { draw_mode_menu(); flush_ui(); } if (gal_menu) { draw_gal_menu(); flush_ui(); } }
+        if (tx_mode_i != tx_was && !covered && !edit_mode) draw_tx_panel();
         if (started && view_img) { close_view(); if (!covered) draw(); }
         else if (!covered) {
             if ((newpic || drmchg) && !view_img && !edit_mode) draw_picture();

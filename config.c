@@ -52,6 +52,7 @@ static int load_file(const char *path, int ours)
         else if (!strcmp(k, "wav_dir")) snprintf(cfg.wav_dir, sizeof cfg.wav_dir, "%.250s", v);
         else if (!strcmp(k, "overlay")) snprintf(cfg.overlay, sizeof cfg.overlay, "%.60s", v);
         else if (!strcmp(k, "txmode")) snprintf(cfg.tx_mode, sizeof cfg.tx_mode, "%.12s", v);
+        else if (!strcmp(k, "txfollow")) cfg.tx_follow = atoi(v) ? 1 : 0;
         else if (!strcmp(k, "rxmode")) snprintf(cfg.rx_mode, sizeof cfg.rx_mode, "%.12s", v);
         else if (!strcmp(k, "nr")) cfg.nr = atoi(v) ? 1 : 0;
         else if (!strcmp(k, "fskid")) cfg.fskid = atoi(v);
@@ -109,6 +110,7 @@ void config_load(void)
     snprintf(cfg.tx_mode, sizeof cfg.tx_mode, "s2");
     snprintf(cfg.rx_mode, sizeof cfg.rx_mode, "auto");
     cfg.nr = 1;
+    cfg.tx_follow = 1;
     cfg.wf_speed = 1; cfg.wf_range = 1;
     cfg.fskid = 1;
     cfg.scan_on = 0x2B6;      /* 3.735 7.165 14.230 14.233 21.340 28.680 */
@@ -145,6 +147,7 @@ void config_save(void)
             cfg.audio, cfg.rx_dir, cfg.tx_dir, cfg.overlay, cfg.tx_mode, cfg.rx_mode, cfg.nr, cfg.tpl);
     fprintf(f, "wav_dir=%s\n", cfg.wav_dir);
     fprintf(f, "fskid=%d\n", cfg.fskid);
+    fprintf(f, "txfollow=%d\n", cfg.tx_follow);
     fprintf(f, "tpl_report=%d\n", cfg.tpl_report);
     fprintf(f, "scan_on=0x%x\n", cfg.scan_on);
     fprintf(f, "tune_ssb=%d\n", cfg.tune_ssb);
