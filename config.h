@@ -17,6 +17,7 @@ typedef struct {
     char overlay[64];       /* text put on the TX image, %M = my call */
     char tx_mode[16];       /* mode id, e.g. "s2" */
     int tx_follow;          /* the TX mode follows the received picture */
+    int tone1750;           /* ms of 1750 Hz before a transmission, to open a repeater; 0 = off */
     char rx_mode[16];       /* "auto" or a mode id (receive without VIS) */
     int  nr;                /* QRM speck removal on received pictures */
     char tpl[48];           /* template put on the transmitted picture */
