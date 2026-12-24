@@ -5,10 +5,16 @@
 ### Added
 - **Quit question**: the window's close button (Alt+F4) and Ctrl+Q ask *Quit SSTV Next?* first,
   so that a stray click cannot end a reception or a transmission. Enter quits, Esc cancels.
+- **Stop and discard**: right click on the picture being received drops a false reception
+  (nothing is saved); the scanner goes on at once.
 
 ### Fixed
 - **Ask repeat of a digital (HamDRM) picture opened a reply** when RECEIVED had pictures: the
   hidden *Reply* button in the same place took the click.
+- **The scanner could stay on one frequency for ever** when short false receptions came
+  less than about 50 s apart: each one started the waiting again. Only a whole picture (or a
+  digital signal) now gets the 45 s *F1: send* offer, and a later fragment does not extend
+  it; after a fragment alone the scanner goes on after 6 s of quiet.
 - **Messages in the TRANSMIT panel were printed over the folder name** and neither could be read.
 
 ## 1.1.1 (2026-12-21)

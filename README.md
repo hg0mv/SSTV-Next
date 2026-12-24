@@ -264,9 +264,11 @@ Windows release, OpenJPEG `openjp2.dll` with `vcruntime140.dll`) are copied from
   - **Scan** (needs CAT): the radio goes round the selected frequencies (right click on
     the button: 3.730 3.735 7.165 7.171 14.230 14.233 18.160 21.340 24.975 28.680 MHz),
     in DATA mode (Hamlib PKTLSB below 10 MHz, PKTUSB above; on the FT-891 D-L / D-U),
-    12 s on each. Where an analog or digital picture is found it stays; 6 s after the
-    picture, if nothing else comes, it shows *quiet now - F1: send* for 45 s, then goes
-    on. Sending pauses the scanner on that frequency (a QSO); a click on Scan goes on.
+    12 s on each. Where an analog or digital picture is found it stays; 6 s after a whole
+    picture (or a digital signal), if nothing else comes, it shows *quiet now - F1: send*
+    for 45 s, then goes on. After a fragment or a false start it goes on after those 6 s.
+    A false reception can be stopped with a right click on the picture, *Stop and
+    discard*; the scanner then moves on at once. Sending pauses the scanner on that frequency (a QSO); a click on Scan goes on.
     The scanner never transmits by itself: is the frequency really free, is the antenna
     right for that band - that is the operator's decision.
   - **Other radios**: the scanner is not FT-891 specific; it works with any radio Hamlib

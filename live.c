@@ -684,6 +684,21 @@ static void work_rx(live *l)
     if (got > 12 && got - info.last_sync > lost) finish_rx(l, 1);
 }
 
+/* the user says the picture being received is a false one: drop it all */
+static void discard_rx(live *l)
+{
+    live_status st;
+    pthread_mutex_lock(&l->omx);
+    st = l->st;
+    image_free(l->img); l->img = NULL; l->gen++;      /* the empty picture area again */
+    pthread_mutex_unlock(&l->omx);
+    st.state = LIVE_IDLE; st.mode = NULL; st.lines = 0;
+    publish(l, NULL, &st);
+    l->frz_lines = 0; l->pending = 0; l->vchk = 0;
+    l->search_from = l->sync_from = l->n;
+    set_msg(l, "Reception stopped - not saved");
+}
+
 /* ---------------------------------------------------- digital (HamDRM) --- */
 
 static const char *qam_name[3] = {"4-QAM", "16-QAM", "64-QAM"};
@@ -888,7 +903,8 @@ static void *engine(void *arg)
 
         live_status st; pthread_mutex_lock(&l->omx); st = l->st; pthread_mutex_unlock(&l->omx);
         int stop = st.state == LIVE_RX ? atomic_exchange(&l->stop_req, 0) : 0;
-        if (stop) finish_rx(l, stop == 1 ? 2 : 3);  /* Save now / end of the recording */
+        if (stop == 3) discard_rx(l);
+        else if (stop) finish_rx(l, stop == 1 ? 2 : 3);  /* Save now / end of the recording */
         else if (st.state == LIVE_RX) {
             if (l->n - l->last_work >= (long)(0.5 * l->fs)) { l->last_work = l->n; work_rx(l); }
         } else {
@@ -960,6 +976,7 @@ void live_mute(live *l, int on) { atomic_store(&l->mute, on); }
 void live_set_clock(live *l, double ppm) { pthread_mutex_lock(&l->omx); l->own_ppm = ppm; pthread_mutex_unlock(&l->omx); }
 void live_set_nr(live *l, int on) { atomic_store(&l->nr, on); }
 void live_stop(live *l) { atomic_store(&l->stop_req, 1); }
+void live_discard(live *l) { atomic_store(&l->stop_req, 3); }
 void live_end_input(live *l) { atomic_store(&l->stop_req, 2); }
 void live_reset(live *l) { atomic_store(&l->reset_req, 1); }
 
@@ -989,9 +1006,9 @@ int live_snapshot(live *l, unsigned *gen, image **img, live_status *st)
     int r = 0;
     pthread_mutex_lock(&l->omx);
     *st = l->st;
-    if (l->img && l->gen != *gen) {
-        image *c = image_new(l->img->w, l->img->h);
-        memcpy(c->px, l->img->px, (size_t)c->w * c->h * 3);
+    if (l->gen != *gen) {                             /* (NULL: the picture was discarded) */
+        image *c = NULL;
+        if (l->img) { c = image_new(l->img->w, l->img->h); memcpy(c->px, l->img->px, (size_t)c->w * c->h * 3); }
         *img = c; *gen = l->gen; r = 1;
     }
     pthread_mutex_unlock(&l->omx);
