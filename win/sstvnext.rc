@@ -11,8 +11,8 @@ BEGIN
     BEGIN
       VALUE "FileDescription", "SSTV Next - analog and digital SSTV"
       VALUE "ProductName", "SSTV Next"
-      VALUE "FileVersion", "1.1.2-test1"
-      VALUE "ProductVersion", "1.1.2-test1"
+      VALUE "FileVersion", "1.1.2-test2"
+      VALUE "ProductVersion", "1.1.2-test2"
     END
   END
   BLOCK "VarFileInfo"
