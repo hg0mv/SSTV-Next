@@ -317,7 +317,9 @@ Windows release, OpenJPEG `openjp2.dll` with `vcruntime140.dll`) are copied from
     a template with only another callsign are recognised as different.
 - **Transmission**: choose a background from the pictures in `~/sstv/tx` (`<` `>` or the
   arrow keys), PNG/JPEG/BMP/PPM. The picture is cropped to the mode's size (from the centre).
-  **Mode**: click for a list of all modes, right click / wheel steps back / forward. **Templ**
+  **Mode**: click for a list of all modes, right click / wheel steps back / forward. With
+  *Auto: same as received* (at the bottom of the list, on by default) it follows the mode of
+  the received picture, so that the reply goes out in it. **Templ**
   selects the template put on the picture. **Send / F1** starts, **Esc** stops. PTT handling
   and the safety cut-offs are the same as in DigiPan Next.
   **Tune** sends a steady 1500 Hz tone for 10 s at the same level as a picture, for the

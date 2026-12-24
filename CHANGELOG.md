@@ -15,6 +15,10 @@
   which sends that many new parity blocks (and one more).
 - **Stop and discard**: right click on the picture being received drops a false reception
   (nothing is saved); the scanner goes on at once.
+- **The TX mode follows the received picture** (also *Digital DRM* and *NDS-500*), so that the reply goes
+  out in the same mode: at a clean VIS header, or when a whole picture without one is in.
+  A fragment or noise does not change it. Switch: *Auto: same as received* at the bottom of
+  the Mode list (on by default). (Asked by David KI6ZHD.)
 
 ### Fixed
 - **Ask repeat of a digital (HamDRM) picture opened a reply** when RECEIVED had pictures: the
