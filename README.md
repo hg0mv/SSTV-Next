@@ -29,6 +29,8 @@ it.
   narrower discriminator.
   Automatic mode detection from the VIS header, or from the sync pulses when the VIS was
   missed. Robust against QRM on the header, slant correction, QRM speck filter.
+- **Weak-signal pictures**: where the signal is weak the picture is demodulated through a
+  narrower filter (less noise, slightly softer edges), line by line by the measured SNR.
 - **Weak-signal reception**: the VIS header and the sync pulses are also detected with
   narrow-band (matched) filters, not only with the FM discriminator, so reception starts
   and holds down to about 0 dB SNR (2.5 kHz bandwidth), well below where the picture

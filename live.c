@@ -50,6 +50,9 @@ struct live {
     fmdemod *dmn;        /* narrow-mode discriminator (MP73-N ...) */
     float  *nf, *nY;     /* its output and baseband, delayed ndel samples more than f */
     double *nP, *nQ;
+    fmdemod *dms;        /* the weak-signal discriminator (same delay as dm) */
+    float  *sf;
+    double *sP, *sQ;
     long    ndel;
     tonespec *ts;        /* tone powers for weak VIS headers */
     float  *Y;           /* complex baseband of f (re, im) */
@@ -115,7 +118,7 @@ struct live {
 
 /* ------------------------------------------------------------- buffer --- */
 
-static void buf_append(live *l, float y, float yn)
+static void buf_append(live *l, float y, float yn, float ys)
 {
     if (l->n + 1 >= l->cap) {
         long nc = l->cap ? l->cap * 2 : (long)(l->fs * 60);
@@ -127,7 +130,10 @@ static void buf_append(live *l, float y, float yn)
         l->nP = realloc(l->nP, (size_t)(nc + 1) * sizeof(double));
         l->nQ = realloc(l->nQ, (size_t)(nc + 1) * sizeof(double));
         l->nY = realloc(l->nY, (size_t)nc * 2 * sizeof(float));
-        if (!l->cap) l->P[0] = l->Q[0] = l->nP[0] = l->nQ[0] = 0;
+        l->sf = realloc(l->sf, (size_t)nc * sizeof(float));
+        l->sP = realloc(l->sP, (size_t)(nc + 1) * sizeof(double));
+        l->sQ = realloc(l->sQ, (size_t)(nc + 1) * sizeof(double));
+        if (!l->cap) l->P[0] = l->Q[0] = l->nP[0] = l->nQ[0] = l->sP[0] = l->sQ[0] = 0;
         l->cap = nc;
     }
     l->f[l->n] = y;
@@ -138,6 +144,9 @@ static void buf_append(live *l, float y, float yn)
     fmdemod_baseband(l->dmn, &l->nY[2 * l->n], &l->nY[2 * l->n + 1]);
     l->nP[l->n + 1] = l->nP[l->n] + yn;
     l->nQ[l->n + 1] = l->nQ[l->n] + (double)yn * yn;
+    l->sf[l->n] = ys;
+    l->sP[l->n + 1] = l->sP[l->n] + ys;
+    l->sQ[l->n + 1] = l->sQ[l->n] + (double)ys * ys;
     l->n++;
 }
 
@@ -154,6 +163,9 @@ static void buf_trim(live *l, long k)
     memmove(l->nf, l->nf + k, (size_t)(l->n - k) * sizeof(float));
     memmove(l->nY, l->nY + 2 * k, (size_t)(l->n - k) * 2 * sizeof(float));
     for (long i = 0; i <= l->n - k; i++) { l->nP[i] = l->nP[i + k] - p0; l->nQ[i] = l->nQ[i + k] - q0; }
+    p0 = l->sP[k]; q0 = l->sQ[k];
+    memmove(l->sf, l->sf + k, (size_t)(l->n - k) * sizeof(float));
+    for (long i = 0; i <= l->n - k; i++) { l->sP[i] = l->sP[i + k] - p0; l->sQ[i] = l->sQ[i + k] - q0; }
     l->n -= k;
     l->abs0 += k;
     {   /* tone rows older than the buffer (a few ms of margin) */
@@ -193,13 +205,16 @@ static void tone_row(live *l, float x)
 
 /* nb: the narrow-mode buffer, shifted by its longer filter delay so that its sample i is
  * at the same time as sample i of b */
-static void fbuf_of(const live *l, sstv_fbuf *b, sstv_fbuf *nb)
+static void fbuf_of(const live *l, sstv_fbuf *b, sstv_fbuf *nb, sstv_fbuf *sb)
 {
     memset(b, 0, sizeof *b);
     b->f = l->f; b->n = l->n; b->fs = l->fs; b->P = l->P; b->Q = l->Q;
     b->T = l->T; b->tn = l->tn; b->y = l->Y; b->tstep = l->fs / 1000.0;
     b->t0f = l->tbase * b->tstep - (double)l->abs0;
     b->fc = FM_CENTER;
+    memset(sb, 0, sizeof *sb);
+    sb->f = l->sf; sb->n = l->n; sb->fs = l->fs; sb->P = l->sP; sb->Q = l->sQ;
+    b->soft = l->sf ? sb : NULL;
     long k = l->ndel;
     if (l->n > k && l->nf) {
         memset(nb, 0, sizeof *nb);
@@ -464,7 +479,7 @@ static void finish_rx(live *l, int reason)    /* 0 complete, 1 signal lost, 2 Sa
     live_status st;
     pthread_mutex_lock(&l->omx); st = l->st; pthread_mutex_unlock(&l->omx);
     const sstv_mode *m = st.mode;
-    sstv_fbuf b, nb; fbuf_of(l, &b, &nb);
+    sstv_fbuf b, nb, sb; fbuf_of(l, &b, &nb, &sb);
     sstv_rxinfo info;
     image *img = sstv_decode_ex(&b, m, l->t0, l->off, atomic_load(&l->nr) ? SSTV_NR : 0, &info);
     double bb = info.line_ms * l->fs / 1000.0, start = info.end - sstv_nlines(m) * bb;
@@ -572,7 +587,7 @@ static int rs_resume(live *l, const sstv_mode *m, double t0)
 
 static void work_idle(live *l)
 {
-    sstv_fbuf b, nb; fbuf_of(l, &b, &nb);
+    sstv_fbuf b, nb, sb; fbuf_of(l, &b, &nb, &sb);
     const sstv_mode *force;
     pthread_mutex_lock(&l->omx); force = l->force; pthread_mutex_unlock(&l->omx);
 
@@ -644,7 +659,7 @@ static void work_rx(live *l)
     live_status st;
     pthread_mutex_lock(&l->omx); st = l->st; pthread_mutex_unlock(&l->omx);
     const sstv_mode *m = st.mode;
-    sstv_fbuf b, nb; fbuf_of(l, &b, &nb);
+    sstv_fbuf b, nb, sb; fbuf_of(l, &b, &nb, &sb);
     sstv_rxinfo info;
     image *img = sstv_decode_ex(&b, m, l->t0, l->off, atomic_load(&l->nr) ? SSTV_NR : 0, &info);
     int H = sstv_nlines(m);
@@ -876,6 +891,7 @@ static void *engine(void *arg)
             l->search_from = l->sync_from = 0;
             fmdemod_free(l->dm); l->dm = fmdemod_new(l->fs);
             fmdemod_free(l->dmn); l->dmn = fmdemod_new_narrow(l->fs);
+            fmdemod_free(l->dms); l->dms = fmdemod_new_soft(l->fs);
             ts_free(l->ts); l->ts = ts_new(l->fs, fmdemod_delay(l->dm));
             l->abs0 = 0; l->tn = 0; l->tbase = 0;
             drm_rx_reset(&l->drm);
@@ -886,7 +902,7 @@ static void *engine(void *arg)
 
         for (unsigned long i = 0; i < avail; i++) {
             float f = fmdemod_process(l->dm, tmp[i]);
-            buf_append(l, f, fmdemod_process(l->dmn, tmp[i]));
+            buf_append(l, f, fmdemod_process(l->dmn, tmp[i]), fmdemod_process(l->dms, tmp[i]));
             fskid_process(&l->fid, f);
             tone_row(l, tmp[i]);
         }
@@ -926,6 +942,7 @@ live *live_new(double fs, const char *save_dir)
     l->ring = calloc(RING, sizeof(float));
     l->dm = fmdemod_new(fs);
     l->dmn = fmdemod_new_narrow(fs);
+    l->dms = fmdemod_new_soft(fs);
     l->ndel = fmdemod_delay(l->dmn) - fmdemod_delay(l->dm);
     if (l->ndel < 0) l->ndel = 0;                    /* (the narrow filter is the longer one) */
     l->st.snr = NAN;
@@ -959,6 +976,7 @@ void live_free(live *l)
     fskid_free(&l->fid);
     free(l->ring); free(l->f); free(l->Y); free(l->P); free(l->Q);
     free(l->nf); free(l->nY); free(l->nP); free(l->nQ);
+    fmdemod_free(l->dms); free(l->sf); free(l->sP); free(l->sQ);
     image_free(l->img);
     image_free(l->frz);
     free(l);

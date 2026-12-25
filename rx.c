@@ -18,6 +18,7 @@ int sstv_fbuf_init(sstv_fbuf *b, const float *f, long n, double fs)
     b->fs = fs;
     b->fc = FM_CENTER;
     b->nb = NULL;
+    b->soft = NULL;
     b->T = NULL;
     b->y = NULL;
     b->tn = 0;
@@ -1090,6 +1091,35 @@ image *sstv_decode(const sstv_fbuf *b, const sstv_mode *m, double t0, double off
     return sstv_decode_ex(b, m, t0, off, 0, info);
 }
 
+/* per line: 0 = the normal filter, 1 = the narrow one. Full below SOFT_SNR, none above
+ * SHARP_SNR, from the median sync SNR of the lines around it. NULL: all 0. */
+#define SOFT_SNR  14.0
+#define SHARP_SNR 22.0
+#define SOFT_AVG  6                  /* lines on each side */
+static float *soft_weights(const sstv_fbuf *b, double a, double bb, int W, int H, double off, double fsync)
+{
+    if (fabs(off) > 200) return NULL;           /* far off tune the narrow filter would cut */
+    int len = (int)lround(0.8 * W), max = (int)lround(0.005 * b->fs);
+    if (len > max) len = max;
+    double *d = malloc((size_t)H * sizeof(double));
+    float *w = calloc((size_t)H, sizeof(float));
+    if (!d || !w) { free(d); free(w); return NULL; }
+    for (int k = 0; k < H; k++) {
+        double v = sync_purity(b, (long)lround(a + bb * k + 0.1 * W), len, off, fsync);
+        d[k] = v < 0 ? NAN : purity_snr(v, len, b->fs);
+    }
+    for (int k = 0; k < H; k++) {
+        double near_[2 * SOFT_AVG + 1];
+        int n = 0;
+        for (int j = k - SOFT_AVG; j <= k + SOFT_AVG; j++) if (j >= 0 && j < H && !isnan(d[j])) near_[n++] = d[j];
+        if (!n) continue;
+        double s = (SHARP_SNR - median_d(near_, n)) / (SHARP_SNR - SOFT_SNR);
+        w[k] = (float)(s < 0 ? 0 : s > 1 ? 1 : s);
+    }
+    free(d);
+    return w;
+}
+
 image *sstv_decode_ex(const sstv_fbuf *b, const sstv_mode *m, double t0, double off, int flags, sstv_rxinfo *info)
 {
     b = fb_for(b, sstv_is_narrow(m));
@@ -1210,6 +1240,8 @@ image *sstv_decode_ex(const sstv_fbuf *b, const sstv_mode *m, double t0, double 
             lq[k] = (unsigned char)(q < 1 ? 1 : q > 80 ? 80 : q);
         }
     }
+    /* how much of each line comes from the narrower filter: by the SNR around it (QSB) */
+    float *soft = b->soft && b->y && np >= 8 ? soft_weights(b, a, bb, W, H, off, fsync) : NULL;
     free(K);
     free(T);
     syncbox_free(&sb);
@@ -1232,6 +1264,10 @@ image *sstv_decode_ex(const sstv_fbuf *b, const sstv_mode *m, double t0, double 
             for (int x = 0; x < Wd; x++) {
                 double f = avg_frac(b, st0 + x * pd, st0 + (x + 1) * pd);
                 if (isnan(f)) continue;                   /* not received yet: keep black */
+                if (soft && soft[k] > 0) {
+                    double g2 = avg_frac(b->soft, st0 + x * pd, st0 + (x + 1) * pd);
+                    if (!isnan(g2)) f += soft[k] * (g2 - f);
+                }
                 double v = (f - off - fblack) * 255.0 / (fwhite - fblack);
                 unsigned char u = (unsigned char)(v < 0 ? 0 : v > 255 ? 255 : v + 0.5);
                 /* luma/RGB scan belongs to one row; PD chroma is shared by all rows */
@@ -1252,6 +1288,7 @@ image *sstv_decode_ex(const sstv_fbuf *b, const sstv_mode *m, double t0, double 
                 }
         }
     }
+    free(soft);
     if (flags & SSTV_NR) {
         /* only rows that have been received (an unreceived row reads as all 0) */
         unsigned char *ok = calloc((size_t)m->height, 1);

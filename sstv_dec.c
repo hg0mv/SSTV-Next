@@ -66,6 +66,10 @@ int main(int argc, char **argv)
     nfb.fc = NFM_CENTER;
     nfb.y = ny;
     fb.nb = &nfb;
+    float *sf = fm_demod_buffer_soft(x, n, fs);          /* the picture of a weak signal */
+    sstv_fbuf sfb;
+    if (sstv_fbuf_init(&sfb, sf, n, fs)) { fprintf(stderr, "out of memory\n"); return 1; }
+    fb.soft = &sfb;
     /* weak-signal helpers: baseband for the sync matched filter, tone rows for the VIS */
     long nrow = (long)(n * 1000.0 / fs) + 2, first = -1;
     float *T = calloc((size_t)nrow * TS_NB, sizeof(float));

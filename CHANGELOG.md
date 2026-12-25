@@ -3,6 +3,11 @@
 ## 1.1.2 (not released yet)
 
 ### Added
+- **Better pictures from weak signals**: the picture is taken through a narrower filter
+  (+-750 Hz) where the measured SNR of the lines is low, and through the normal one (+-1100 Hz)
+  where it is good, with a smooth change between 14 and 22 dB, so that a fade (QSB) is handled
+  line by line. On the simulated channel (white noise) the gain is about 2 dB PSNR from 3 to
+  15 dB SNR; fine edges are a little softer there. Automatic, nothing to set; also in *sstv_dec*.
 - **1750 Hz tone** to open an FM repeater: *Radio* window, *Repeater* row: off (the default),
   0.5 s or 1 s. It is sent after the PTT and before every transmission of a picture (and of a
   digital repeat request or fix), followed by a short pause; not before the tune and level tones.
