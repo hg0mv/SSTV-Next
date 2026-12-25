@@ -22,6 +22,8 @@ double   fmdemod_center(const fmdemod *d);
 void     fmdemod_free(fmdemod *d);
 float    fmdemod_process(fmdemod *d, float x);
 int      fmdemod_delay(const fmdemod *d);
+/* for the picture of a weak signal: the same discriminator with a narrower low-pass, same delay */
+fmdemod *fmdemod_new_soft(double fs);
 /* filtered complex baseband (around FM_CENTER) of the sample just processed */
 void     fmdemod_baseband(const fmdemod *d, float *re, float *im);
 
@@ -29,6 +31,8 @@ void     fmdemod_baseband(const fmdemod *d, float *re, float *im);
 float   *fm_demod_buffer(const float *x, long n, double fs);
 /* the same, also giving the complex baseband (2 floats per sample, malloc'd) */
 float   *fm_demod_buffer_ex(const float *x, long n, double fs, float **baseband);
+/* the same with the weak-signal discriminator */
+float   *fm_demod_buffer_soft(const float *x, long n, double fs);
 /* the same with the narrow-mode discriminator */
 float   *fm_demod_buffer_narrow(const float *x, long n, double fs, float **baseband);
 

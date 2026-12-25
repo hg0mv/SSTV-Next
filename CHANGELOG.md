@@ -3,6 +3,11 @@
 ## 1.2 (not released yet)
 
 ### Added
+- **Better pictures from weak signals**: the picture is taken through a narrower filter
+  (+-750 Hz) where the measured SNR of the lines is low, and through the normal one (+-1100 Hz)
+  where it is good, with a smooth change between 14 and 22 dB, so that a fade (QSB) is handled
+  line by line. On the simulated channel (white noise) the gain is about 2 dB PSNR from 3 to
+  15 dB SNR; fine edges are a little softer there. Automatic, nothing to set; also in *sstv_dec*.
 - **Wavelog upload** (off by default): every logged QSO is also sent to your Wavelog server.
   *Log list* > *Wavelog...*. A QSO that cannot be sent waits in a queue, also over a restart.
 - **New release notice**: the header says when a newer stable release is out, and a click
