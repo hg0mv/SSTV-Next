@@ -2,6 +2,9 @@
 
 ## 1.1.3 (not released yet)
 
+### Added
+- **Scanner: 27.700 MHz** (USB) in the frequency list; not ticked by default.
+
 ### Fixed
 - **Scanner: no visible way to stop it.** While scanning, the button now reads *Stop* and the
   frequency. A click also ends the scan from the pause after a transmission (before, it

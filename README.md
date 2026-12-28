@@ -271,7 +271,7 @@ Windows release, OpenJPEG `openjp2.dll` with `vcruntime140.dll`) are copied from
     the title shows its offset and strength (for example `1900 Hz -12 Hz  +24 dB`). A green
     mark on the left edge of the waterfall shows where a picture was being received.
   - **Scan** (needs CAT): the radio goes round the selected frequencies (right click on
-    the button: 3.730 3.735 7.165 7.171 14.230 14.233 18.160 21.340 24.975 28.680 MHz),
+    the button: 3.730 3.735 7.165 7.171 14.230 14.233 18.160 21.340 24.975 27.700 28.680 MHz),
     in DATA mode (Hamlib PKTLSB below 10 MHz, PKTUSB above; on the FT-891 D-L / D-U),
     12 s on each. Where an analog or digital picture is found it stays; 6 s after a whole
     picture (or a digital signal), if nothing else comes, it shows *quiet now - F1: send*

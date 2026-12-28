@@ -2941,10 +2941,12 @@ static void draw_audio_menu_overlay(void)
 /* Goes round the SSTV frequencies (rig in DATA mode: D-L below 10 MHz, D-U above), stays
  * where it finds a picture (analog or digital), and when the frequency has gone quiet
  * after it offers to send (F1). It never transmits by itself. */
-typedef struct { double mhz; int usb; } ScanFreq;
+/* in the order shown and scanned; bit: its place in cfg.scan_on, never changes (a new
+   frequency takes the next free one, so that saved ticks keep their meaning) */
+typedef struct { double mhz; int usb, bit; } ScanFreq;
 static const ScanFreq scan_list[] = {
-    {3.730, 0}, {3.735, 0}, {7.165, 0}, {7.171, 0}, {14.230, 1},
-    {14.233, 1}, {18.160, 1}, {21.340, 1}, {24.975, 1}, {28.680, 1},
+    {3.730, 0, 0}, {3.735, 0, 1}, {7.165, 0, 2}, {7.171, 0, 3}, {14.230, 1, 4},
+    {14.233, 1, 5}, {18.160, 1, 6}, {21.340, 1, 7}, {24.975, 1, 8}, {27.700, 1, 10}, {28.680, 1, 9},
 };
 #define NSCAN ((int)(sizeof scan_list / sizeof scan_list[0]))
 #define SCAN_MODE_H 30       /* the DATA / SSB row under the frequency list */
@@ -2981,7 +2983,7 @@ static int scan_next(void)
     if (!cfg.scan_on) return -1;
     for (int k = 1; k <= NSCAN; k++) {
         int i = (scan_i + k + NSCAN) % NSCAN;
-        if (cfg.scan_on & (1u << i)) return i;
+        if (cfg.scan_on & (1u << scan_list[i].bit)) return i;
     }
     return -1;
 }
@@ -3257,7 +3259,7 @@ static void draw_scan_menu(void)
     ui_rrect_line(x, y, w, h, 8, c.menuline, 1);
     ui_text(F_SMALL, x + 12, y + 20, "Frequencies to scan", c.muted);
     for (int i = 0; i < NSCAN; i++) {
-        int on = (cfg.scan_on >> i) & 1, yy = y + 28 + i * 25;
+        int on = (cfg.scan_on >> scan_list[i].bit) & 1, yy = y + 28 + i * 25;
         if (on) ui_rrect(x + 4, yy, w - 8, 23, 5, c.blue, 1);
         char b[40]; snprintf(b, sizeof b, "%.3f MHz", scan_list[i].mhz);
         ui_text(F_REG, x + 14, yy + 16, b, c.text);
@@ -4340,7 +4342,7 @@ int main(int argc, char **argv)
                 if (scan_menu) {                          /* frequency list of the scanner */
                     int i = (by - 78 - 28) / 25;
                     if (btn == 1 && bx >= 900 && bx < 1090 && by >= 106 && i >= 0 && i < NSCAN) {
-                        cfg.scan_on ^= 1u << i; config_save(); draw_scan_menu(); flush_ui(); continue;
+                        cfg.scan_on ^= 1u << scan_list[i].bit; config_save(); draw_scan_menu(); flush_ui(); continue;
                     }
                     int my = 78 + 32 + NSCAN * 25;
                     if (btn == 1 && by >= my + 2 && by < my + 24 && (hit(bx, by, 952, my + 2, 64, 22) || hit(bx, by, 1020, my + 2, 60, 22))) {
