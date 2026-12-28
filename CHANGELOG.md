@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1.2 (not released yet)
+## 1.1.2 (2026-12-28)
 
 ### Added
 - **Wavelog upload** (off by default): every logged QSO is also sent to your Wavelog server.
