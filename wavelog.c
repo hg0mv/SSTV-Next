@@ -36,6 +36,12 @@ static void set_status(int code, const char *text)      /* mx is held */
 
 static int ready(void) { return on && cfg.url[0] && cfg.key[0] && cfg.station[0]; }
 
+#define INCOMPLETE "Wavelog: set server, API key and station ID"
+#define REDIRECTS  "Wavelog: the server redirects - try https:// in the address"
+
+/* switched on with something missing: nothing can go out, say so (mx is held) */
+static void check_complete(void) { if (on && !ready()) set_status(-1, INCOMPLETE); }
+
 /* ------------------------------------------------------------------ the queue */
 static int push(const char *s, size_t len)              /* mx is held */
 {
@@ -215,7 +221,8 @@ int wl_step(wl_send_fn send)
             else { set_status(-1, "Wavelog: cannot write the file of rejected QSOs"); res = WL_CONFIG; }
         } else { set_status(-1, "Wavelog: cannot write the file of rejected QSOs"); res = WL_CONFIG; }
     } else if (res == WL_CONFIG) {
-        if (why[0]) snprintf(msg, sizeof msg, "Wavelog: %s (HTTP %ld)", why, code);
+        if (code >= 300 && code < 400) snprintf(msg, sizeof msg, REDIRECTS);
+        else if (why[0]) snprintf(msg, sizeof msg, "Wavelog: %s (HTTP %ld)", why, code);
         else snprintf(msg, sizeof msg, "Wavelog: no Wavelog at this address? (HTTP %ld)", code);
         set_status(-1, msg);
     } else {
@@ -244,7 +251,7 @@ int wl_check(wl_send_fn send, char *msg, size_t n)
     pthread_mutex_lock(&mx);
     wl_cfg c = cfg;
     pthread_mutex_unlock(&mx);
-    if (!c.url[0] || !c.key[0] || !c.station[0]) { snprintf(msg, n, "Set server, API key and station ID"); return -1; }
+    if (!c.url[0] || !c.key[0] || !c.station[0]) { snprintf(msg, n, INCOMPLETE); return -1; }
 
     char key[200], path[240], url[500], *r = NULL; size_t len = 0;
     url_escape(c.key, key, sizeof key);
@@ -253,6 +260,7 @@ int wl_check(wl_send_fn send, char *msg, size_t n)
     long code = send(url, NULL, REPLY_MAX, &r, &len);
     if (code != 200 || !r || r[strspn(r, " \r\n\t")] != '[') {
         if (code == 401) snprintf(msg, n, "Wavelog: wrong API key");
+        else if (code >= 300 && code < 400) snprintf(msg, n, REDIRECTS);
         else if (code) snprintf(msg, n, "Wavelog: no Wavelog at this address? (HTTP %ld)", code);
         else snprintf(msg, n, "Wavelog: no answer from the server");
         free(r); return -1;
@@ -344,6 +352,7 @@ void wl_config(const wl_cfg *c, int enable)
     if (on != !!enable || strcmp(cfg.url, c->url) || strcmp(cfg.key, c->key) || strcmp(cfg.station, c->station)) {
         cfg = *c; on = !!enable;
         set_status(0, "");
+        check_complete();
         wake();
     }
     pthread_mutex_unlock(&mx);
@@ -352,7 +361,7 @@ void wl_config(const wl_cfg *c, int enable)
 void wl_queue(const char *adif)
 {
     pthread_mutex_lock(&mx);
-    if (on && push(adif, strlen(adif)) == 0) { save(); wake(); }
+    if (on && push(adif, strlen(adif)) == 0) { save(); check_complete(); wake(); }
     pthread_mutex_unlock(&mx);
 }
 
