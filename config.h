@@ -38,6 +38,9 @@ typedef struct {
     int  ftp_on, ftp_port, ftp_latest;
     int  ftp_tls, ftp_verify;                  /* 0 plain FTP, 1 FTPS (AUTH TLS), 2 implicit FTPS; check the certificate */
     char ftp_host[128], ftp_user[64], ftp_pass[64], ftp_dir[200];
+    /* upload of logged QSOs to Wavelog (the API key is in this file: it is made 0600) */
+    int  wl_on;
+    char wl_url[200], wl_key[64], wl_station[12];
     char contests_url[200];
     int  cam;                                  /* webcam: which one (index among those found) */
     int  contests_online;                      /* download the contest list (default on) */
