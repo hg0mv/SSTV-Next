@@ -48,6 +48,7 @@
 #include "rsfile.h"
 #include "fskid.h"
 #include "version.h"
+#include "wavelog.h"
 #include "camera.h"
 #include "txlevel.h"
 #include "logo.h"
@@ -212,6 +213,7 @@ static int *rig_vis = NULL, rig_nvis = 0;
 static char rig_filter[48] = "";
 static char his_call[24] = "", lg_rs[8] = "595", lg_rr[8] = "595", lg_freq[16] = "";
 static int ftp_dlg = 0, ftp_focus = 0;
+static int wl_dlg = 0, wl_focus = 0;                 /* the Wavelog dialog */
 static char ftp_port_s[8];
 static int log_focus = -1, log_dlg = 0, log_sel = 0, log_scroll = 0, log_confirm = 0, log_dupe_hard = 0, freq_auto = 0;
 static time_t qso_start = 0;
@@ -2073,8 +2075,10 @@ static void log_do(void)
     if (last_mode_name[0]) snprintf(comment, sizeof comment, "%s", last_mode_name);
     else if (rx_st.mode) snprintf(comment, sizeof comment, "%s", rx_st.mode->name);
     char m[120];
+    int before = nqso;
     int ok = adif_log(his_call, atof(lg_freq), lg_rs, lg_rr, comment, cfg.call, (long)qso_start, (long)now, m, sizeof m) == 0;
     log_say(m, ok);
+    if (ok && nqso > before) wl_queue(qsos[nqso - 1].raw);
     if (ok) { log_reset_fields(); tx_render(); }
 }
 #define LB_H 28
@@ -2843,6 +2847,7 @@ static void lvl_motion(int bx, int by)
 
 /* ------------------------------------------------------------- log dialog */
 static void draw_log_dialog(void);
+static void draw_wl_dialog(void);
 #define DLG_LH 420
 #define LROWS 12
 static void draw_log_dialog(void)
@@ -2867,13 +2872,82 @@ static void draw_log_dialog(void)
     if (nqso == 0) ui_text(F_REG, dx + 28, dy + 84, "No QSOs logged yet.", c.muted);
     button(dx + 20, dy + 382, 170, 28, log_confirm ? "Really delete?" : "Delete selected", log_confirm);
     button_primary(dx + 200, dy + 382, 80, 28, "Close");
-    ui_text(F_SMALL, dx + 300, dy + 401, "Up / Down / wheel: scroll    Esc: close", c.muted);
+    button(dx + 290, dy + 382, 100, 28, "Wavelog...", 0);
+    ui_text(F_SMALL, dx + 404, dy + 401, "Up / Down / wheel: scroll    Esc: close", c.muted);
 }static void log_dlg_select(int d)
 {
     log_sel += d; if (log_sel >= nqso) log_sel = nqso - 1; if (log_sel < 0) log_sel = 0;
     if (log_sel < log_scroll) log_scroll = log_sel;
     if (log_sel >= log_scroll + LROWS) log_scroll = log_sel - LROWS + 1;
     log_confirm = 0;
+}
+/* ------------------------------------------------------------- Wavelog upload */
+#define WLDLG_H 300
+static void wl_apply(void)
+{
+    wl_cfg w; memset(&w, 0, sizeof w);
+    snprintf(w.url, sizeof w.url, "%s", cfg.wl_url);
+    snprintf(w.key, sizeof w.key, "%s", cfg.wl_key);
+    snprintf(w.station, sizeof w.station, "%s", cfg.wl_station);
+    wl_config(&w, cfg.wl_on);
+}
+static void wl_save(void) { config_save(); wl_apply(); }
+static void wl_dlg_open(void) { log_dlg = 0; wl_focus = cfg.wl_url[0] ? 2 : 0; caret_buf = NULL; wl_dlg = 1; }
+static void wl_dlg_close(void) { wl_save(); wl_dlg = 0; }
+static char *wl_field(int i, size_t *max)
+{
+    switch (i) {
+    case 0: *max = 190; return cfg.wl_url;
+    case 1: *max = 62; return cfg.wl_key;
+    default: *max = 10; return cfg.wl_station;
+    }
+}
+static void draw_wl_dialog(void)
+{
+    if (!wl_dlg) return;
+    int dx = (width - DLG_W) / 2, dy = DLG_Y;
+    dialog_frame(dx, dy, DLG_W, WLDLG_H, "Wavelog upload", "Tab: next field    Esc: close");
+    ui_text(F_SMALL, dx + 20, dy + 63, "Upload", c.muted);
+    button(dx + 90, dy + 44, 80, 28, "Off", !cfg.wl_on); button(dx + 176, dy + 44, 250, 28, "On - every logged QSO", cfg.wl_on);
+    ui_text(F_SMALL, dx + 20, dy + 107, "Server", c.muted); field_box(dx + 90, dy + 88, 470, 28, cfg.wl_url, wl_focus == 0);
+    ui_text(F_SMALL, dx + 20, dy + 147, "API key", c.muted); field_box_mask(dx + 90, dy + 128, 470, 28, cfg.wl_key, wl_focus == 1);
+    ui_text(F_SMALL, dx + 20, dy + 187, "Station ID", c.muted); field_box(dx + 90, dy + 168, 80, 28, cfg.wl_station, wl_focus == 2);
+    ui_text_fit(F_SMALL, dx + 182, dy + 187, "the number of your station location in Wavelog", c.muted, DLG_W - 202);
+    char st[200], line[240]; int pend = 0;
+    int code = wl_status(st, sizeof st, &pend);
+    if (!st[0]) snprintf(st, sizeof st, "%s", cfg.wl_on ? "Waiting for a QSO" : "Uploading is off");
+    if (pend) snprintf(line, sizeof line, "%d waiting - %s", pend, st); else snprintf(line, sizeof line, "%s", st);
+    col_t sc = code < 0 ? c.red : code > 0 ? c.yellow : !strncmp(st, "OK", 2) || strstr(st, "uploaded") ? c.green : c.muted;
+    ui_circle(dx + 24, dy + 220, 4, sc, 1);
+    ui_text_fit(F_SMALL, dx + 34, dy + 225, line, sc, DLG_W - 54);
+    button_primary(dx + 20, dy + 240, 100, 28, "Save"); button(dx + 130, dy + 240, 100, 28, "Test", 0); button(dx + 240, dy + 240, 80, 28, "Close", 0);
+    ui_text_fit(F_SMALL, dx + 340, dy + 259, "The key is kept unencrypted in the config file", c.muted, DLG_W - 360);
+}
+static void wl_dlg_click(int bx, int by, int btn)
+{
+    if (btn != 1) return;
+    int dx0 = (width - DLG_W) / 2, rx = bx - dx0, ry = by - DLG_Y;
+    static const int fy[3] = { 88, 128, 168 }, fw[3] = { 470, 470, 80 };
+    for (int i = 0; i < 3; i++) if (hit(rx, ry, 90, fy[i], fw[i], 28)) {
+        size_t mx; char *f = wl_field(i, &mx);
+        if (wl_focus == i && i != 1) field_click(F_REG, dx0 + 90, fw[i], f, bx);
+        else caret_buf = NULL;
+        wl_focus = i; return;
+    }
+    if (hit(rx, ry, 90, 44, 80, 28)) { cfg.wl_on = 0; wl_save(); }
+    else if (hit(rx, ry, 176, 44, 250, 28)) { cfg.wl_on = 1; wl_save(); }
+    else if (hit(rx, ry, 20, 240, 100, 28)) wl_save();
+    else if (hit(rx, ry, 130, 240, 100, 28)) { wl_save(); wl_test(); }
+    else if (hit(rx, ry, 240, 240, 80, 28)) wl_dlg_close();
+}
+static void wl_dlg_key(KeySym ks, const char *kb, int kl)
+{
+    if (ks == XK_Escape) { wl_dlg_close(); return; }
+    if (ks == XK_Tab) { wl_focus = (wl_focus + 1) % 3; caret_buf = NULL; return; }
+    if (ks == XK_ISO_Left_Tab) { wl_focus = (wl_focus + 2) % 3; caret_buf = NULL; return; }
+    if (ks == XK_Return || ks == XK_KP_Enter) { wl_save(); return; }
+    size_t mx; char *f = wl_field(wl_focus, &mx);
+    line_edit(f, mx, ks, kb, kl, wl_focus == 2 ? filt_digit : filt_host);
 }
 static void log_dlg_click(int bx, int by, int btn)
 {
@@ -2889,6 +2963,7 @@ static void log_dlg_click(int bx, int by, int btn)
         log_confirm = 0; if (log_sel >= nqso) log_sel = nqso - 1; if (log_sel < 0) log_sel = 0;
     }
     else if (hit(rx, ry, 200, 382, 80, 28)) log_dlg = 0;
+    else if (hit(rx, ry, 290, 382, 100, 28)) wl_dlg_open();
 }
 static void log_dlg_key(KeySym ks)
 {
@@ -3432,7 +3507,7 @@ static void draw(void)
     draw_gallery();
     draw_log_bar();
     draw_status_bar();
-    if (rig_dlg || log_dlg || ftp_dlg || lvl_dlg) ui_dim(0, 0, width, height, 0.55);
+    if (rig_dlg || log_dlg || ftp_dlg || wl_dlg || lvl_dlg) ui_dim(0, 0, width, height, 0.55);
     draw_audio_menu_overlay();
     draw_scan_menu();
     draw_mode_menu();
@@ -3441,6 +3516,7 @@ static void draw(void)
     draw_rig_dialog();
     draw_log_dialog();
     draw_ftp_dialog();
+    draw_wl_dialog();
     draw_lvl_dialog();
     draw_quit_dialog();
     ui_present(0, 0, width, height);
@@ -3450,10 +3526,10 @@ static void draw(void)
 static void redraw_dialog(void)
 {
     if (quit_dlg) { draw(); return; }
-    if (!(rig_dlg || log_dlg || ftp_dlg || lvl_dlg) || dlg_w <= 0) { draw(); return; }
+    if (!(rig_dlg || log_dlg || ftp_dlg || wl_dlg || lvl_dlg) || dlg_w <= 0) { draw(); return; }
     dlg_partial = 1;
     ui_clip(dlg_x + 5, dlg_y + 5, dlg_w - 10, dlg_h - 10);
-    if (rig_dlg) draw_rig_dialog(); else if (log_dlg) draw_log_dialog(); else if (lvl_dlg) draw_lvl_dialog(); else draw_ftp_dialog();
+    if (rig_dlg) draw_rig_dialog(); else if (log_dlg) draw_log_dialog(); else if (lvl_dlg) draw_lvl_dialog(); else if (wl_dlg) draw_wl_dialog(); else draw_ftp_dialog();
     ui_noclip();
     dlg_partial = 0;
     ui_present(dlg_x + 5, dlg_y + 5, dlg_w - 10, dlg_h - 10);
@@ -4144,7 +4220,7 @@ static void usage(const char *prog)
    typed: the field's own filter applies; only the first line, printable ASCII. */
 static int paste_target(void)
 {
-    if (rig_dlg || ftp_dlg) return 1;
+    if (rig_dlg || ftp_dlg || wl_dlg) return 1;
     if (log_dlg || lvl_dlg) return 0;
     return log_focus >= 0 || (edit_mode && (ed_focus == 1 || ed_focus == 2));
 }
@@ -4163,6 +4239,7 @@ static void paste_text(const char *t, size_t n)
     if (!k || !paste_target()) return;
     if (rig_dlg) { rig_dlg_key(NoSymbol, b, k); redraw_dialog(); }
     else if (ftp_dlg) { ftp_dlg_key(NoSymbol, b, k); redraw_dialog(); }
+    else if (wl_dlg) { wl_dlg_key(NoSymbol, b, k); redraw_dialog(); }
     else if (log_focus >= 0) { log_key(NoSymbol, b, k); draw_log_bar(); flush_ui(); }
     else if (edit_mode) { ed_key(NoSymbol, b, k); draw_editor_tools(); draw_editor_canvas(); flush_ui(); }
 }
@@ -4271,6 +4348,9 @@ int main(int argc, char **argv)
     mkdir_p(cfg.rx_dir); mkdir_p(cfg.tx_dir);
     lv = live_new(AUDIO_RATE, cfg.rx_dir);
     ftp_start(); ftp_apply();                     /* uploads of received pictures, when set */
+    { const char *h = getenv("HOME"); char wq[320];  /* logged QSOs not yet in Wavelog */
+      snprintf(wq, sizeof wq, "%.250s/.config/sstvnext/wavelog.queue", h && *h ? h : "/tmp");
+      wl_init(wq); wl_apply(); wl_start(); }
     { const char *h = getenv("HOME"); char cd[300];
       snprintf(cd, sizeof cd, "%.250s/.config/sstvnext", h && *h ? h : "/tmp");
       contests_init(cd, cfg.contests_url, cfg.contests_online); }      /* SSTV contest calendar */
@@ -4322,6 +4402,7 @@ int main(int argc, char **argv)
                 if (rig_dlg) { rig_dlg_key(ks, kb, kl); if (rig_dlg) redraw_dialog(); else draw(); continue; }
                 if (log_dlg) { log_dlg_key(ks); if (log_dlg) redraw_dialog(); else draw(); continue; }
                 if (ftp_dlg) { ftp_dlg_key(ks, kb, kl); if (ftp_dlg) redraw_dialog(); else draw(); continue; }
+                if (wl_dlg) { wl_dlg_key(ks, kb, kl); if (wl_dlg) redraw_dialog(); else draw(); continue; }
                 if (lvl_dlg) { lvl_dlg_key(ks); if (lvl_dlg) redraw_dialog(); else draw(); continue; }
                 if (log_focus >= 0) { log_key(ks, kb, kl); draw_log_bar(); flush_ui(); continue; }
                 if (edit_mode) { ed_key(ks, kb, kl); draw_editor_tools(); draw_editor_canvas(); draw_rx_status(); flush_ui(); continue; }
@@ -4354,6 +4435,7 @@ int main(int argc, char **argv)
                 if (rig_dlg) { rig_dlg_click(bx, by, btn); if (rig_dlg) redraw_dialog(); else draw(); continue; }
                 if (log_dlg) { log_dlg_click(bx, by, btn); if (log_dlg) redraw_dialog(); else draw(); continue; }
                 if (ftp_dlg) { ftp_dlg_click(bx, by, btn); if (ftp_dlg) redraw_dialog(); else draw(); continue; }
+                if (wl_dlg) { wl_dlg_click(bx, by, btn); if (wl_dlg) redraw_dialog(); else draw(); continue; }
                 if (lvl_dlg) { lvl_dlg_click(bx, by, btn); if (lvl_dlg) redraw_dialog(); else draw(); continue; }
                 if (mode_menu) { mode_menu_click(bx, by); draw(); continue; }   /* the RX / TX mode list */
                 if (gal_menu) { if (btn == 1) gal_menu_click(bx, by); else gal_menu = 0; draw(); continue; }
@@ -4423,7 +4505,7 @@ int main(int argc, char **argv)
                     int sx, sw; support_rect(&sx, &sw);
                     if (hit(bx, by, sx, 7, sw, 22)) { open_url(SUPPORT_URL); continue; }
                     if (hit(bx, by, sx - 30, 7, 22, 22)) { cfg.light = !cfg.light; config_save(); init_palette(); draw(); continue; }   /* theme */
-                    if (!cfg.call[0] && !rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg && !tx_active() && hit(bx, by, sx + sw + 8, 7, width - 12 - sx - sw - 8, 22)) {
+                    if (!cfg.call[0] && !rig_dlg && !log_dlg && !ftp_dlg && !wl_dlg && !lvl_dlg && !tx_active() && hit(bx, by, sx + sw + 8, 7, width - 12 - sx - sw - 8, 22)) {
                         rig_dlg_open(); rig_focus = 0; draw(); continue;           /* "Set callsign" chip: Radio dialog, callsign field */
                     }
                 }
@@ -4480,7 +4562,7 @@ int main(int argc, char **argv)
             last_rep.valid = 1; last_rep.snr = st.snr; last_rep.offset = st.offset;
             last_rep.ppm = isnan(own_clock()) ? st.clock_ppm : st.clock_ppm - own_clock();
             last_rep.syncs = st.syncs; last_rep.lines = st.lines_total; last_rep.call[0] = 0;
-            if (!view_img) { tx_render(); if (!(rig_dlg || log_dlg || ftp_dlg || lvl_dlg || quit_dlg || audio_menu || scan_menu || mode_menu || gal_menu || rx_menu) && !edit_mode) draw_tx_panel(); }   /* %S %O %K %Q in the reply */
+            if (!view_img) { tx_render(); if (!(rig_dlg || log_dlg || ftp_dlg || wl_dlg || lvl_dlg || quit_dlg || audio_menu || scan_menu || mode_menu || gal_menu || rx_menu) && !edit_mode) draw_tx_panel(); }   /* %S %O %K %Q in the reply */
         }
         int stchg = memcmp(&st, &rx_st, sizeof st) != 0;
         int drmchg = st.drm_sync != rx_st.drm_sync || strcmp(st.drm_call, rx_st.drm_call) || strcmp(st.drm_info, rx_st.drm_info) ||
@@ -4494,8 +4576,8 @@ int main(int argc, char **argv)
         if (rx_menu && st.state != LIVE_RX) { rx_menu = 0; draw(); }   /* nothing left to stop */
         int tx_was = tx_mode_i;
         tx_follow(&was, &st);
-        int covered = rig_dlg || log_dlg || ftp_dlg || lvl_dlg || quit_dlg || audio_menu || scan_menu || mode_menu || gal_menu || rx_menu;     /* a dialog or menu lies over the panels */
-        if (scan_tick(&st) && !rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg && !quit_dlg) { draw_scan_button(); draw_rx_msg(); if (scan_menu) draw_scan_menu(); if (mode_menu) { draw_mode_menu(); flush_ui(); } if (gal_menu) { draw_gal_menu(); flush_ui(); } }
+        int covered = rig_dlg || log_dlg || ftp_dlg || wl_dlg || lvl_dlg || quit_dlg || audio_menu || scan_menu || mode_menu || gal_menu || rx_menu;     /* a dialog or menu lies over the panels */
+        if (scan_tick(&st) && !rig_dlg && !log_dlg && !ftp_dlg && !wl_dlg && !lvl_dlg && !quit_dlg) { draw_scan_button(); draw_rx_msg(); if (scan_menu) draw_scan_menu(); if (mode_menu) { draw_mode_menu(); flush_ui(); } if (gal_menu) { draw_gal_menu(); flush_ui(); } }
         if (tx_mode_i != tx_was && !covered && !edit_mode) draw_tx_panel();
         if (started && view_img) { close_view(); if (!covered) draw(); }
         else if (!covered) {
@@ -4543,7 +4625,7 @@ int main(int argc, char **argv)
             tx_set_msg(m);
             if (!covered && !edit_mode) draw_tx_panel();
         }
-        if (wav_pick_poll() | wav_poll()) { if (!(rig_dlg || log_dlg || ftp_dlg || lvl_dlg || quit_dlg || audio_menu || scan_menu || mode_menu || gal_menu || rx_menu)) draw(); }
+        if (wav_pick_poll() | wav_poll()) { if (!(rig_dlg || log_dlg || ftp_dlg || wl_dlg || lvl_dlg || quit_dlg || audio_menu || scan_menu || mode_menu || gal_menu || rx_menu)) draw(); }
         char saved[300]; int got = 0;
         while (live_take_saved(lv, saved, sizeof saved)) {
             gal_add(saved, 1); gal_scroll = 0; got = 1;
@@ -4570,6 +4652,16 @@ int main(int argc, char **argv)
                 if (st2 != 0) { log_say(m, st2 != -1); if (!covered) { draw_log_bar(); flush_ui(); } }
             }
         }
+        {   /* Wavelog: a result or a failure in the log bar, or in the open dialog */
+            static char last_wl[240];
+            char ws[200], key[240]; int pend = 0, code = wl_status(ws, sizeof ws, &pend);
+            snprintf(key, sizeof key, "%d|%d|%s", code, pend, ws);
+            if (strcmp(key, last_wl)) {
+                snprintf(last_wl, sizeof last_wl, "%s", key);
+                if (wl_dlg) redraw_dialog();
+                else if (code == 2 || code < 0 || strstr(ws, "uploaded")) { log_say(ws, code == 0); if (!covered) { draw_log_bar(); flush_ui(); } }
+            }
+        }
         {   /* FTP upload state changed: the gallery header (or the open dialog) shows it */
             static char last_ftp[220];
             char fs[200], key[220]; int pend = 0, code = ftp_status(fs, sizeof fs, &pend);
@@ -4583,7 +4675,7 @@ int main(int argc, char **argv)
         {   /* %T in the template: new minute, new preview */
             static int last_min = -1;
             time_t now = time(NULL); int mn = (int)(now / 60);
-            if (mn != last_min) { if (last_min >= 0 && !drag) { tx_render(); if (!rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg && !quit_dlg && !audio_menu && !scan_menu && !mode_menu && !gal_menu && !rx_menu) { if (edit_mode) draw_editor_canvas(); else draw_tx_panel(); } } last_min = mn; }
+            if (mn != last_min) { if (last_min >= 0 && !drag) { tx_render(); if (!rig_dlg && !log_dlg && !ftp_dlg && !wl_dlg && !lvl_dlg && !quit_dlg && !audio_menu && !scan_menu && !mode_menu && !gal_menu && !rx_menu) { if (edit_mode) draw_editor_canvas(); else draw_tx_panel(); } } last_min = mn; }
         }
         if (cam_poll() && !covered && !edit_mode) { draw_tx_panel(); flush_ui(); }   /* webcam picture */
         if (lvl_tick() || (lvl_dlg && lvl_mode && ticks % 5 == 0)) redraw_dialog();   /* TX level wizard */
@@ -4606,15 +4698,15 @@ int main(int argc, char **argv)
         {   /* the tuning panel and waterfall: one step per waterfall row (40, 80 or 160 ms),
                so the speed setting takes effect (the rest of the screen every 200 ms) */
             static const int every[3] = { 4, 2, 1 };
-            if (ticks % every[cfg.wf_speed] == 0 && !audio_menu && !scan_menu && !mode_menu && !gal_menu && !rx_menu && !rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg && !quit_dlg) {
+            if (ticks % every[cfg.wf_speed] == 0 && !audio_menu && !scan_menu && !mode_menu && !gal_menu && !rx_menu && !rig_dlg && !log_dlg && !ftp_dlg && !wl_dlg && !lvl_dlg && !quit_dlg) {
                 update_spectrum(); draw_tuning();
                 flush_ui();
             }
         }
         if (ticks % 5 == 0) {
-            if (!audio_menu && !scan_menu && !mode_menu && !gal_menu && !rx_menu && !rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg && !quit_dlg) { draw_log_bar(); draw_status_bar(); }
+            if (!audio_menu && !scan_menu && !mode_menu && !gal_menu && !rx_menu && !rig_dlg && !log_dlg && !ftp_dlg && !wl_dlg && !lvl_dlg && !quit_dlg) { draw_log_bar(); draw_status_bar(); }
             int txnow = tx_active();
-            if ((txnow || was_tx) && !audio_menu && !scan_menu && !mode_menu && !gal_menu && !rx_menu && !rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg && !quit_dlg && !edit_mode) { draw_tx_panel(); if (txnow != was_tx) { draw_rx_status(); draw_rx_msg(); } }
+            if ((txnow || was_tx) && !audio_menu && !scan_menu && !mode_menu && !gal_menu && !rx_menu && !rig_dlg && !log_dlg && !ftp_dlg && !wl_dlg && !lvl_dlg && !quit_dlg && !edit_mode) { draw_tx_panel(); if (txnow != was_tx) { draw_rx_status(); draw_rx_msg(); } }
             was_tx = txnow;
             flush_ui();
         }

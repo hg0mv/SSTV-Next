@@ -69,6 +69,10 @@ static int load_file(const char *path, int ours)
         else if (!strcmp(k, "wf_big")) cfg.wf_big = atoi(v) != 0;
         else if (!strcmp(k, "light")) cfg.light = atoi(v) != 0;
         else if (!strcmp(k, "wf_range")) { cfg.wf_range = atoi(v); if (cfg.wf_range < 0 || cfg.wf_range > 2) cfg.wf_range = 1; }
+        else if (!strcmp(k, "wavelog_on")) cfg.wl_on = atoi(v) ? 1 : 0;
+        else if (!strcmp(k, "wavelog_url")) snprintf(cfg.wl_url, sizeof cfg.wl_url, "%.190s", v);
+        else if (!strcmp(k, "wavelog_key")) snprintf(cfg.wl_key, sizeof cfg.wl_key, "%.62s", v);
+        else if (!strcmp(k, "wavelog_station")) snprintf(cfg.wl_station, sizeof cfg.wl_station, "%.10s", v);
         else if (!strcmp(k, "ftp_on")) cfg.ftp_on = atoi(v) ? 1 : 0;
         else if (!strcmp(k, "ftp_port")) { cfg.ftp_port = atoi(v); if (cfg.ftp_port <= 0 || cfg.ftp_port > 65535) cfg.ftp_port = 21; }
         else if (!strcmp(k, "ftp_latest")) cfg.ftp_latest = atoi(v) ? 1 : 0;
@@ -138,7 +142,7 @@ void config_save(void)
     char p[400]; cfg_path(p, sizeof p, "sstvnext", 1);
     FILE *f = fopen(p, "w"); if (!f) return;
 #ifndef _WIN32
-    fchmod(fileno(f), 0600);                     /* it holds the FTP password */
+    fchmod(fileno(f), 0600);                     /* it holds the FTP password and the Wavelog key */
 #endif
     fprintf(f, "call=%s\nmodel=%d\nname=%s\nport=%s\nbaud=%d\ncat=%d\n",
             cfg.call, cfg_model, cfg_model_name, cfg_port, cfg_baud, cfg_cat);
@@ -167,6 +171,7 @@ void config_save(void)
     fprintf(f, "nds=%d,%d\n", cfg.nds_level, cfg.nds_kb);
     fprintf(f, "ftp_on=%d\nftp_host=%s\nftp_port=%d\nftp_user=%s\nftp_pass=%s\nftp_dir=%s\nftp_latest=%d\nftp_tls=%d\nftp_verify=%d\n",
             cfg.ftp_on, cfg.ftp_host, cfg.ftp_port, cfg.ftp_user, cfg.ftp_pass, cfg.ftp_dir, cfg.ftp_latest, cfg.ftp_tls, cfg.ftp_verify);
+    fprintf(f, "wavelog_on=%d\nwavelog_url=%s\nwavelog_key=%s\nwavelog_station=%s\n", cfg.wl_on, cfg.wl_url, cfg.wl_key, cfg.wl_station);
     fprintf(f, "contests_url=%s\ncontests_online=%d\n", cfg.contests_url, cfg.contests_online);
     if (strcmp(cfg.spots_urls, SPOTS_DEFAULT_URLS)) fprintf(f, "spots_urls=%s\n", cfg.spots_urls);   /* own feeds only: a new default reaches everyone else */
     fprintf(f, "spots_online=%d\nbottom_tab=%d\n", cfg.spots_online, cfg.bottom_tab);
