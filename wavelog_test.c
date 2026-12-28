@@ -21,6 +21,7 @@ SENDER(send_404, 404, "not found")
 SENDER(send_201, 201, "{\"status\":\"created\",\"adif_count\":1}")
 SENDER(send_abort, 400, "{\"status\":\"abort\",\"messages\":[\"\",\"Wrong band\"]}")
 SENDER(send_none, 0, "")
+SENDER(send_301, 301, "")
 
 static const char *info_text, *auth_text; static long info_code;
 static long send_check(const char *u, const char *j, size_t m, char **r, size_t *l)
@@ -95,6 +96,17 @@ int main(void)
     assert(wl_check(send_check, t, sizeof t) == -1 && strstr(t, "station profile 3 not found"));
     info_code = 401; info_text = "{\"status\":\"failed\"}";
     assert(wl_check(send_check, t, sizeof t) == -1 && strstr(t, "wrong API key") && !strstr(t, "abc"));
+
+    /* a redirect (http to https): said so, by Test and by the upload */
+    info_code = 301; info_text = "";
+    assert(wl_check(send_check, t, sizeof t) == -1 && strstr(t, "redirects") && strstr(t, "https://"));
+    remove(q); wl_init(q); wl_config(&k, 1); wl_queue("<CALL:4>GG7G<EOR>");
+    assert(wl_step(send_301) == WL_CONFIG); wl_status(t, sizeof t, &pend); assert(strstr(t, "redirects") && pend == 1);
+
+    /* switched on with something missing: an error, not a silent queue */
+    wl_cfg half = { "x.org", "abc", "" }; remove(q); wl_init(q); wl_config(&half, 1);
+    assert(wl_status(t, sizeof t, &pend) == -1 && strstr(t, "station ID"));
+    wl_queue("<CALL:4>HH8H<EOR>"); assert(wl_status(t, sizeof t, &pend) == -1 && strstr(t, "station ID") && pend == 1);
 
     wl_cfg bad = { "bad.org", "k", "1" };
     remove(q); wl_init(q); wl_start_with(send_fixing); wl_config(&bad, 1); wl_queue("<CALL:4>FF6F<EOR>");

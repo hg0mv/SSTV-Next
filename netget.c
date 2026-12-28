@@ -13,7 +13,7 @@
 typedef struct { char *b; size_t n, max; } buf;
 
 #ifdef _WIN32
-static long download(const char *url, const char *json, buf *b)
+static long download(const char *url, const char *json, int follow, buf *b)
 {
     wchar_t wurl[600];
     if (!MultiByteToWideChar(CP_UTF8, 0, url, -1, wurl, 600)) return 0;
@@ -31,7 +31,7 @@ static long download(const char *url, const char *json, buf *b)
     HINTERNET c = WinHttpConnect(s, host, uc.nPort, 0);
     HINTERNET r = c ? WinHttpOpenRequest(c, json ? L"POST" : L"GET", path, NULL, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
                                          uc.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0) : NULL;
-    if (r && json) {
+    if (r && !follow) {
         DWORD never = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
         WinHttpSetOption(r, WINHTTP_OPTION_REDIRECT_POLICY, &never, sizeof never);
     }
@@ -65,7 +65,7 @@ static size_t on_data(char *d, size_t sz, size_t nm, void *u)
     memcpy(b->b + b->n, d, k); b->n += k;
     return k;
 }
-static long download(const char *url, const char *json, buf *b)
+static long download(const char *url, const char *json, int follow, buf *b)
 {
     static void *lib;
     void *l = __atomic_load_n(&lib, __ATOMIC_ACQUIRE);          /* several threads come here */
@@ -93,7 +93,8 @@ static long download(const char *url, const char *json, buf *b)
         hdr = append(hdr, "Expect:");                   /* send the body at once */
         setopt(h, 10023, hdr);                          /* CURLOPT_HTTPHEADER */
         setopt(h, 10015, json);                         /* CURLOPT_POSTFIELDS */
-    } else setopt(h, 52, 1L);                           /* CURLOPT_FOLLOWLOCATION */
+    }
+    if (follow) setopt(h, 52, 1L);                      /* CURLOPT_FOLLOWLOCATION */
     setopt(h, 13, 20L);                                 /* CURLOPT_TIMEOUT */
     setopt(h, 99, 1L);                                  /* CURLOPT_NOSIGNAL (threads) */
     setopt(h, 10018, "SSTV-Next");                      /* CURLOPT_USERAGENT */
@@ -105,14 +106,14 @@ static long download(const char *url, const char *json, buf *b)
 }
 #endif
 
-long net_request(const char *url, const char *json, size_t max, char **reply, size_t *len)
+static long request(const char *url, const char *json, int follow, size_t max, char **reply, size_t *len)
 {
     *reply = NULL;
     if (len) *len = 0;
     if (!url || !*url) return 0;
     buf b = { malloc(max + 1), 0, max };
     if (!b.b) return 0;
-    long code = download(url, json, &b);
+    long code = download(url, json, follow, &b);
     if (!code) { free(b.b); return 0; }
     b.b[b.n] = 0;
     *reply = b.b;
@@ -120,11 +121,16 @@ long net_request(const char *url, const char *json, size_t max, char **reply, si
     return code;
 }
 
+long net_request(const char *url, const char *json, size_t max, char **reply, size_t *len)
+{
+    return request(url, json, 0, max, reply, len);
+}
+
 char *net_get(const char *url, size_t max, size_t *len)
 {
     char *r; size_t n;
     if (len) *len = 0;
-    if (net_request(url, NULL, max, &r, &n) != 200) { free(r); return NULL; }
+    if (request(url, NULL, 1, max, &r, &n) != 200) { free(r); return NULL; }
     if (len) *len = n;
     return r;
 }

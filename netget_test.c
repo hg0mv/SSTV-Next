@@ -17,6 +17,9 @@ static const char *answers[] = {
     "HTTP/1.1 302 Found\r\nLocation: /other\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
     "HTTP/1.1 404 Not Found\r\nContent-Length: 2\r\nConnection: close\r\n\r\nno",
     "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\n12345",
+    "HTTP/1.1 301 Moved\r\nLocation: /other\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+    "HTTP/1.1 302 Found\r\nLocation: /other\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+    "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nmoved",
 };
 #define NA (int)(sizeof answers / sizeof *answers)
 static char seen[NA][4000];
@@ -61,6 +64,8 @@ int main(void)
     assert(net_request(url, "{}", 1000, &r, &n) == 302); free(r);          /* a POST does not follow it */
     assert(net_get(url, 1000, &n) == NULL && n == 0);                      /* 404 */
     assert(net_request(url, NULL, 3, &r, &n) == 0 && r == NULL);           /* longer than max */
+    assert(net_request(url, NULL, 1000, &r, &n) == 301); free(r);          /* nor a GET: Test must see what an upload sees */
+    r = net_get(url, 1000, &n); assert(r && !strcmp(r, "moved")); free(r); /* the downloads do follow */
     assert(net_request("http://127.0.0.1:1/", NULL, 1000, &r, &n) == 0 && r == NULL);
     pthread_join(th, NULL);
     puts("netget_test: ok");

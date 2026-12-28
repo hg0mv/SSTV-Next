@@ -12,8 +12,8 @@
    *len gets its length. The caller frees it. Blocks (timeouts ~20 s): call from a thread. */
 char *net_get(const char *url, size_t max, size_t *len);
 
-/* json == NULL: GET, redirects are followed. Otherwise a POST of json (Content-Type and
-   Accept: application/json), redirects are not followed. Returns the HTTP status, or 0
+/* json == NULL: GET. Otherwise a POST of json (Content-Type and Accept: application/json).
+   Redirects are not followed (net_get does follow them). Returns the HTTP status, or 0
    when no answer came (or it was longer than max). *reply gets the body for any status,
    0-terminated, the caller frees it; NULL when 0 is returned. Blocks: call from a thread. */
 long net_request(const char *url, const char *json, size_t max, char **reply, size_t *len);
