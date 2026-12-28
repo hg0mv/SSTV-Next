@@ -49,6 +49,7 @@
 #include "fskid.h"
 #include "version.h"
 #include "wavelog.h"
+#include "relwatch.h"
 #include "camera.h"
 #include "txlevel.h"
 #include "logo.h"
@@ -2289,7 +2290,8 @@ static void draw_rig_dialog(void)
     button(dx + 522, dy + 472, 96, 28, "RTS +V", cfg_force_rts && cfg_ptt != PTT_RTS);
     ui_text(F_SMALL, dx + 20, dy + 531, "Repeater", c.muted);
     button(dx + 80, dy + 512, 200, 28, cfg.tone1750 == 1000 ? "1750 Hz tone: 1 s" : cfg.tone1750 ? "1750 Hz tone: 0.5 s" : "1750 Hz tone: off", cfg.tone1750 != 0);
-    ui_text_fit(F_SMALL, dx + 296, dy + 531, "sent before each picture, to open an FM repeater", c.muted, 324);
+    ui_text_fit(F_SMALL, dx + 292, dy + 531, "to open an FM repeater", c.muted, 160);
+    button(dx + 458, dy + 512, 160, 28, cfg.update_check ? "Update check: on" : "Update check: off", cfg.update_check);
     ui_circle(dx + 344, dy + 581, 4, sc, 1);
     ui_text_fit(F_SMALL, dx + 354, dy + 586, rig_status, sc, DLG_W - 374);
     button_primary(dx + 20, dy + 568, 100, 28, "Apply"); button(dx + 130, dy + 568, 110, 28, "Disconnect", 0); button(dx + 250, dy + 568, 80, 28, "Close", 0);
@@ -2394,6 +2396,7 @@ static void draw_rig_dialog(void)
     else if (hit(rx, ry, 130, 568, 110, 28)) { if (tx_active()) snprintf(rig_status, sizeof rig_status, "Stop the transmission first"); else { cfg_cat = 0; cfg_ptt = PTT_VOX; rig_do_apply(); } }
     else if (hit(rx, ry, 250, 568, 80, 28)) rig_dlg_close();
     else if (hit(rx, ry, 80, 512, 200, 28)) { cfg.tone1750 = cfg.tone1750 == 0 ? 500 : cfg.tone1750 == 500 ? 1000 : 0; config_save(); }
+    else if (hit(rx, ry, 458, 512, 160, 28)) { cfg.update_check = !cfg.update_check; config_save(); }
 }
 static void rig_dlg_key(KeySym ks, const char *kb, int kl)
 {
@@ -3393,7 +3396,22 @@ static void draw_scan_menu(void)
 }
 
 static void support_rect(int *x, int *w);
-static int hdr_status_x(void) { return 44 + ui_text_w(F_TITLE, "SSTV Next") + 16 + ui_text_w(F_SMALL, SSTVNEXT_VERSION) + 24 + LOGO_SMALL_W + 16; }
+/* the notice of a newer release, after the logo: its place; 0 when there is none */
+static int new_release(int *x, int *w, char *text, size_t n)
+{
+    if (!cfg.update_check || !ver_newer(cfg.update_ver, SSTVNEXT_VERSION)) return 0;
+    char t[64]; snprintf(t, sizeof t, "New version: %.30s", cfg.update_ver);
+    if (text) snprintf(text, n, "%s", t);
+    *x = 44 + ui_text_w(F_TITLE, "SSTV Next") + 16 + ui_text_w(F_SMALL, SSTVNEXT_VERSION) + 24 + LOGO_SMALL_W + 12;
+    *w = ui_text_w(F_BOLD, t) + 24;
+    return 1;
+}
+static int hdr_status_x(void)
+{
+    int x, w;
+    if (new_release(&x, &w, NULL, 0)) return x + w + 16;
+    return 44 + ui_text_w(F_TITLE, "SSTV Next") + 16 + ui_text_w(F_SMALL, SSTVNEXT_VERSION) + 24 + LOGO_SMALL_W + 16;
+}
 /* the audio and radio state, in the header (one bar for the title and the state: the
    status bar at the bottom is gone, its height went to the panels) */
 static void draw_status_bar(void)
@@ -3457,6 +3475,14 @@ static void draw(void)
     int tx = 44 + ui_text(F_TITLE, 44, 23, "SSTV Next", c.text);
     tx += 8 + ui_text(F_SMALL, tx + 8, 23, SSTVNEXT_VERSION, c.muted);
     ui_rgba(logo_small, LOGO_SMALL_W, LOGO_SMALL_H, tx + 16, 3);   /* the HG0MV logo */
+    {
+        int nx, nw; char nt[64];
+        if (new_release(&nx, &nw, nt, sizeof nt)) {
+            ui_rrect(nx, 7, nw, 22, 11, c.warnbg, 1);
+            ui_rrect_line(nx, 7, nw, 22, 11, c.yellow, 0.8);
+            ui_text(F_BOLD, nx + 12, 23, nt, c.yellow);
+        }
+    }
     if (cfg.call[0]) {
         int w = ui_text_w(F_BOLD, cfg.call) + 26;
         ui_rrect(width - w - 12, 7, w, 22, 11, c.callbg, 1);
@@ -4351,6 +4377,7 @@ int main(int argc, char **argv)
     { const char *h = getenv("HOME"); char wq[320];  /* logged QSOs not yet in Wavelog */
       snprintf(wq, sizeof wq, "%.250s/.config/sstvnext/wavelog.queue", h && *h ? h : "/tmp");
       wl_init(wq); wl_apply(); wl_start(); }
+    if (cfg.update_check && (long)time(NULL) - cfg.update_last >= 86400) relwatch_start();   /* at most once a day */
     { const char *h = getenv("HOME"); char cd[300];
       snprintf(cd, sizeof cd, "%.250s/.config/sstvnext", h && *h ? h : "/tmp");
       contests_init(cd, cfg.contests_url, cfg.contests_online); }      /* SSTV contest calendar */
@@ -4503,6 +4530,8 @@ int main(int argc, char **argv)
                 }
                 if (btn == 1) {
                     int sx, sw; support_rect(&sx, &sw);
+                    int nx, nw;                        /* "New version": opens the release page, nothing else */
+                    if (new_release(&nx, &nw, NULL, 0) && hit(bx, by, nx, 7, nw, 22)) { open_url(RELWATCH_PAGE); continue; }
                     if (hit(bx, by, sx, 7, sw, 22)) { open_url(SUPPORT_URL); continue; }
                     if (hit(bx, by, sx - 30, 7, 22, 22)) { cfg.light = !cfg.light; config_save(); init_palette(); draw(); continue; }   /* theme */
                     if (!cfg.call[0] && !rig_dlg && !log_dlg && !ftp_dlg && !wl_dlg && !lvl_dlg && !tx_active() && hit(bx, by, sx + sw + 8, 7, width - 12 - sx - sw - 8, 22)) {
@@ -4650,6 +4679,15 @@ int main(int argc, char **argv)
                 if (st2 == -1 && rspot_pending) rspot_last[0] = 0;
                 if (st2 != 1) { self_spot_prev = -1; rspot_pending = 0; }
                 if (st2 != 0) { log_say(m, st2 != -1); if (!covered) { draw_log_bar(); flush_ui(); } }
+            }
+        }
+        {   /* the release watcher answered */
+            char v[32];
+            if (relwatch_poll(v, sizeof v)) {
+                cfg.update_last = (long)time(NULL);
+                if (v[0]) snprintf(cfg.update_ver, sizeof cfg.update_ver, "%s", v);
+                config_save();
+                if (v[0] && !covered) draw();
             }
         }
         {   /* Wavelog: a result or a failure in the log bar, or in the open dialog */

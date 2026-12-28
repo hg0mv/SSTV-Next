@@ -3,6 +3,11 @@
 ## 1.2 (not released yet)
 
 ### Added
+- **Wavelog upload** (off by default): every logged QSO is also sent to your Wavelog server.
+  *Log list* > *Wavelog...*. A QSO that cannot be sent waits in a queue, also over a restart.
+- **New release notice**: the header says when a newer stable release is out, and a click
+  opens the download page. Nothing is downloaded or installed. It asks GitHub at most once a
+  day; switch: *Update check* in the *Radio* window.
 - **1750 Hz tone** to open an FM repeater: *Radio* window, *Repeater* row: off (the default),
   0.5 s or 1 s. It is sent after the PTT and before every transmission of a picture (and of a
   digital repeat request or fix), followed by a short pause; not before the tune and level tones.
