@@ -52,7 +52,7 @@ nds_dec: nds_dec.o $(NDS) wav.o
 	$(CC) $(BASEFLAGS) $(STB_INC) $(CPPFLAGS) $(CFLAGS) -c $<
 
 clean:
-	rm -f *.o $(BINS) txlevel_test nds_test
+	rm -f *.o $(BINS) txlevel_test nds_test netget_test
 
 install: all
 	$(INSTALL) -d $(DESTDIR)$(BINDIR) $(DESTDIR)$(MANDIR)/man1 $(DESTDIR)$(DATADIR)/applications \
@@ -76,9 +76,13 @@ uninstall:
 		$(DESTDIR)$(DATADIR)/icons/hicolor/*/apps/sstv-next.png
 
 # unit tests of the TX level search and of NDS-500 (no X11/ALSA needed)
-check: txlevel_test nds_test
+check: txlevel_test nds_test netget_test
 	./txlevel_test
 	./nds_test
+	./netget_test
+
+netget_test: netget_test.o netget.o
+	$(CC) $(BASEFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $^ -lpthread -ldl $(LDLIBS)
 
 txlevel_test: txlevel_test.o txlevel.o
 	$(CC) $(BASEFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $^ $(LDLIBS)

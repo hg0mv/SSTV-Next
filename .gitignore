@@ -24,4 +24,5 @@
 *.zip
 *.tar.gz
 /txlevel_test
+/netget_test
 /build-deb/
