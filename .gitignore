@@ -23,4 +23,5 @@
 /txlevel_test
 /netget_test
 /wavelog_test
+/relwatch_test
 /build-deb/
