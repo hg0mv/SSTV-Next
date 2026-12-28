@@ -2,8 +2,8 @@
 1 ICON "sstvnext.ico"
 CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "sstvnext.manifest"
 1 VERSIONINFO
-FILEVERSION 1,1,2,0
-PRODUCTVERSION 1,1,2,0
+FILEVERSION 1,1,3,0
+PRODUCTVERSION 1,1,3,0
 BEGIN
   BLOCK "StringFileInfo"
   BEGIN
@@ -11,8 +11,8 @@ BEGIN
     BEGIN
       VALUE "FileDescription", "SSTV Next - analog and digital SSTV"
       VALUE "ProductName", "SSTV Next"
-      VALUE "FileVersion", "1.1.2"
-      VALUE "ProductVersion", "1.1.2"
+      VALUE "FileVersion", "1.1.3-test1"
+      VALUE "ProductVersion", "1.1.3-test1"
     END
   END
   BLOCK "VarFileInfo"
