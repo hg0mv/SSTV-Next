@@ -277,7 +277,11 @@ Windows release, OpenJPEG `openjp2.dll` with `vcruntime140.dll`) are copied from
     picture (or a digital signal), if nothing else comes, it shows *quiet now - F1: send*
     for 45 s, then goes on. After a fragment or a false start it goes on after those 6 s.
     A false reception can be stopped with a right click on the picture, *Stop and
-    discard*; the scanner then moves on at once. Sending pauses the scanner on that frequency (a QSO); a click on Scan goes on.
+    discard*; the scanner then moves on at once. Sending pauses the scanner on that frequency (a QSO).
+    While it runs the button reads *Stop*: a click ends the scan. Stopped while still
+    searching, the radio gets back the mode it had before; on a station it stays in the
+    scanner's mode, so that you can answer. For a radio wired to the mic input choose *SSB*
+    instead of *DATA* at the bottom of the list (right click on the button).
     The scanner never transmits by itself: is the frequency really free, is the antenna
     right for that band - that is the operator's decision.
   - **Other radios**: the scanner is not FT-891 specific; it works with any radio Hamlib

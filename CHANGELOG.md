@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.3 (not released yet)
+
+### Fixed
+- **Scanner: no visible way to stop it.** While scanning, the button now reads *Stop* and the
+  frequency. A click also ends the scan from the pause after a transmission (before, it
+  started the scan again).
+- **Scanner: the radio stayed in DATA mode.** Stop (or quitting) while the scanner is still
+  searching gives the radio the mode it had before. On a station (being received, just
+  received, or after your transmission) the mode stays, so that you can answer.
+
 ## 1.1.2 (2026-12-28)
 
 ### Added

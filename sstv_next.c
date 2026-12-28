@@ -2988,6 +2988,33 @@ static int scan_next(void)
 
 static void scan_stop(void) { scan_state = SC_OFF; scan_err[0] = 0; }
 
+/* the radio's mode from before the scan, and the one the scanner left it in when it was
+   stopped on a station (so a new start does not take that one for the operator's own) */
+static char mode_before[32], mode_left[32];
+static int width_before;
+
+static void scan_keep_mode(void)
+{
+    char m[32]; int w;
+    if (rig_get_mode(m, sizeof m, &w) != 0) { mode_before[0] = 0; return; }
+    if (!mode_before[0] || strcmp(m, mode_left)) { snprintf(mode_before, sizeof mode_before, "%s", m); width_before = w; }
+    mode_left[0] = 0;
+}
+
+/* Stop, or quit: while still searching the radio gets its mode back; on a station (being
+   received, just received, or a QSO) it stays as it is, so an answer can go out */
+static void scan_end(void)
+{
+    if (scan_state == SC_LISTEN && mode_before[0]) {
+        rig_set_mode(mode_before, width_before);
+        mode_before[0] = 0;
+    } else if (scan_state != SC_OFF) {
+        int w;
+        if (rig_get_mode(mode_left, sizeof mode_left, &w) != 0) mode_left[0] = 0;
+    }
+    scan_stop();
+}
+
 static double scan_whole_t;          /* when the last whole picture on this frequency ended, 0: none */
 static int scan_was_rx, scan_skip;   /* skip: the user discarded the reception */
 
@@ -3004,6 +3031,7 @@ static void scan_start(void)
 {
     if (!rig_enabled) { snprintf(scan_err, sizeof scan_err, "Scan needs CAT: set up the radio (Radio)"); return; }
     scan_err[0] = 0;
+    scan_keep_mode();
     scan_go_next();
 }
 
@@ -3042,24 +3070,14 @@ static int scan_tick(const live_status *st)
         break;
     }
     if (scan_state != old) return 1;
-    static int last_sec = -1;                       /* the countdown on the button */
-    int sec = (int)(t - scan_t0);
-    if (sec != last_sec && (scan_state == SC_LISTEN || scan_state == SC_QUIET)) { last_sec = sec; return 1; }
     return 0;
 }
 
+/* while it runs, the button that started it says how to end it */
 static void scan_label(char *b, size_t n)
 {
     if (scan_state == SC_OFF) { snprintf(b, n, "Scan"); return; }
-    double f = scan_list[scan_i].mhz;
-    int left = (int)((scan_state == SC_LISTEN ? SCAN_DWELL : SCAN_OFFER) - (now_s() - scan_t0) + 0.99);
-    if (left < 0) left = 0;
-    switch (scan_state) {
-    case SC_LISTEN: snprintf(b, n, "%.3f %ds", f, left); break;
-    case SC_STAY:   snprintf(b, n, "%.3f RX", f); break;
-    case SC_QUIET:  snprintf(b, n, "%.3f F1?", f); break;
-    default:        snprintf(b, n, "%.3f hold", f); break;
-    }
+    snprintf(b, n, "Stop %.3f", scan_list[scan_i].mhz);
 }
 
 /* the scanner's word in the message line, or NULL */
@@ -3072,7 +3090,7 @@ static const char *scan_msg(void)
         return m;
     }
     if (scan_state == SC_HOLD) {
-        snprintf(m, sizeof m, "Scan paused (QSO) - Scan: go on");
+        snprintf(m, sizeof m, "Scan paused (QSO) - Stop ends it");
         return m;
     }
     return NULL;
@@ -4336,7 +4354,7 @@ int main(int argc, char **argv)
                 if (hit(bx, by, 900, 43, 94, 32) && (btn == 1 || btn == 3)) {
                     if (btn == 3) { if (!tx_active()) { scan_menu = 1; draw_scan_menu(); flush_ui(); } continue; }
                     if (tx_active()) continue;
-                    if (scan_state == SC_OFF || scan_state == SC_HOLD) scan_start(); else scan_stop();
+                    if (scan_state == SC_OFF) scan_start(); else scan_end();
                     draw_scan_button(); draw_rx_msg(); flush_ui(); continue;
                 }
                 if (audio_menu) {
@@ -4572,6 +4590,7 @@ int main(int argc, char **argv)
         }
         nanosleep(&pause, NULL);
     }
+    scan_end();
     tx_shutdown();                                   /* releases the PTT first */
     audio_out_release();
     cam_stop();

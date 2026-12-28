@@ -61,6 +61,9 @@ void rig_poll_hold(int on);  /* 1: no reading now (transmitting) */
 double rig_freq_now(void);   /* the last frequency read, Hz; 0 = unknown / no CAT */
 
 int  rig_cmd(const char *cmd);       /* 0 = "RPRT 0" */
+/* the radio's mode by its name there (rigctld's or flrig's), and back; width in Hz, 0 = default */
+int  rig_get_mode(char *mode, size_t n, int *width);   /* 0 = ok */
+int  rig_set_mode(const char *mode, int width);        /* 0 = ok */
 int  rig_ptt(int on);                /* 0 = ok (also when no rig: VOX); serial line or CAT */
 int  rig_serial_ok(void);            /* the RTS/DTR PTT port is open */
 int  rig_get_freq(double *hz);       /* 0 = ok */
