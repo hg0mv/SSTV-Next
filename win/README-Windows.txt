@@ -47,6 +47,12 @@ Where the files are
 
 Using the program is the same as on Linux (see README.md).
 
+Wavelog and new releases
+------------------------
+  List (log bar) > Wavelog... sends every logged QSO to your Wavelog server (off by
+  default). The program asks GitHub at most once a day whether a newer release is out and
+  only shows its number; switch it off with "Update check" in the Radio window.
+
 Decoding a recording
 --------------------
   Audio input > Decode WAV file... (at the bottom of the menu) opens a WAV recording and

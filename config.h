@@ -41,6 +41,10 @@ typedef struct {
     /* upload of logged QSOs to Wavelog (the API key is in this file: it is made 0600) */
     int  wl_on;
     char wl_url[200], wl_key[64], wl_station[12];
+    /* the release watcher: on by default; when it last asked and what it found */
+    int  update_check;
+    long update_last;
+    char update_ver[32];
     char contests_url[200];
     int  cam;                                  /* webcam: which one (index among those found) */
     int  contests_online;                      /* download the contest list (default on) */

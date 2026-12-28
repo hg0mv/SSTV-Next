@@ -63,6 +63,13 @@ it.
 - **Webcam pictures**: a live camera picture in the transmit preview (with the template),
   **Snap** keeps one, **Send** sends it - Linux (V4L2) and Windows (Media Foundation).
 - **Rig control** via Hamlib rigctld (CAT frequency, PTT), own ADIF log.
+- **Wavelog upload** (off by default): every QSO you log also goes to your Wavelog server
+  (*List* in the log bar, then *Wavelog...*: server address, a read and write API key and the
+  number of your station location; *Test* checks them). Without a network the QSO waits and is
+  sent later. QSOs logged before you switched it on are not uploaded, and deleting one here
+  does not delete it in Wavelog.
+- **New release notice**: the header shows *New version: x.y* when a newer stable release is
+  out; a click opens the download page. Nothing is downloaded or installed.
 
 ## Installing on Ubuntu
 
@@ -442,7 +449,14 @@ SSTV Next collects nothing about you and has no telemetry. What it stores and se
 
 - **On your computer only:** received and sent pictures (file names: time and mode), the
   QSO log (`~/sstvnext_log.adi`: callsign, time, band, mode, reports, comment) and the
-  settings. The settings file is readable only by you, as it may hold the FTP password.
+  settings. The settings file is readable only by you, as it may hold the FTP password and the
+  Wavelog key.
+- **Wavelog** (off by default): each logged QSO (the record of your log, with your callsign)
+  goes to the server you set up. QSOs not yet sent are kept in `wavelog.queue` beside the
+  settings. An address without `http://` is used with HTTPS.
+- **New release check** (on by default, switch: *Update check* in the *Radio* window): at
+  most once a day a request to GitHub for the latest release. It carries no callsign,
+  setting or identifier; GitHub sees your IP address.
 - **Contest list** (on by default, **web list: off** in the calendar stops it): every 12
   hours a plain download of `https://hg0mv.hu/sstv/contests.txt`. The request carries no
   callsign, setting or identifier, only the program name ("SSTV-Next"); like any web
