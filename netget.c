@@ -13,36 +13,43 @@
 typedef struct { char *b; size_t n, max; } buf;
 
 #ifdef _WIN32
-static int download(const char *url, buf *b)
+static long download(const char *url, const char *json, buf *b)
 {
     wchar_t wurl[600];
-    if (!MultiByteToWideChar(CP_UTF8, 0, url, -1, wurl, 600)) return -1;
+    if (!MultiByteToWideChar(CP_UTF8, 0, url, -1, wurl, 600)) return 0;
     URL_COMPONENTS uc; memset(&uc, 0, sizeof uc); uc.dwStructSize = sizeof uc;
     wchar_t host[200], path[600], extra[400];
     uc.lpszHostName = host; uc.dwHostNameLength = 200;
     uc.lpszUrlPath = path; uc.dwUrlPathLength = 600;
     uc.lpszExtraInfo = extra; uc.dwExtraInfoLength = 400;           /* the ?query part */
-    if (!WinHttpCrackUrl(wurl, 0, 0, &uc)) return -1;
+    if (!WinHttpCrackUrl(wurl, 0, 0, &uc)) return 0;
     if (uc.dwExtraInfoLength && wcslen(path) + wcslen(extra) < 600) wcscat(path, extra);
-    int rc = -1;
+    long rc = 0;
     HINTERNET s = WinHttpOpen(L"SSTV-Next", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-    if (!s) return -1;
+    if (!s) return 0;
     WinHttpSetTimeouts(s, 15000, 15000, 15000, 15000);
     HINTERNET c = WinHttpConnect(s, host, uc.nPort, 0);
-    HINTERNET r = c ? WinHttpOpenRequest(c, L"GET", path, NULL, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+    HINTERNET r = c ? WinHttpOpenRequest(c, json ? L"POST" : L"GET", path, NULL, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
                                          uc.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0) : NULL;
-    if (r && WinHttpSendRequest(r, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) && WinHttpReceiveResponse(r, NULL)) {
+    if (r && json) {
+        DWORD never = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+        WinHttpSetOption(r, WINHTTP_OPTION_REDIRECT_POLICY, &never, sizeof never);
+    }
+    DWORD jl = json ? (DWORD)strlen(json) : 0;
+    if (r && WinHttpSendRequest(r, json ? L"Content-Type: application/json\r\nAccept: application/json\r\n" : WINHTTP_NO_ADDITIONAL_HEADERS,
+                                json ? (DWORD)-1 : 0, json ? (LPVOID)json : WINHTTP_NO_REQUEST_DATA, jl, jl, 0)
+        && WinHttpReceiveResponse(r, NULL)) {
         DWORD code = 0, sz = sizeof code;
         WinHttpQueryHeaders(r, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &code, &sz, WINHTTP_NO_HEADER_INDEX);
-        if (code == 200) {
-            rc = 0;
-            for (;;) {
-                DWORD got = 0;
-                if (b->n >= b->max) { rc = -1; break; }
-                if (!WinHttpReadData(r, b->b + b->n, (DWORD)(b->max - b->n), &got)) { rc = -1; break; }
-                if (!got) break;
-                b->n += got;
-            }
+        rc = (long)code;
+        for (;;) {
+            DWORD got = 0, avail = 0;
+            if (!WinHttpQueryDataAvailable(r, &avail)) { rc = 0; break; }
+            if (!avail) break;
+            if (avail > b->max - b->n) { rc = 0; break; }              /* too big */
+            if (!WinHttpReadData(r, b->b + b->n, avail, &got)) { rc = 0; break; }
+            if (!got) break;
+            b->n += got;
         }
     }
     if (r) WinHttpCloseHandle(r);
@@ -58,42 +65,66 @@ static size_t on_data(char *d, size_t sz, size_t nm, void *u)
     memcpy(b->b + b->n, d, k); b->n += k;
     return k;
 }
-static int download(const char *url, buf *b)
+static long download(const char *url, const char *json, buf *b)
 {
     static void *lib;
-    if (!lib) lib = dlopen("libcurl.so.4", RTLD_NOW);
-    if (!lib) lib = dlopen("libcurl-gnutls.so.4", RTLD_NOW);
-    if (!lib) lib = dlopen("libcurl.so", RTLD_NOW);
-    if (!lib) return -1;
-    void *(*init)(void) = (void *(*)(void))dlsym(lib, "curl_easy_init");
-    int (*setopt)(void *, int, ...) = (int (*)(void *, int, ...))dlsym(lib, "curl_easy_setopt");
-    int (*perform)(void *) = (int (*)(void *))dlsym(lib, "curl_easy_perform");
-    void (*cleanup)(void *) = (void (*)(void *))dlsym(lib, "curl_easy_cleanup");
-    if (!init || !setopt || !perform || !cleanup) return -1;
-    void *h = init();
-    if (!h) return -1;
+    void *l = __atomic_load_n(&lib, __ATOMIC_ACQUIRE);          /* several threads come here */
+    if (!l) l = dlopen("libcurl.so.4", RTLD_NOW);
+    if (!l) l = dlopen("libcurl-gnutls.so.4", RTLD_NOW);
+    if (!l) l = dlopen("libcurl.so", RTLD_NOW);
+    if (!l) return 0;
+    __atomic_store_n(&lib, l, __ATOMIC_RELEASE);
+    void *(*init)(void) = (void *(*)(void))dlsym(l, "curl_easy_init");
+    int (*setopt)(void *, int, ...) = (int (*)(void *, int, ...))dlsym(l, "curl_easy_setopt");
+    int (*perform)(void *) = (int (*)(void *))dlsym(l, "curl_easy_perform");
+    int (*getinfo)(void *, int, ...) = (int (*)(void *, int, ...))dlsym(l, "curl_easy_getinfo");
+    void (*cleanup)(void *) = (void (*)(void *))dlsym(l, "curl_easy_cleanup");
+    void *(*append)(void *, const char *) = (void *(*)(void *, const char *))dlsym(l, "curl_slist_append");
+    void (*free_all)(void *) = (void (*)(void *))dlsym(l, "curl_slist_free_all");
+    if (!init || !setopt || !perform || !getinfo || !cleanup || !append || !free_all) return 0;
+    void *h = init(), *hdr = NULL;
+    if (!h) return 0;
     setopt(h, 10002, url);                              /* CURLOPT_URL */
     setopt(h, 20011, on_data);                          /* CURLOPT_WRITEFUNCTION */
     setopt(h, 10001, (void *)b);                        /* CURLOPT_WRITEDATA */
-    setopt(h, 52, 1L);                                  /* CURLOPT_FOLLOWLOCATION */
-    setopt(h, 45, 1L);                                  /* CURLOPT_FAILONERROR */
+    if (json) {
+        hdr = append(NULL, "Content-Type: application/json");
+        hdr = append(hdr, "Accept: application/json");
+        hdr = append(hdr, "Expect:");                   /* send the body at once */
+        setopt(h, 10023, hdr);                          /* CURLOPT_HTTPHEADER */
+        setopt(h, 10015, json);                         /* CURLOPT_POSTFIELDS */
+    } else setopt(h, 52, 1L);                           /* CURLOPT_FOLLOWLOCATION */
     setopt(h, 13, 20L);                                 /* CURLOPT_TIMEOUT */
     setopt(h, 99, 1L);                                  /* CURLOPT_NOSIGNAL (threads) */
     setopt(h, 10018, "SSTV-Next");                      /* CURLOPT_USERAGENT */
-    int rc = perform(h);
+    long code = 0;
+    if (perform(h) != 0 || getinfo(h, 0x200002, &code) != 0) code = 0;   /* CURLINFO_RESPONSE_CODE */
     cleanup(h);
-    return rc == 0 ? 0 : -1;
+    if (hdr) free_all(hdr);
+    return code;
 }
 #endif
 
+long net_request(const char *url, const char *json, size_t max, char **reply, size_t *len)
+{
+    *reply = NULL;
+    if (len) *len = 0;
+    if (!url || !*url) return 0;
+    buf b = { malloc(max + 1), 0, max };
+    if (!b.b) return 0;
+    long code = download(url, json, &b);
+    if (!code) { free(b.b); return 0; }
+    b.b[b.n] = 0;
+    *reply = b.b;
+    if (len) *len = b.n;
+    return code;
+}
+
 char *net_get(const char *url, size_t max, size_t *len)
 {
+    char *r; size_t n;
     if (len) *len = 0;
-    if (!url || !*url) return NULL;
-    buf b = { malloc(max + 1), 0, max };
-    if (!b.b) return NULL;
-    if (download(url, &b) != 0) { free(b.b); return NULL; }
-    b.b[b.n] = 0;
-    if (len) *len = b.n;
-    return b.b;
+    if (net_request(url, NULL, max, &r, &n) != 200) { free(r); return NULL; }
+    if (len) *len = n;
+    return r;
 }

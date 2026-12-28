@@ -45,7 +45,7 @@ drm_dec: drm_dec.o $(DRM) wav.o
 	$(CC) $(BASEFLAGS) $(STB_INC) $(CPPFLAGS) $(CFLAGS) -c $<
 
 clean:
-	rm -f *.o $(BINS) txlevel_test
+	rm -f *.o $(BINS) txlevel_test netget_test
 
 install: all
 	$(INSTALL) -d $(DESTDIR)$(BINDIR) $(DESTDIR)$(MANDIR)/man1 $(DESTDIR)$(DATADIR)/applications \
@@ -69,8 +69,12 @@ uninstall:
 		$(DESTDIR)$(DATADIR)/icons/hicolor/*/apps/sstv-next.png
 
 # unit test of the TX level search (no X11/ALSA needed)
-check: txlevel_test
+check: txlevel_test netget_test
 	./txlevel_test
+	./netget_test
+
+netget_test: netget_test.o netget.o
+	$(CC) $(BASEFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $^ -lpthread -ldl $(LDLIBS)
 
 txlevel_test: txlevel_test.o txlevel.o
 	$(CC) $(BASEFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $^ $(LDLIBS)
