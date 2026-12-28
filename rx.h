@@ -21,6 +21,7 @@ typedef struct sstv_fbuf {
     long   tn;
     const float *y;    /* optional complex baseband of the discriminator (re, im per sample of f) */
     double t0f, tstep;
+    const struct sstv_fbuf *soft;   /* the same signal through the narrower filter, for weak pictures; or NULL */
 } sstv_fbuf;
 
 int  sstv_fbuf_init(sstv_fbuf *b, const float *f, long n, double fs);

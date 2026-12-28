@@ -10,6 +10,9 @@
 #include "demod.h"
 
 #define FM_CUTOFF 1100.0
+/* on the simulated channel 750 Hz gives 2-3 dB better pictures from 0 to 15 dB SNR than 1100 Hz
+ * and still takes +-150 Hz mistuning; 600 Hz does not. Above 20 dB it only blurs. */
+#define SOFT_CUTOFF 750.0
 
 struct fmdemod {
     double fs, fc;
@@ -26,6 +29,13 @@ fmdemod *fmdemod_new(double fs)
     int N = (int)(fs * 0.005);
     if (N < 15) N = 15;
     return fmdemod_new_ex(fs, FM_CENTER, FM_CUTOFF, N | 1);
+}
+
+fmdemod *fmdemod_new_soft(double fs)
+{
+    int N = (int)(fs * 0.005);
+    if (N < 15) N = 15;
+    return fmdemod_new_ex(fs, FM_CENTER, SOFT_CUTOFF, N | 1);
 }
 
 /* cut-off and length tried on the simulated channel (sstv_enc -n, -f): +-300 Hz around
@@ -119,6 +129,11 @@ static float *demod_buffer(fmdemod *d, const float *x, long n, float **baseband)
 float *fm_demod_buffer_ex(const float *x, long n, double fs, float **baseband)
 {
     return demod_buffer(fmdemod_new(fs), x, n, baseband);
+}
+
+float *fm_demod_buffer_soft(const float *x, long n, double fs)
+{
+    return demod_buffer(fmdemod_new_soft(fs), x, n, NULL);
 }
 
 float *fm_demod_buffer_narrow(const float *x, long n, double fs, float **baseband)

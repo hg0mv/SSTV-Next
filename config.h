@@ -16,6 +16,8 @@ typedef struct {
     char wav_dir[256];      /* where "Decode WAV file..." opened a recording last ("" = home) */
     char overlay[64];       /* text put on the TX image, %M = my call */
     char tx_mode[16];       /* mode id, e.g. "s2" */
+    int tx_follow;          /* the TX mode follows the received picture */
+    int tone1750;           /* ms of 1750 Hz before a transmission, to open a repeater; 0 = off */
     char rx_mode[16];       /* "auto" or a mode id (receive without VIS) */
     int  nr;                /* QRM speck removal on received pictures */
     char tpl[48];           /* template put on the transmitted picture */
@@ -36,6 +38,13 @@ typedef struct {
     int  ftp_on, ftp_port, ftp_latest;
     int  ftp_tls, ftp_verify;                  /* 0 plain FTP, 1 FTPS (AUTH TLS), 2 implicit FTPS; check the certificate */
     char ftp_host[128], ftp_user[64], ftp_pass[64], ftp_dir[200];
+    /* upload of logged QSOs to Wavelog (the API key is in this file: it is made 0600) */
+    int  wl_on;
+    char wl_url[200], wl_key[64], wl_station[12];
+    /* the release watcher: on by default; when it last asked and what it found */
+    int  update_check;
+    long update_last;
+    char update_ver[32];
     char contests_url[200];
     int  cam;                                  /* webcam: which one (index among those found) */
     int  contests_online;                      /* download the contest list (default on) */

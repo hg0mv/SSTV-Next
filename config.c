@@ -52,6 +52,8 @@ static int load_file(const char *path, int ours)
         else if (!strcmp(k, "wav_dir")) snprintf(cfg.wav_dir, sizeof cfg.wav_dir, "%.250s", v);
         else if (!strcmp(k, "overlay")) snprintf(cfg.overlay, sizeof cfg.overlay, "%.60s", v);
         else if (!strcmp(k, "txmode")) snprintf(cfg.tx_mode, sizeof cfg.tx_mode, "%.12s", v);
+        else if (!strcmp(k, "txfollow")) cfg.tx_follow = atoi(v) ? 1 : 0;
+        else if (!strcmp(k, "tone1750")) { int ms = atoi(v); cfg.tone1750 = ms == 500 || ms == 1000 ? ms : 0; }
         else if (!strcmp(k, "rxmode")) snprintf(cfg.rx_mode, sizeof cfg.rx_mode, "%.12s", v);
         else if (!strcmp(k, "nr")) cfg.nr = atoi(v) ? 1 : 0;
         else if (!strcmp(k, "fskid")) cfg.fskid = atoi(v);
@@ -67,6 +69,13 @@ static int load_file(const char *path, int ours)
         else if (!strcmp(k, "wf_big")) cfg.wf_big = atoi(v) != 0;
         else if (!strcmp(k, "light")) cfg.light = atoi(v) != 0;
         else if (!strcmp(k, "wf_range")) { cfg.wf_range = atoi(v); if (cfg.wf_range < 0 || cfg.wf_range > 2) cfg.wf_range = 1; }
+        else if (!strcmp(k, "update_check")) cfg.update_check = atoi(v) ? 1 : 0;
+        else if (!strcmp(k, "update_last")) cfg.update_last = atol(v);
+        else if (!strcmp(k, "update_ver")) snprintf(cfg.update_ver, sizeof cfg.update_ver, "%.30s", v);
+        else if (!strcmp(k, "wavelog_on")) cfg.wl_on = atoi(v) ? 1 : 0;
+        else if (!strcmp(k, "wavelog_url")) snprintf(cfg.wl_url, sizeof cfg.wl_url, "%.190s", v);
+        else if (!strcmp(k, "wavelog_key")) snprintf(cfg.wl_key, sizeof cfg.wl_key, "%.62s", v);
+        else if (!strcmp(k, "wavelog_station")) snprintf(cfg.wl_station, sizeof cfg.wl_station, "%.10s", v);
         else if (!strcmp(k, "ftp_on")) cfg.ftp_on = atoi(v) ? 1 : 0;
         else if (!strcmp(k, "ftp_port")) { cfg.ftp_port = atoi(v); if (cfg.ftp_port <= 0 || cfg.ftp_port > 65535) cfg.ftp_port = 21; }
         else if (!strcmp(k, "ftp_latest")) cfg.ftp_latest = atoi(v) ? 1 : 0;
@@ -109,10 +118,12 @@ void config_load(void)
     snprintf(cfg.tx_mode, sizeof cfg.tx_mode, "s2");
     snprintf(cfg.rx_mode, sizeof cfg.rx_mode, "auto");
     cfg.nr = 1;
+    cfg.tx_follow = 1;
     cfg.wf_speed = 1; cfg.wf_range = 1;
     cfg.fskid = 1;
     cfg.scan_on = 0x2B6;      /* 3.735 7.165 14.230 14.233 21.340 28.680 */
     cfg.ftp_port = 21; cfg.ftp_latest = 1; cfg.ftp_verify = 1;
+    cfg.update_check = 1;
     snprintf(cfg.contests_url, sizeof cfg.contests_url, "https://hg0mv.hu/sstv/contests.txt");
     cfg.contests_online = 1;
     snprintf(cfg.spots_urls, sizeof cfg.spots_urls, "%s", SPOTS_DEFAULT_URLS);
@@ -133,7 +144,7 @@ void config_save(void)
     char p[400]; cfg_path(p, sizeof p, "sstvnext", 1);
     FILE *f = fopen(p, "w"); if (!f) return;
 #ifndef _WIN32
-    fchmod(fileno(f), 0600);                     /* it holds the FTP password */
+    fchmod(fileno(f), 0600);                     /* it holds the FTP password and the Wavelog key */
 #endif
     fprintf(f, "call=%s\nmodel=%d\nname=%s\nport=%s\nbaud=%d\ncat=%d\n",
             cfg.call, cfg_model, cfg_model_name, cfg_port, cfg_baud, cfg_cat);
@@ -145,6 +156,8 @@ void config_save(void)
             cfg.audio, cfg.rx_dir, cfg.tx_dir, cfg.overlay, cfg.tx_mode, cfg.rx_mode, cfg.nr, cfg.tpl);
     fprintf(f, "wav_dir=%s\n", cfg.wav_dir);
     fprintf(f, "fskid=%d\n", cfg.fskid);
+    fprintf(f, "txfollow=%d\n", cfg.tx_follow);
+    fprintf(f, "tone1750=%d\n", cfg.tone1750);
     fprintf(f, "tpl_report=%d\n", cfg.tpl_report);
     fprintf(f, "scan_on=0x%x\n", cfg.scan_on);
     fprintf(f, "tune_ssb=%d\n", cfg.tune_ssb);
@@ -159,6 +172,8 @@ void config_save(void)
     fprintf(f, "drm=%d,%d,%d,%d,%d,%d,%d\n", cfg.drm_rob, cfg.drm_qam, cfg.drm_prot, cfg.drm_so, cfg.drm_size, cfg.drm_kb, cfg.drm_rs);
     fprintf(f, "ftp_on=%d\nftp_host=%s\nftp_port=%d\nftp_user=%s\nftp_pass=%s\nftp_dir=%s\nftp_latest=%d\nftp_tls=%d\nftp_verify=%d\n",
             cfg.ftp_on, cfg.ftp_host, cfg.ftp_port, cfg.ftp_user, cfg.ftp_pass, cfg.ftp_dir, cfg.ftp_latest, cfg.ftp_tls, cfg.ftp_verify);
+    fprintf(f, "wavelog_on=%d\nwavelog_url=%s\nwavelog_key=%s\nwavelog_station=%s\n", cfg.wl_on, cfg.wl_url, cfg.wl_key, cfg.wl_station);
+    fprintf(f, "update_check=%d\nupdate_last=%ld\nupdate_ver=%s\n", cfg.update_check, cfg.update_last, cfg.update_ver);
     fprintf(f, "contests_url=%s\ncontests_online=%d\n", cfg.contests_url, cfg.contests_online);
     if (strcmp(cfg.spots_urls, SPOTS_DEFAULT_URLS)) fprintf(f, "spots_urls=%s\n", cfg.spots_urls);   /* own feeds only: a new default reaches everyone else */
     fprintf(f, "spots_online=%d\nbottom_tab=%d\n", cfg.spots_online, cfg.bottom_tab);

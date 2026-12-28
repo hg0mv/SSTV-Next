@@ -17,7 +17,7 @@ BINS    = sstv_next sstv_enc sstv_dec sstv_combine drm_enc drm_dec
 
 CORE = modes.o wav.o image.o demod.o tones.o rx.o tx.o
 DRM  = drm_common.o drm_tx.o drm_rx.o mot.o rsfile.o
-APP  = $(CORE) $(DRM) fskid.o jp2.o imgio.o combine.o live.o audio.o rig.o adif.o config.o tpl.o ui.o ftp.o tls.o netget.o contests.o spots.o spotpost.o anaglyph.o camera.o txlevel.o
+APP  = $(CORE) $(DRM) fskid.o jp2.o imgio.o combine.o live.o audio.o rig.o adif.o config.o tpl.o ui.o ftp.o tls.o netget.o wavelog.o relwatch.o contests.o spots.o spotpost.o anaglyph.o camera.o txlevel.o
 
 all: $(BINS)
 
@@ -45,7 +45,7 @@ drm_dec: drm_dec.o $(DRM) wav.o
 	$(CC) $(BASEFLAGS) $(STB_INC) $(CPPFLAGS) $(CFLAGS) -c $<
 
 clean:
-	rm -f *.o $(BINS) txlevel_test
+	rm -f *.o $(BINS) txlevel_test netget_test wavelog_test relwatch_test
 
 install: all
 	$(INSTALL) -d $(DESTDIR)$(BINDIR) $(DESTDIR)$(MANDIR)/man1 $(DESTDIR)$(DATADIR)/applications \
@@ -69,8 +69,20 @@ uninstall:
 		$(DESTDIR)$(DATADIR)/icons/hicolor/*/apps/sstv-next.png
 
 # unit test of the TX level search (no X11/ALSA needed)
-check: txlevel_test
+check: txlevel_test netget_test wavelog_test relwatch_test
 	./txlevel_test
+	./netget_test
+	./wavelog_test
+	./relwatch_test
+
+relwatch_test: relwatch_test.o relwatch.o netget.o
+	$(CC) $(BASEFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $^ -lpthread -ldl $(LDLIBS)
+
+wavelog_test: wavelog_test.o wavelog.o netget.o
+	$(CC) $(BASEFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $^ -lpthread -ldl $(LDLIBS)
+
+netget_test: netget_test.o netget.o
+	$(CC) $(BASEFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $^ -lpthread -ldl $(LDLIBS)
 
 txlevel_test: txlevel_test.o txlevel.o
 	$(CC) $(BASEFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $^ $(LDLIBS)

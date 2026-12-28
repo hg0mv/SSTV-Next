@@ -8,7 +8,7 @@ a template editor and an ADIF log.
 The radio control (rigctld), sound card handling and ADIF log come from
 [DigiPan Next](https://github.com/hg0mv), the BPSK31 program by the same author.
 
-**Status:** 1.1.1 (released 2026-12-21). Tested with recordings and
+**Status:** 1.1.2 (released 2026-12-28). Tested with recordings and
 simulated channels; on-air reports are welcome.
 
 ![Main window](sstv_next_main_window.png)
@@ -29,6 +29,8 @@ it.
   narrower discriminator.
   Automatic mode detection from the VIS header, or from the sync pulses when the VIS was
   missed. Robust against QRM on the header, slant correction, QRM speck filter.
+- **Weak-signal pictures**: where the signal is weak the picture is demodulated through a
+  narrower filter (less noise, slightly softer edges), line by line by the measured SNR.
 - **Weak-signal reception**: the VIS header and the sync pulses are also detected with
   narrow-band (matched) filters, not only with the FM discriminator, so reception starts
   and holds down to about 0 dB SNR (2.5 kHz bandwidth), well below where the picture
@@ -61,6 +63,13 @@ it.
 - **Webcam pictures**: a live camera picture in the transmit preview (with the template),
   **Snap** keeps one, **Send** sends it - Linux (V4L2) and Windows (Media Foundation).
 - **Rig control** via Hamlib rigctld (CAT frequency, PTT), own ADIF log.
+- **Wavelog upload** (off by default): every QSO you log also goes to your Wavelog server
+  (*List* in the log bar, then *Wavelog...*: server address, a read and write API key and the
+  number of your station location; *Test* checks them). Without a network the QSO waits and is
+  sent later. QSOs logged before you switched it on are not uploaded, and deleting one here
+  does not delete it in Wavelog.
+- **New release notice**: the header shows *New version: x.y* when a newer stable release is
+  out; a click opens the download page. Nothing is downloaded or installed.
 
 ## Installing on Ubuntu
 
@@ -80,7 +89,7 @@ the source, is on the [Releases page](https://github.com/hg0mv/SSTV-Next/release
 Download the `.deb` and install it with apt, which also fetches what it needs
 (ALSA, X11, fonts, and the recommended Hamlib `rigctld`, OpenJPEG and curl):
 
-    sudo apt install ./sstv-next_1.1.1-1.ppa1.noble_amd64.deb
+    sudo apt install ./sstv-next_1.1.2-1.ppa1.noble_amd64.deb
 
 (`sudo dpkg -i` works too, but does not install the dependencies; `sudo apt -f install`
 afterwards does.) A `.deb` installed this way is not updated automatically.
@@ -190,7 +199,7 @@ Windows release, OpenJPEG `openjp2.dll` with `vcruntime140.dll`) are copied from
   down). Buttons with a small corner mark do more on a right click. The round
   button left of *Support* switches to a light theme.
 - **Keys**: **Esc** stops a transmission or closes a picture view, but never closes the
-  program; **Ctrl+Q** quits (or the window's close button). Ctrl+V pastes into the text
+  program; **Ctrl+Q** and the window's close button ask before quitting. Ctrl+V pastes into the text
   field being edited.
 - **Reception** is automatic. The mode comes from the VIS code; if the VIS was missed
   (weak signal, QSB, switched on in the middle of a picture), from the timing of the sync
@@ -264,9 +273,11 @@ Windows release, OpenJPEG `openjp2.dll` with `vcruntime140.dll`) are copied from
   - **Scan** (needs CAT): the radio goes round the selected frequencies (right click on
     the button: 3.730 3.735 7.165 7.171 14.230 14.233 18.160 21.340 24.975 28.680 MHz),
     in DATA mode (Hamlib PKTLSB below 10 MHz, PKTUSB above; on the FT-891 D-L / D-U),
-    12 s on each. Where an analog or digital picture is found it stays; 6 s after the
-    picture, if nothing else comes, it shows *quiet now - F1: send* for 45 s, then goes
-    on. Sending pauses the scanner on that frequency (a QSO); a click on Scan goes on.
+    12 s on each. Where an analog or digital picture is found it stays; 6 s after a whole
+    picture (or a digital signal), if nothing else comes, it shows *quiet now - F1: send*
+    for 45 s, then goes on. After a fragment or a false start it goes on after those 6 s.
+    A false reception can be stopped with a right click on the picture, *Stop and
+    discard*; the scanner then moves on at once. Sending pauses the scanner on that frequency (a QSO); a click on Scan goes on.
     The scanner never transmits by itself: is the frequency really free, is the antenna
     right for that band - that is the operator's decision.
   - **Other radios**: the scanner is not FT-891 specific; it works with any radio Hamlib
@@ -311,9 +322,13 @@ Windows release, OpenJPEG `openjp2.dll` with `vcruntime140.dll`) are copied from
     a template with only another callsign are recognised as different.
 - **Transmission**: choose a background from the pictures in `~/sstv/tx` (`<` `>` or the
   arrow keys), PNG/JPEG/BMP/PPM. The picture is cropped to the mode's size (from the centre).
-  **Mode**: click for a list of all modes, right click / wheel steps back / forward. **Templ**
+  **Mode**: click for a list of all modes, right click / wheel steps back / forward. With
+  *Auto: same as received* (at the bottom of the list, on by default) it follows the mode of
+  the received picture, so that the reply goes out in it. **Templ**
   selects the template put on the picture. **Send / F1** starts, **Esc** stops. PTT handling
   and the safety cut-offs are the same as in DigiPan Next.
+  **FM repeater**: in the *Radio* window, *Repeater* row, a **1750 Hz tone** of 0.5 or 1 s
+  can be sent before each transmission to open the repeater (off by default).
   **Tune** sends a steady 1500 Hz tone for 10 s at the same level as a picture, for the
   antenna tuner and for setting the drive (ALC) and power; click it again (**Stop**) or
   press Esc to end it earlier.
@@ -434,7 +449,14 @@ SSTV Next collects nothing about you and has no telemetry. What it stores and se
 
 - **On your computer only:** received and sent pictures (file names: time and mode), the
   QSO log (`~/sstvnext_log.adi`: callsign, time, band, mode, reports, comment) and the
-  settings. The settings file is readable only by you, as it may hold the FTP password.
+  settings. The settings file is readable only by you, as it may hold the FTP password and the
+  Wavelog key.
+- **Wavelog** (off by default): each logged QSO (the record of your log, with your callsign)
+  goes to the server you set up. QSOs not yet sent are kept in `wavelog.queue` beside the
+  settings. An address without `http://` is used with HTTPS.
+- **New release check** (on by default, switch: *Update check* in the *Radio* window): at
+  most once a day a request to GitHub for the latest release. It carries no callsign,
+  setting or identifier; GitHub sees your IP address.
 - **Contest list** (on by default, **web list: off** in the calendar stops it): every 12
   hours a plain download of `https://hg0mv.hu/sstv/contests.txt`. The request carries no
   callsign, setting or identifier, only the program name ("SSTV-Next"); like any web

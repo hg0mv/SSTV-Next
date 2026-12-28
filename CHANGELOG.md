@@ -1,5 +1,39 @@
 # Changelog
 
+## 1.1.2 (2026-12-28)
+
+### Added
+- **Wavelog upload** (off by default): every logged QSO is also sent to your Wavelog server.
+  *Log list* > *Wavelog...*. A QSO that cannot be sent waits in a queue, also over a restart.
+- **New release notice**: the header says when a newer stable release is out, and a click
+  opens the download page. Nothing is downloaded or installed. It asks GitHub at most once a
+  day; switch: *Update check* in the *Radio* window.
+- **Better pictures from weak signals**: the picture is taken through a narrower filter
+  (+-750 Hz) where the measured SNR of the lines is low, and through the normal one (+-1100 Hz)
+  where it is good, with a smooth change between 14 and 22 dB, so that a fade (QSB) is handled
+  line by line. On the simulated channel (white noise) the gain is about 2 dB PSNR from 3 to
+  15 dB SNR; fine edges are a little softer there. Automatic, nothing to set; also in *sstv_dec*.
+- **1750 Hz tone** to open an FM repeater: *Radio* window, *Repeater* row: off (the default),
+  0.5 s or 1 s. It is sent after the PTT and before every transmission of a picture (and of a
+  digital repeat request or fix), followed by a short pause; not before the tune and level tones.
+- **Quit question**: the window's close button (Alt+F4) and Ctrl+Q ask *Quit SSTV Next?* first,
+  so that a stray click cannot end a reception or a transmission. Enter quits, Esc cancels.
+- **Stop and discard**: right click on the picture being received drops a false reception
+  (nothing is saved); the scanner goes on at once.
+- **The TX mode follows the received picture** (also *Digital DRM*), so that the reply goes
+  out in the same mode: at a clean VIS header, or when a whole picture without one is in.
+  A fragment or noise does not change it. Switch: *Auto: same as received* at the bottom of
+  the Mode list (on by default). (Asked by David KI6ZHD.)
+
+### Fixed
+- **Ask repeat of a digital (HamDRM) picture opened a reply** when RECEIVED had pictures: the
+  hidden *Reply* button in the same place took the click.
+- **The scanner could stay on one frequency for ever** when short false receptions came
+  less than about 50 s apart: each one started the waiting again. Only a whole picture (or a
+  digital signal) now gets the 45 s *F1: send* offer, and a later fragment does not extend
+  it; after a fragment alone the scanner goes on after 6 s of quiet.
+- **Messages in the TRANSMIT panel were printed over the folder name** and neither could be read.
+
 ## 1.1.1 (2026-12-21)
 
 ### Changed

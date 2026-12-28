@@ -53,6 +53,7 @@ void  live_set_nr(live *l, int on);                   /* QRM speck removal (defa
 void  live_set_force(live *l, const sstv_mode *m);    /* NULL: VIS only */
 void  live_set_dir(live *l, const char *save_dir);
 void  live_stop(live *l);                             /* finish + save now */
+void  live_discard(live *l);   /* drop the picture being received: not saved, not shown */
 void  live_end_input(live *l);                        /* the recording ended: finish (a cut picture is not saved) */
 void  live_reset(live *l);                            /* new audio stream */
 long  live_backlog(live *l);                          /* samples pushed but not yet taken */

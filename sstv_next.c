@@ -46,6 +46,8 @@
 #include "rsfile.h"
 #include "fskid.h"
 #include "version.h"
+#include "wavelog.h"
+#include "relwatch.h"
 #include "camera.h"
 #include "txlevel.h"
 #include "logo.h"
@@ -171,6 +173,7 @@ typedef struct { char path[300]; image *thumb; char snr[12]; } GalItem;
 static GalItem gal[NGAL];
 static int ngal = 0, gal_scroll = 0;
 static int gal_menu = 0, gal_menu_x, gal_menu_y;   /* right click on a picture: 1 + its index */
+static int rx_menu = 0, rx_menu_x, rx_menu_y;      /* right click on the picture being received */
 
 /* ---- transmit ---- */
 static char tx_files[512][300];
@@ -208,6 +211,7 @@ static int *rig_vis = NULL, rig_nvis = 0;
 static char rig_filter[48] = "";
 static char his_call[24] = "", lg_rs[8] = "595", lg_rr[8] = "595", lg_freq[16] = "";
 static int ftp_dlg = 0, ftp_focus = 0;
+static int wl_dlg = 0, wl_focus = 0;                 /* the Wavelog dialog */
 static char ftp_port_s[8];
 static int log_focus = -1, log_dlg = 0, log_sel = 0, log_scroll = 0, log_confirm = 0, log_dupe_hard = 0, freq_auto = 0;
 static time_t qso_start = 0;
@@ -254,6 +258,27 @@ static void tx_mode_set(int i)
 {
     tx_mode_i = (i + NMODEIDS + 1) % (NMODEIDS + 1);
     snprintf(cfg.tx_mode, sizeof cfg.tx_mode, "%s", tx_is_drm() ? "drm" : MODE_ID(tx_mode_i));
+}
+
+static void tx_prepare(int full);
+/* reply in the mode the other station uses: once per reception, at its clean VIS, or
+ * when a whole picture (started without one) is in; never from a fragment or noise */
+static void tx_follow(const live_status *was, const live_status *now)
+{
+    if (!cfg.tx_follow || tx_active()) return;
+    int want = -1;
+    if (now->drm_sync) { if (!was->drm_sync) want = NMODEIDS; }
+    else if (now->state == LIVE_RX) {
+        if (now->mode && now->vis >= 0 && (was->state != LIVE_RX || was->mode != now->mode))
+            for (int i = 0; i < NMODEIDS; i++) if (sstv_mode_at(i) == now->mode) want = i;
+    }
+    else if (was->state == LIVE_RX && was->vis < 0 && now->mode && now->lines >= sstv_nlines(now->mode)) {
+        for (int i = 0; i < NMODEIDS; i++) if (sstv_mode_at(i) == now->mode) want = i;
+    }
+    if (want < 0 || want == tx_mode_i) return;
+    tx_mode_set(want); config_save(); tx_prepare(0);
+    char m[80]; snprintf(m, sizeof m, "TX mode: %s, as received", want == NMODEIDS ? "Digital DRM" : tx_mode()->name);
+    tx_set_msg(m);
 }
 
 /* ================================================================ drawing */
@@ -662,6 +687,21 @@ static const char *tx_device(void)
     return audio_devices[audio_device_selected];   /* same sound card as the input */
 }
 
+/* a 1750 Hz tone burst and a short pause in front of x, to open a repeater (Radio window) */
+static float *access_tone(float *x, long *n)
+{
+    if (!cfg.tone1750) return x;
+    long tone = (long)cfg.tone1750 * AUDIO_RATE / 1000, lead = tone + AUDIO_RATE / 5;
+    float *y = calloc((size_t)(lead + *n), sizeof(float));
+    if (!y) return x;                             /* rather send without it */
+    for (long i = 0; i < tone; i++) {
+        double r = fmin(1.0, fmin(i, tone - 1 - i) / (0.005 * AUDIO_RATE));   /* 5 ms ramps */
+        y[i] = (float)(0.5 * r * sin(2 * M_PI * 1750.0 * i / AUDIO_RATE));
+    }
+    memcpy(y + lead, x, sizeof(float) * (size_t)*n);
+    free(x); *n += lead;
+    return y;
+}
 /* Encode the whole picture, then play it with the PTT keyed. Safety as in DigiPan:
  * the PTT is released on normal end, Esc, error, time limit, window close,
  * SIGINT/SIGTERM/SIGHUP and X connection loss; RX is muted while transmitting. */
@@ -747,6 +787,7 @@ static void tx_session(void)
     image_free(img);
     if (kind == 2) fix_idx = -1;                  /* answered */
     if (!x) { tx_set_msg("TX: cannot code the picture"); atomic_store(&tx_req, 0); atomic_store(&tx_state, 0); return; }
+    if (kind != 3 && kind != 4) x = access_tone(x, &n);      /* not before a tune or level tone */
     x = clock_fix(x, &n);
     atomic_store(&tx_total, n); atomic_store(&tx_done, 0);
     char err[128] = "";
@@ -817,6 +858,8 @@ static void tx_shutdown(void)
     pthread_join(tx_thread, NULL);
     rig_shutdown();                                       /* PTT off, rigctld stopped */
 }
+static void draw(void);
+static int quit_dlg = 0;                           /* "Quit SSTV Next?" is on screen */
 static void on_signal(int sig) { (void)sig; quit_sig = 1; }
 #ifdef _WIN32
 static void win_setup_home(void)
@@ -1050,8 +1093,10 @@ static int kv(int x, int y, const char *k, const char *v, col_t vc)
     return w + 16;
 }
 
+static int reply_shown;      /* the Reply button is on the live status line (Ask repeat has the same place) */
 static void draw_rx_status(void)
 {
+    reply_shown = 0;
     int y = LY + lp_h() + 4;
     begin_buf(LX, y, LPW, 36);
     fill(LX, y, LPW, 36, c.bg);
@@ -1128,7 +1173,7 @@ static void draw_rx_status(void)
                 x += kv(x, ty, isnan(own) ? "slant" : "clock", v, c.text);
             }
             snprintf(v, sizeof v, "%+.0f Hz", s->offset);              x += kv(x, ty, "offset", v, fabs(s->offset) > 50 ? c.yellow : c.text);
-            if (s->state != LIVE_RX && ngal > 0 && !tx_active() && x < LX + LPW - 86) button(LX + LPW - 82, y + 10, 82, 26, "Reply", 0);
+            if (s->state != LIVE_RX && ngal > 0 && !tx_active() && x < LX + LPW - 86) { button(LX + LPW - 82, y + 10, 82, 26, "Reply", 0); reply_shown = 1; }
             else if (s->state != LIVE_RX && x < LX + LPW - ui_text_w(F_SMALL, "last picture") - 4) ui_text(F_SMALL, LX + LPW - ui_text_w(F_SMALL, "last picture") - 4, ty, "last picture", c.muted);
         } else {
             int na = !audio_ok();
@@ -1407,12 +1452,14 @@ static void draw_tx_panel(void)
     }
     char msg[sizeof tx_msg];
     pthread_mutex_lock(&tx_msg_mutex); snprintf(msg, sizeof msg, "%s", tx_msg); pthread_mutex_unlock(&tx_msg_mutex);
-    ui_text_fit(F_SMALL, cx, y + (on ? 230 : 256), msg, strstr(msg, "FAIL") ? c.red : c.yellow, cw);
+    /* above the folder name; with the two rows of digital settings there is no room for both */
+    int two_rows = tx_is_drm() && !on;
+    ui_text_fit(F_SMALL, cx, y + (two_rows ? h - 10 : on ? 230 : 237), msg, strstr(msg, "FAIL") ? c.red : c.yellow, cw);
     { const char *nm = "Test card"; if (cam_mode == 0 && tx_nfiles) { const char *b = strrchr(tx_files[tx_idx], '/'); nm = b ? b + 1 : tx_files[tx_idx]; }
       else if (cam_mode) nm = "Camera picture";
-      char d[300]; snprintf(d, sizeof d, "%s", short_path(cfg.tx_dir));
+      char d[300]; snprintf(d, sizeof d, "%s", two_rows && msg[0] ? "" : short_path(cfg.tx_dir));
       int dw = ui_text_w(F_SMALL, d);
-      ui_text_fit(F_REG, x + 12, y + h - 10, nm, c.text, w - 24 - dw - 20);
+      ui_text_fit(F_REG, x + 12, y + h - 10, nm, c.text, two_rows && msg[0] ? bw : w - 24 - dw - 20);
       ui_text(F_SMALL, x + w - 12 - dw, y + h - 10, d, c.muted); }
     end_buf();
 }
@@ -1887,8 +1934,10 @@ static void log_do(void)
     if (last_mode_name[0]) snprintf(comment, sizeof comment, "%s", last_mode_name);
     else if (rx_st.mode) snprintf(comment, sizeof comment, "%s", rx_st.mode->name);
     char m[120];
+    int before = nqso;
     int ok = adif_log(his_call, atof(lg_freq), lg_rs, lg_rr, comment, cfg.call, (long)qso_start, (long)now, m, sizeof m) == 0;
     log_say(m, ok);
+    if (ok && nqso > before) wl_queue(qsos[nqso - 1].raw);
     if (ok) { log_reset_fields(); tx_render(); }
 }
 #define LB_H 28
@@ -1935,7 +1984,7 @@ static void log_box(int idx, int x, int y, int w, int h)
 }
 /* ------------------------------------------------------------ radio dialog */
 #define DLG_W 640
-#define DLG_H 572
+#define DLG_H 608
 #define DLG_Y 100
 #define DLG_ROWS 8
 static void rig_refilter(void)
@@ -2097,9 +2146,13 @@ static void draw_rig_dialog(void)
     ui_text(F_SMALL, dx + 358, dy + 491, "Keep on", c.muted);
     button(dx + 420, dy + 472, 96, 28, "DTR +V", cfg_force_dtr && cfg_ptt != PTT_DTR);
     button(dx + 522, dy + 472, 96, 28, "RTS +V", cfg_force_rts && cfg_ptt != PTT_RTS);
-    ui_circle(dx + 344, dy + 545, 4, sc, 1);
-    ui_text_fit(F_SMALL, dx + 354, dy + 550, rig_status, sc, DLG_W - 374);
-    button(dx + 20, dy + 532, 100, 28, "Apply", 1); button(dx + 130, dy + 532, 110, 28, "Disconnect", 0); button(dx + 250, dy + 532, 80, 28, "Close", 0);
+    ui_text(F_SMALL, dx + 20, dy + 531, "Repeater", c.muted);
+    button(dx + 80, dy + 512, 200, 28, cfg.tone1750 == 1000 ? "1750 Hz tone: 1 s" : cfg.tone1750 ? "1750 Hz tone: 0.5 s" : "1750 Hz tone: off", cfg.tone1750 != 0);
+    ui_text_fit(F_SMALL, dx + 292, dy + 531, "to open an FM repeater", c.muted, 160);
+    button(dx + 458, dy + 512, 160, 28, cfg.update_check ? "Update check: on" : "Update check: off", cfg.update_check);
+    ui_circle(dx + 344, dy + 581, 4, sc, 1);
+    ui_text_fit(F_SMALL, dx + 354, dy + 586, rig_status, sc, DLG_W - 374);
+    button(dx + 20, dy + 568, 100, 28, "Apply", 1); button(dx + 130, dy + 568, 110, 28, "Disconnect", 0); button(dx + 250, dy + 568, 80, 28, "Close", 0);
     if (rig_port_menu) {   /* the serial ports found, over the dialog above the Port field */
         int n = port_menu_n(), my = dy + port_menu_y(), mw = 560;
         ui_shadow(dx + 60, my, mw, n * 22 + 10, 8, 16, 0.5);
@@ -2197,9 +2250,11 @@ static void draw_rig_dialog(void)
         else if (tx_active()) snprintf(rig_status, sizeof rig_status, "Stop the transmission first");
         else { if (dtr) cfg_force_dtr ^= 1; else cfg_force_rts ^= 1; if (cfg_cat || rig_own_ptt()) rig_do_apply(); else config_save(); }
     }
-    else if (hit(rx, ry, 20, 532, 100, 28)) { if (!cfg_cat && (cfg_ptt == PTT_CAT || rig_is_numeric(rig_filter))) cfg_cat = CAT_HAMLIB; rig_do_apply(); }
-    else if (hit(rx, ry, 130, 532, 110, 28)) { if (tx_active()) snprintf(rig_status, sizeof rig_status, "Stop the transmission first"); else { cfg_cat = 0; cfg_ptt = PTT_VOX; rig_do_apply(); } }
-    else if (hit(rx, ry, 250, 532, 80, 28)) rig_dlg_close();
+    else if (hit(rx, ry, 20, 568, 100, 28)) { if (!cfg_cat && (cfg_ptt == PTT_CAT || rig_is_numeric(rig_filter))) cfg_cat = CAT_HAMLIB; rig_do_apply(); }
+    else if (hit(rx, ry, 130, 568, 110, 28)) { if (tx_active()) snprintf(rig_status, sizeof rig_status, "Stop the transmission first"); else { cfg_cat = 0; cfg_ptt = PTT_VOX; rig_do_apply(); } }
+    else if (hit(rx, ry, 250, 568, 80, 28)) rig_dlg_close();
+    else if (hit(rx, ry, 80, 512, 200, 28)) { cfg.tone1750 = cfg.tone1750 == 0 ? 500 : cfg.tone1750 == 500 ? 1000 : 0; config_save(); }
+    else if (hit(rx, ry, 458, 512, 160, 28)) { cfg.update_check = !cfg.update_check; config_save(); }
 }
 static void rig_dlg_key(KeySym ks, const char *kb, int kl)
 {
@@ -2653,6 +2708,7 @@ static void lvl_motion(int bx, int by)
 
 /* ------------------------------------------------------------- log dialog */
 static void draw_log_dialog(void);
+static void draw_wl_dialog(void);
 #define DLG_LH 420
 #define LROWS 12
 static void draw_log_dialog(void)
@@ -2677,13 +2733,82 @@ static void draw_log_dialog(void)
     if (nqso == 0) ui_text(F_REG, dx + 28, dy + 84, "No QSOs logged yet.", c.muted);
     button(dx + 20, dy + 382, 170, 28, log_confirm ? "Really delete?" : "Delete selected", log_confirm);
     button(dx + 200, dy + 382, 80, 28, "Close", 1);
-    ui_text(F_SMALL, dx + 300, dy + 401, "Up / Down / wheel: scroll    Esc: close", c.muted);
+    button(dx + 290, dy + 382, 100, 28, "Wavelog...", 0);
+    ui_text(F_SMALL, dx + 404, dy + 401, "Up / Down / wheel: scroll    Esc: close", c.muted);
 }static void log_dlg_select(int d)
 {
     log_sel += d; if (log_sel >= nqso) log_sel = nqso - 1; if (log_sel < 0) log_sel = 0;
     if (log_sel < log_scroll) log_scroll = log_sel;
     if (log_sel >= log_scroll + LROWS) log_scroll = log_sel - LROWS + 1;
     log_confirm = 0;
+}
+/* ------------------------------------------------------------- Wavelog upload */
+#define WLDLG_H 300
+static void wl_apply(void)
+{
+    wl_cfg w; memset(&w, 0, sizeof w);
+    snprintf(w.url, sizeof w.url, "%s", cfg.wl_url);
+    snprintf(w.key, sizeof w.key, "%s", cfg.wl_key);
+    snprintf(w.station, sizeof w.station, "%s", cfg.wl_station);
+    wl_config(&w, cfg.wl_on);
+}
+static void wl_save(void) { config_save(); wl_apply(); }
+static void wl_dlg_open(void) { log_dlg = 0; wl_focus = cfg.wl_url[0] ? 2 : 0; caret_buf = NULL; wl_dlg = 1; }
+static void wl_dlg_close(void) { wl_save(); wl_dlg = 0; }
+static char *wl_field(int i, size_t *max)
+{
+    switch (i) {
+    case 0: *max = 190; return cfg.wl_url;
+    case 1: *max = 62; return cfg.wl_key;
+    default: *max = 10; return cfg.wl_station;
+    }
+}
+static void draw_wl_dialog(void)
+{
+    if (!wl_dlg) return;
+    int dx = (width - DLG_W) / 2, dy = DLG_Y;
+    dialog_frame(dx, dy, DLG_W, WLDLG_H, "Wavelog upload", "Tab: next field    Esc: close");
+    ui_text(F_SMALL, dx + 20, dy + 63, "Upload", c.muted);
+    button(dx + 90, dy + 44, 80, 28, "Off", !cfg.wl_on); button(dx + 176, dy + 44, 250, 28, "On - every logged QSO", cfg.wl_on);
+    ui_text(F_SMALL, dx + 20, dy + 107, "Server", c.muted); field_box(dx + 90, dy + 88, 470, 28, cfg.wl_url, wl_focus == 0);
+    ui_text(F_SMALL, dx + 20, dy + 147, "API key", c.muted); field_box_mask(dx + 90, dy + 128, 470, 28, cfg.wl_key, wl_focus == 1);
+    ui_text(F_SMALL, dx + 20, dy + 187, "Station ID", c.muted); field_box(dx + 90, dy + 168, 80, 28, cfg.wl_station, wl_focus == 2);
+    ui_text_fit(F_SMALL, dx + 182, dy + 187, "the number of your station location in Wavelog", c.muted, DLG_W - 202);
+    char st[200], line[240]; int pend = 0;
+    int code = wl_status(st, sizeof st, &pend);
+    if (!st[0]) snprintf(st, sizeof st, "%s", cfg.wl_on ? "Waiting for a QSO" : "Uploading is off");
+    if (pend) snprintf(line, sizeof line, "%d waiting - %s", pend, st); else snprintf(line, sizeof line, "%s", st);
+    col_t sc = code < 0 ? c.red : code > 0 ? c.yellow : !strncmp(st, "OK", 2) || strstr(st, "uploaded") ? c.green : c.muted;
+    ui_circle(dx + 24, dy + 220, 4, sc, 1);
+    ui_text_fit(F_SMALL, dx + 34, dy + 225, line, sc, DLG_W - 54);
+    button(dx + 20, dy + 240, 100, 28, "Save", 1); button(dx + 130, dy + 240, 100, 28, "Test", 0); button(dx + 240, dy + 240, 80, 28, "Close", 0);
+    ui_text_fit(F_SMALL, dx + 340, dy + 259, "The key is kept unencrypted in the config file", c.muted, DLG_W - 360);
+}
+static void wl_dlg_click(int bx, int by, int btn)
+{
+    if (btn != 1) return;
+    int dx0 = (width - DLG_W) / 2, rx = bx - dx0, ry = by - DLG_Y;
+    static const int fy[3] = { 88, 128, 168 }, fw[3] = { 470, 470, 80 };
+    for (int i = 0; i < 3; i++) if (hit(rx, ry, 90, fy[i], fw[i], 28)) {
+        size_t mx; char *f = wl_field(i, &mx);
+        if (wl_focus == i && i != 1) field_click(F_REG, dx0 + 90, fw[i], f, bx);
+        else caret_buf = NULL;
+        wl_focus = i; return;
+    }
+    if (hit(rx, ry, 90, 44, 80, 28)) { cfg.wl_on = 0; wl_save(); }
+    else if (hit(rx, ry, 176, 44, 250, 28)) { cfg.wl_on = 1; wl_save(); }
+    else if (hit(rx, ry, 20, 240, 100, 28)) wl_save();
+    else if (hit(rx, ry, 130, 240, 100, 28)) { wl_save(); wl_test(); }
+    else if (hit(rx, ry, 240, 240, 80, 28)) wl_dlg_close();
+}
+static void wl_dlg_key(KeySym ks, const char *kb, int kl)
+{
+    if (ks == XK_Escape) { wl_dlg_close(); return; }
+    if (ks == XK_Tab) { wl_focus = (wl_focus + 1) % 3; caret_buf = NULL; return; }
+    if (ks == XK_ISO_Left_Tab) { wl_focus = (wl_focus + 2) % 3; caret_buf = NULL; return; }
+    if (ks == XK_Return || ks == XK_KP_Enter) { wl_save(); return; }
+    size_t mx; char *f = wl_field(wl_focus, &mx);
+    line_edit(f, mx, ks, kb, kl, wl_focus == 2 ? filt_digit : filt_host);
 }
 static void log_dlg_click(int bx, int by, int btn)
 {
@@ -2699,6 +2824,7 @@ static void log_dlg_click(int bx, int by, int btn)
         log_confirm = 0; if (log_sel >= nqso) log_sel = nqso - 1; if (log_sel < 0) log_sel = 0;
     }
     else if (hit(rx, ry, 200, 382, 80, 28)) log_dlg = 0;
+    else if (hit(rx, ry, 290, 382, 100, 28)) wl_dlg_open();
 }
 static void log_dlg_key(KeySym ks)
 {
@@ -2707,6 +2833,34 @@ static void log_dlg_key(KeySym ks)
     else if (ks == XK_Down) log_dlg_select(1);
     else if (ks == XK_Prior) log_dlg_select(-LROWS);
     else if (ks == XK_Next) log_dlg_select(LROWS);
+}
+
+/* ------------------------------------------------------------- quit question */
+/* asked for the window's close button and Ctrl+Q, so that a stray click cannot end
+ * a reception or a transmission; signals quit without it */
+#define QUIT_W 420
+#define QUIT_H 150
+static void quit_origin(int *x, int *y) { *x = (width - QUIT_W) / 2; *y = (height - QUIT_H) / 2; }
+static void draw_quit_dialog(void)
+{
+    if (!quit_dlg) return;
+    int x, y; quit_origin(&x, &y);
+    ui_dim(0, 0, width, height, 0.55);
+    dialog_frame(x, y, QUIT_W, QUIT_H, "Quit SSTV Next?", "Enter: quit    Esc: cancel");
+    const char *w = tx_active() ? "Transmitting - it will be cut off." :
+                    rx_st.state == LIVE_RX || rx_st.drm_sync ? "Receiving - the picture will be lost." : "";
+    ui_text_fit(F_REG, x + 20, y + 72, w, c.yellow, QUIT_W - 40);
+    button(x + QUIT_W - 230, y + QUIT_H - 46, 100, 30, "Quit", 1);
+    button(x + QUIT_W - 120, y + QUIT_H - 46, 100, 30, "Cancel", 0);
+}
+/* a click while the question is shown; 1 = quit */
+static int quit_dlg_click(int bx, int by, int btn)
+{
+    int x, y; quit_origin(&x, &y);
+    if (btn != 1) return 0;
+    if (hit(bx, by, x + QUIT_W - 230, y + QUIT_H - 46, 100, 30)) return 1;
+    if (hit(bx, by, x + QUIT_W - 120, y + QUIT_H - 46, 100, 30)) { quit_dlg = 0; draw(); }
+    return 0;
 }
 
 /* ------------------------------------------------------------- whole window */
@@ -2834,8 +2988,12 @@ static int scan_next(void)
 
 static void scan_stop(void) { scan_state = SC_OFF; scan_err[0] = 0; }
 
+static double scan_whole_t;          /* when the last whole picture on this frequency ended, 0: none */
+static int scan_was_rx, scan_skip;   /* skip: the user discarded the reception */
+
 static void scan_go_next(void)
 {
+    scan_whole_t = 0; scan_skip = 0;
     int i = scan_next();
     if (i < 0) { scan_stop(); snprintf(scan_err, sizeof scan_err, "Scan: no frequency selected (right click on Scan)"); return; }
     if (scan_tune(i) != 0) { scan_stop(); snprintf(scan_err, sizeof scan_err, "Scan: the radio does not answer (CAT)"); return; }
@@ -2856,6 +3014,15 @@ static int scan_tick(const live_status *st)
     double t = now_s();
     int act = st->state == LIVE_RX || st->drm_sync;
     if (act) scan_last_act = t;
+    /* only a whole picture (or a digital signal) earns the offer to answer; a fragment or
+     * a false start does not, and does not restart the offer of the picture before it */
+    int rx = st->state == LIVE_RX;
+    if ((scan_was_rx && !rx && st->mode && st->lines >= sstv_nlines(st->mode)) || st->drm_sync) scan_whole_t = t;
+    scan_was_rx = rx;
+    if (scan_skip) {                     /* on, as soon as the receiver has dropped the picture */
+        if (rx) return 0;
+        scan_go_next(); return 1;
+    }
     int old = scan_state;
     if (tx_active()) { scan_state = SC_HOLD; return old != SC_HOLD; }     /* a QSO: stay here */
     switch (scan_state) {
@@ -2864,7 +3031,10 @@ static int scan_tick(const live_status *st)
         else if (t - scan_t0 > SCAN_DWELL) { scan_go_next(); return 1; }
         break;
     case SC_STAY:
-        if (!act && t - scan_last_act > SCAN_QUIET) { scan_state = SC_QUIET; scan_t0 = t; }
+        if (!act && t - scan_last_act > SCAN_QUIET) {
+            if (!scan_whole_t || t - (scan_whole_t + SCAN_QUIET) >= SCAN_OFFER) { scan_go_next(); return 1; }
+            scan_state = SC_QUIET; scan_t0 = scan_whole_t + SCAN_QUIET;
+        }
         break;
     case SC_QUIET:
         if (act) scan_state = SC_STAY;
@@ -2948,7 +3118,8 @@ static int mode_menu = 0;                 /* 0 closed, 1 RX mode, 2 TX mode */
 static int mm_n(void) { return NMODEIDS + 1; }   /* RX: Auto + modes; TX: modes + DRM */
 static int mm_rows(void) { return (mm_n() + MM_COLS - 1) / MM_COLS; }
 static int mm_w(void) { return MM_COLS * MM_CW + 16; }
-static int mm_h(void) { return mm_rows() * MM_RH + 40; }
+static int mm_foot(void) { return mode_menu == 2 ? MM_RH + 6 : 0; }   /* TX: the "follow" switch */
+static int mm_h(void) { return mm_rows() * MM_RH + 40 + mm_foot(); }
 static int mm_x(void)
 {
     int x = mode_menu == 1 ? 440 : RX0() + 264 + 22 + 44;
@@ -2981,13 +3152,20 @@ static void draw_mode_menu(void)
         if (k == cur) ui_rrect(cx, cy, MM_CW - 4, MM_RH - 2, 5, c.blue, 1);
         ui_text_fit(F_REG, cx + 8, cy + 16, mm_label(k), c.text, MM_CW - 16);
     }
+    if (mm_foot()) {
+        int fy = y + 34 + mm_rows() * MM_RH;
+        ui_fill(x + 8, fy - 2, w - 16, 1, c.menuline);
+        if (cfg.tx_follow) ui_rrect(x + 8, fy + 2, w - 16, MM_RH - 2, 5, c.blue, 1);
+        ui_text_fit(F_REG, x + 16, fy + 18, cfg.tx_follow ? "Auto: same as received - on" : "Auto: same as received - off", c.text, w - 32);
+    }
 }
 /* a click with the menu open: picks a mode or closes it; 1 = a mode was chosen */
 static int mode_menu_click(int bx, int by)
 {
-    int x = mm_x(), y = mm_y(), which = mode_menu;
+    int x = mm_x(), y = mm_y(), which = mode_menu, foot = mm_foot(), h = mm_h();
     mode_menu = 0;
     if (bx < x + 8 || by < y + 30) return 0;
+    if (foot && by >= y + h - foot - 4 && by < y + h && bx < x + mm_w() - 8) { cfg.tx_follow = !cfg.tx_follow; config_save(); return 1; }
     int col = (bx - x - 8) / MM_CW, row = (by - y - 30) / MM_RH;
     if (col >= MM_COLS || row >= mm_rows()) return 0;
     int k = col * mm_rows() + row;
@@ -3032,6 +3210,26 @@ static void gal_menu_click(int bx, int by)
         } else log_say("Could not delete the picture", 0);
     }
 }
+#define RM_W 220
+#define RM_H 66
+static void draw_rx_menu(void)
+{
+    if (!rx_menu) return;
+    int x = rx_menu_x, y = rx_menu_y;
+    ui_shadow(x, y, RM_W, RM_H, 8, 16, 0.5);
+    ui_rrect(x, y, RM_W, RM_H, 8, c.menu, 1);
+    ui_rrect_line(x, y, RM_W, RM_H, 8, c.menuline, 1);
+    ui_text(F_SMALL, x + 12, y + 20, "Picture being received", c.muted);
+    ui_text(F_REG, x + 16, y + 50, "Stop and discard", c.red);
+}
+static void rx_menu_click(int bx, int by)
+{
+    int x = rx_menu_x, y = rx_menu_y;
+    rx_menu = 0;
+    if (bx < x || bx >= x + RM_W || by < y + 32 || by >= y + RM_H || rx_st.state != LIVE_RX) return;
+    live_discard(lv);
+    if (scan_state != SC_OFF && scan_state != SC_HOLD) scan_skip = 1;   /* hold: a QSO, stay */
+}
 static void draw_scan_menu(void)
 {
     if (!scan_menu) return;
@@ -3056,7 +3254,22 @@ static void draw_scan_menu(void)
 }
 
 static void support_rect(int *x, int *w);
-static int hdr_status_x(void) { return 44 + ui_text_w(F_TITLE, "SSTV Next") + 16 + ui_text_w(F_SMALL, SSTVNEXT_VERSION) + 24 + LOGO_SMALL_W + 16; }
+/* the notice of a newer release, after the logo: its place; 0 when there is none */
+static int new_release(int *x, int *w, char *text, size_t n)
+{
+    if (!cfg.update_check || !ver_newer(cfg.update_ver, SSTVNEXT_VERSION)) return 0;
+    char t[64]; snprintf(t, sizeof t, "New version: %.30s", cfg.update_ver);
+    if (text) snprintf(text, n, "%s", t);
+    *x = 44 + ui_text_w(F_TITLE, "SSTV Next") + 16 + ui_text_w(F_SMALL, SSTVNEXT_VERSION) + 24 + LOGO_SMALL_W + 12;
+    *w = ui_text_w(F_BOLD, t) + 24;
+    return 1;
+}
+static int hdr_status_x(void)
+{
+    int x, w;
+    if (new_release(&x, &w, NULL, 0)) return x + w + 16;
+    return 44 + ui_text_w(F_TITLE, "SSTV Next") + 16 + ui_text_w(F_SMALL, SSTVNEXT_VERSION) + 24 + LOGO_SMALL_W + 16;
+}
 /* the audio and radio state, in the header (one bar for the title and the state: the
    status bar at the bottom is gone, its height went to the panels) */
 static void draw_status_bar(void)
@@ -3120,6 +3333,14 @@ static void draw(void)
     int tx = 44 + ui_text(F_TITLE, 44, 23, "SSTV Next", c.text);
     tx += 8 + ui_text(F_SMALL, tx + 8, 23, SSTVNEXT_VERSION, c.muted);
     ui_rgba(logo_small, LOGO_SMALL_W, LOGO_SMALL_H, tx + 16, 3);   /* the HG0MV logo */
+    {
+        int nx, nw; char nt[64];
+        if (new_release(&nx, &nw, nt, sizeof nt)) {
+            ui_rrect(nx, 7, nw, 22, 11, c.warnbg, 1);
+            ui_rrect_line(nx, 7, nw, 22, 11, c.yellow, 0.8);
+            ui_text(F_BOLD, nx + 12, 23, nt, c.yellow);
+        }
+    }
     if (cfg.call[0]) {
         int w = ui_text_w(F_BOLD, cfg.call) + 26;
         ui_rrect(width - w - 12, 7, w, 22, 11, c.callbg, 1);
@@ -3170,25 +3391,29 @@ static void draw(void)
     draw_gallery();
     draw_log_bar();
     draw_status_bar();
-    if (rig_dlg || log_dlg || ftp_dlg || lvl_dlg) ui_dim(0, 0, width, height, 0.55);
+    if (rig_dlg || log_dlg || ftp_dlg || wl_dlg || lvl_dlg) ui_dim(0, 0, width, height, 0.55);
     draw_audio_menu_overlay();
     draw_scan_menu();
     draw_mode_menu();
     draw_gal_menu();
+    draw_rx_menu();
     draw_rig_dialog();
     draw_log_dialog();
     draw_ftp_dialog();
+    draw_wl_dialog();
     draw_lvl_dialog();
+    draw_quit_dialog();
     ui_present(0, 0, width, height);
     flush_ui();
 }
 /* redraw only the open dialog (inside its rounded edge, so nothing is blended twice) */
 static void redraw_dialog(void)
 {
-    if (!(rig_dlg || log_dlg || ftp_dlg || lvl_dlg) || dlg_w <= 0) { draw(); return; }
+    if (quit_dlg) { draw(); return; }
+    if (!(rig_dlg || log_dlg || ftp_dlg || wl_dlg || lvl_dlg) || dlg_w <= 0) { draw(); return; }
     dlg_partial = 1;
     ui_clip(dlg_x + 5, dlg_y + 5, dlg_w - 10, dlg_h - 10);
-    if (rig_dlg) draw_rig_dialog(); else if (log_dlg) draw_log_dialog(); else if (lvl_dlg) draw_lvl_dialog(); else draw_ftp_dialog();
+    if (rig_dlg) draw_rig_dialog(); else if (log_dlg) draw_log_dialog(); else if (lvl_dlg) draw_lvl_dialog(); else if (wl_dlg) draw_wl_dialog(); else draw_ftp_dialog();
     ui_noclip();
     dlg_partial = 0;
     ui_present(dlg_x + 5, dlg_y + 5, dlg_w - 10, dlg_h - 10);
@@ -3870,7 +4095,7 @@ static void usage(const char *prog)
    typed: the field's own filter applies; only the first line, printable ASCII. */
 static int paste_target(void)
 {
-    if (rig_dlg || ftp_dlg) return 1;
+    if (rig_dlg || ftp_dlg || wl_dlg) return 1;
     if (log_dlg || lvl_dlg) return 0;
     return log_focus >= 0 || (edit_mode && (ed_focus == 1 || ed_focus == 2));
 }
@@ -3889,6 +4114,7 @@ static void paste_text(const char *t, size_t n)
     if (!k || !paste_target()) return;
     if (rig_dlg) { rig_dlg_key(NoSymbol, b, k); redraw_dialog(); }
     else if (ftp_dlg) { ftp_dlg_key(NoSymbol, b, k); redraw_dialog(); }
+    else if (wl_dlg) { wl_dlg_key(NoSymbol, b, k); redraw_dialog(); }
     else if (log_focus >= 0) { log_key(NoSymbol, b, k); draw_log_bar(); flush_ui(); }
     else if (edit_mode) { ed_key(NoSymbol, b, k); draw_editor_tools(); draw_editor_canvas(); flush_ui(); }
 }
@@ -3994,6 +4220,10 @@ int main(int argc, char **argv)
     mkdir_p(cfg.rx_dir); mkdir_p(cfg.tx_dir);
     lv = live_new(AUDIO_RATE, cfg.rx_dir);
     ftp_start(); ftp_apply();                     /* uploads of received pictures, when set */
+    { const char *h = getenv("HOME"); char wq[320];  /* logged QSOs not yet in Wavelog */
+      snprintf(wq, sizeof wq, "%.250s/.config/sstvnext/wavelog.queue", h && *h ? h : "/tmp");
+      wl_init(wq); wl_apply(); wl_start(); }
+    if (cfg.update_check && (long)time(NULL) - cfg.update_last >= 86400) relwatch_start();   /* at most once a day */
     { const char *h = getenv("HOME"); char cd[300];
       snprintf(cd, sizeof cd, "%.250s/.config/sstvnext", h && *h ? h : "/tmp");
       contests_init(cd, cfg.contests_url, cfg.contests_online); }      /* SSTV contest calendar */
@@ -4028,32 +4258,39 @@ int main(int argc, char **argv)
         while (XPending(dpy)) {
             XEvent e; XNextEvent(dpy, &e);
             if (e.type == Expose) { if (e.xexpose.count == 0) draw(); }
-            else if (e.type == ClientMessage) { if ((Atom)e.xclient.data.l[0] == wm_delete) quit = 1; }
+            else if (e.type == ClientMessage) { if ((Atom)e.xclient.data.l[0] == wm_delete && !quit_dlg) { quit_dlg = 1; draw(); } }
             else if (e.type == ConfigureNotify) {
                 if (e.xconfigure.width != width || e.xconfigure.height != height) { width = e.xconfigure.width; height = e.xconfigure.height; ui_resize(width, height); draw(); }
             }
             else if (e.type == KeyPress) {
                 char kb[16]; KeySym ks = NoSymbol;
                 int kl = XLookupString(&e.xkey, kb, (int)sizeof kb, &ks, NULL);
+                if (quit_dlg) {
+                    if (ks == XK_Return || ks == XK_KP_Enter) quit = 1;
+                    else if (ks == XK_Escape) { quit_dlg = 0; draw(); }
+                    continue;
+                }
+                if ((ks == XK_q || ks == XK_Q) && (e.xkey.state & ControlMask)) { quit_dlg = 1; draw(); continue; }   /* Ctrl+Q, not a bare q */
                 if ((ks == XK_v || ks == XK_V) && (e.xkey.state & ControlMask)) { if (paste_target()) paste_request(0); continue; }   /* Ctrl+V into the text field */
                 if (rig_dlg) { rig_dlg_key(ks, kb, kl); if (rig_dlg) redraw_dialog(); else draw(); continue; }
                 if (log_dlg) { log_dlg_key(ks); if (log_dlg) redraw_dialog(); else draw(); continue; }
                 if (ftp_dlg) { ftp_dlg_key(ks, kb, kl); if (ftp_dlg) redraw_dialog(); else draw(); continue; }
+                if (wl_dlg) { wl_dlg_key(ks, kb, kl); if (wl_dlg) redraw_dialog(); else draw(); continue; }
                 if (lvl_dlg) { lvl_dlg_key(ks); if (lvl_dlg) redraw_dialog(); else draw(); continue; }
                 if (log_focus >= 0) { log_key(ks, kb, kl); draw_log_bar(); flush_ui(); continue; }
                 if (edit_mode) { ed_key(ks, kb, kl); draw_editor_tools(); draw_editor_canvas(); draw_rx_status(); flush_ui(); continue; }
-                if (mode_menu || gal_menu) { mode_menu = gal_menu = 0; draw(); continue; }   /* any key closes the menu */
+                if (mode_menu || gal_menu || rx_menu) { mode_menu = gal_menu = rx_menu = 0; draw(); continue; }   /* any key closes the menu */
                 int txon = tx_active();
                 /* Esc stops a transmission or closes the picture view; it never closes the program
-                   (a stray key must not end a running reception) - the window's X button does */
+                   (a stray key must not end a running reception) - the window's X button and Ctrl+Q ask first */
                 if (ks == XK_Escape) { if (txon) { atomic_store(&tx_abort, 1); draw(); } else if (view_img) { close_view(); draw(); } }
                 else if (ks == XK_F1) { tx_toggle(); draw(); }
                 else if (ks == XK_F2 && !txon) { reply_prepare(reply_source()); draw(); }
                 else if (!txon && ks == XK_Left && tx_nfiles) { tx_idx = (tx_idx + tx_nfiles - 1) % tx_nfiles; tx_prepare(1); draw_tx_panel(); }
                 else if (!txon && ks == XK_Right && tx_nfiles) { tx_idx = (tx_idx + 1) % tx_nfiles; tx_prepare(1); draw_tx_panel(); }
                 else if (!txon && ks == XK_F3) { if (cam_mode == 1) cam_snap(); else cam_live(cfg.cam); draw_tx_panel(); }
-                else if (!txon && (ks == XK_q || ks == XK_Q) && (e.xkey.state & ControlMask)) quit = 1;   /* Ctrl+Q, not a bare q */
             }
+            else if (quit_dlg && (e.type == ButtonRelease || e.type == MotionNotify)) continue;
             else if (e.type == MotionNotify) {
                 while (XCheckTypedWindowEvent(dpy, win, MotionNotify, &e)) {}      /* only the newest position */
                 if (lvl_dlg) { lvl_motion(e.xmotion.x, e.xmotion.y); redraw_dialog(); }
@@ -4066,13 +4303,22 @@ int main(int argc, char **argv)
 #endif
             else if (e.type == ButtonPress) {
                 int bx = e.xbutton.x, by = e.xbutton.y, btn = (int)e.xbutton.button;
+                if (quit_dlg) { if (quit_dlg_click(bx, by, btn)) quit = 1; continue; }
                 if (btn == 2 && paste_target()) { paste_request(1); continue; }   /* middle click: the X selection into the focused field */
                 if (rig_dlg) { rig_dlg_click(bx, by, btn); if (rig_dlg) redraw_dialog(); else draw(); continue; }
                 if (log_dlg) { log_dlg_click(bx, by, btn); if (log_dlg) redraw_dialog(); else draw(); continue; }
                 if (ftp_dlg) { ftp_dlg_click(bx, by, btn); if (ftp_dlg) redraw_dialog(); else draw(); continue; }
+                if (wl_dlg) { wl_dlg_click(bx, by, btn); if (wl_dlg) redraw_dialog(); else draw(); continue; }
                 if (lvl_dlg) { lvl_dlg_click(bx, by, btn); if (lvl_dlg) redraw_dialog(); else draw(); continue; }
                 if (mode_menu) { mode_menu_click(bx, by); draw(); continue; }   /* the RX / TX mode list */
                 if (gal_menu) { if (btn == 1) gal_menu_click(bx, by); else gal_menu = 0; draw(); continue; }
+                if (rx_menu) { if (btn == 1) rx_menu_click(bx, by); else rx_menu = 0; draw(); continue; }
+                if (btn == 3 && !edit_mode && !view_img && rx_st.state == LIVE_RX && !tx_active() && hit(bx, by, LX, LY, LPW, lp_h())) {
+                    rx_menu = 1; rx_menu_x = bx; rx_menu_y = by;
+                    if (rx_menu_x + RM_W > width - 8) rx_menu_x = width - 8 - RM_W;
+                    if (rx_menu_y + RM_H > height - 30) rx_menu_y = height - 30 - RM_H;
+                    draw_rx_menu(); ui_present(rx_menu_x - 16, rx_menu_y - 16, RM_W + 32, RM_H + 32); flush_ui(); continue;
+                }
                 if (scan_menu) {                          /* frequency list of the scanner */
                     int i = (by - 78 - 28) / 25;
                     if (btn == 1 && bx >= 900 && bx < 1090 && by >= 106 && i >= 0 && i < NSCAN) {
@@ -4130,9 +4376,11 @@ int main(int argc, char **argv)
                 }
                 if (btn == 1) {
                     int sx, sw; support_rect(&sx, &sw);
+                    int nx, nw;                        /* "New version": opens the release page, nothing else */
+                    if (new_release(&nx, &nw, NULL, 0) && hit(bx, by, nx, 7, nw, 22)) { open_url(RELWATCH_PAGE); continue; }
                     if (hit(bx, by, sx, 7, sw, 22)) { open_url(SUPPORT_URL); continue; }
                     if (hit(bx, by, sx - 30, 7, 22, 22)) { cfg.light = !cfg.light; config_save(); init_palette(); draw(); continue; }   /* theme */
-                    if (!cfg.call[0] && !rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg && !tx_active() && hit(bx, by, sx + sw + 8, 7, width - 12 - sx - sw - 8, 22)) {
+                    if (!cfg.call[0] && !rig_dlg && !log_dlg && !ftp_dlg && !wl_dlg && !lvl_dlg && !tx_active() && hit(bx, by, sx + sw + 8, 7, width - 12 - sx - sw - 8, 22)) {
                         rig_dlg_open(); rig_focus = 0; draw(); continue;           /* "Set callsign" chip: Radio dialog, callsign field */
                     }
                 }
@@ -4162,7 +4410,7 @@ int main(int argc, char **argv)
                 else if (hit(bx, by, 800, 43, 90, 32)) { cfg.nr = !cfg.nr; live_set_nr(lv, cfg.nr); config_save(); draw(); }
                 else if (view_img && hit(bx, by, LX + LPW - 80, LY + lp_h() + 8, 80, 28)) { close_view(); draw(); }
                 else if (!edit_mode && !tx_active() && ((view_img && hit(bx, by, LX + LPW - 170, LY + lp_h() + 8, 82, 28)) ||
-                         (!view_img && rx_st.state != LIVE_RX && ngal > 0 && hit(bx, by, LX + LPW - 82, LY + lp_h() + 14, 82, 26)))) {
+                         (!view_img && reply_shown && rx_st.state != LIVE_RX && ngal > 0 && hit(bx, by, LX + LPW - 82, LY + lp_h() + 14, 82, 26)))) {
                     reply_prepare(reply_source()); draw();
                 }
                 else if (!view_img && !edit_mode && rx_st.drm_can_bsr && !tx_active() &&
@@ -4182,16 +4430,21 @@ int main(int argc, char **argv)
             last_rep.valid = 1; last_rep.snr = st.snr; last_rep.offset = st.offset;
             last_rep.ppm = isnan(own_clock()) ? st.clock_ppm : st.clock_ppm - own_clock();
             last_rep.syncs = st.syncs; last_rep.lines = st.lines_total; last_rep.call[0] = 0;
-            if (!view_img) { tx_render(); if (!(rig_dlg || log_dlg || ftp_dlg || lvl_dlg || audio_menu || scan_menu || mode_menu || gal_menu) && !edit_mode) draw_tx_panel(); }   /* %S %O %K %Q in the reply */
+            if (!view_img) { tx_render(); if (!(rig_dlg || log_dlg || ftp_dlg || wl_dlg || lvl_dlg || quit_dlg || audio_menu || scan_menu || mode_menu || gal_menu || rx_menu) && !edit_mode) draw_tx_panel(); }   /* %S %O %K %Q in the reply */
         }
         int stchg = memcmp(&st, &rx_st, sizeof st) != 0;
         int drmchg = st.drm_sync != rx_st.drm_sync || strcmp(st.drm_call, rx_st.drm_call) || strcmp(st.drm_info, rx_st.drm_info);
+        live_status was = rx_st;
         rx_st = st;
         if (st.state == LIVE_RX && st.mode) snprintf(last_mode_name, sizeof last_mode_name, "%s", st.mode->name);
         else if (st.drm_sync) snprintf(last_mode_name, sizeof last_mode_name, "DRM");
         if (newpic) { image_free(rx_img); rx_img = ni; }
-        int covered = rig_dlg || log_dlg || ftp_dlg || lvl_dlg || audio_menu || scan_menu || mode_menu || gal_menu;     /* a dialog or menu lies over the panels */
-        if (scan_tick(&st) && !rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg) { draw_scan_button(); draw_rx_msg(); if (scan_menu) draw_scan_menu(); if (mode_menu) { draw_mode_menu(); flush_ui(); } if (gal_menu) { draw_gal_menu(); flush_ui(); } }
+        if (rx_menu && st.state != LIVE_RX) { rx_menu = 0; draw(); }   /* nothing left to stop */
+        int tx_was = tx_mode_i;
+        tx_follow(&was, &st);
+        int covered = rig_dlg || log_dlg || ftp_dlg || wl_dlg || lvl_dlg || quit_dlg || audio_menu || scan_menu || mode_menu || gal_menu || rx_menu;     /* a dialog or menu lies over the panels */
+        if (scan_tick(&st) && !rig_dlg && !log_dlg && !ftp_dlg && !wl_dlg && !lvl_dlg && !quit_dlg) { draw_scan_button(); draw_rx_msg(); if (scan_menu) draw_scan_menu(); if (mode_menu) { draw_mode_menu(); flush_ui(); } if (gal_menu) { draw_gal_menu(); flush_ui(); } }
+        if (tx_mode_i != tx_was && !covered && !edit_mode) draw_tx_panel();
         if (started && view_img) { close_view(); if (!covered) draw(); }
         else if (!covered) {
             if ((newpic || drmchg) && !view_img && !edit_mode) draw_picture();
@@ -4223,7 +4476,7 @@ int main(int argc, char **argv)
             tx_set_msg(m);
             if (!covered && !edit_mode) draw_tx_panel();
         }
-        if (wav_pick_poll() | wav_poll()) { if (!(rig_dlg || log_dlg || ftp_dlg || lvl_dlg || audio_menu || scan_menu || mode_menu || gal_menu)) draw(); }
+        if (wav_pick_poll() | wav_poll()) { if (!(rig_dlg || log_dlg || ftp_dlg || wl_dlg || lvl_dlg || quit_dlg || audio_menu || scan_menu || mode_menu || gal_menu || rx_menu)) draw(); }
         char saved[300]; int got = 0;
         while (live_take_saved(lv, saved, sizeof saved)) {
             gal_add(saved, 1); gal_scroll = 0; got = 1;
@@ -4250,6 +4503,25 @@ int main(int argc, char **argv)
                 if (st2 != 0) { log_say(m, st2 != -1); if (!covered) { draw_log_bar(); flush_ui(); } }
             }
         }
+        {   /* the release watcher answered */
+            char v[32];
+            if (relwatch_poll(v, sizeof v)) {
+                cfg.update_last = (long)time(NULL);
+                if (v[0]) snprintf(cfg.update_ver, sizeof cfg.update_ver, "%s", v);
+                config_save();
+                if (v[0] && !covered) draw();
+            }
+        }
+        {   /* Wavelog: a result or a failure in the log bar, or in the open dialog */
+            static char last_wl[240];
+            char ws[200], key[240]; int pend = 0, code = wl_status(ws, sizeof ws, &pend);
+            snprintf(key, sizeof key, "%d|%d|%s", code, pend, ws);
+            if (strcmp(key, last_wl)) {
+                snprintf(last_wl, sizeof last_wl, "%s", key);
+                if (wl_dlg) redraw_dialog();
+                else if (code == 2 || code < 0 || strstr(ws, "uploaded")) { log_say(ws, code == 0); if (!covered) { draw_log_bar(); flush_ui(); } }
+            }
+        }
         {   /* FTP upload state changed: the gallery header (or the open dialog) shows it */
             static char last_ftp[220];
             char fs[200], key[220]; int pend = 0, code = ftp_status(fs, sizeof fs, &pend);
@@ -4263,7 +4535,7 @@ int main(int argc, char **argv)
         {   /* %T in the template: new minute, new preview */
             static int last_min = -1;
             time_t now = time(NULL); int mn = (int)(now / 60);
-            if (mn != last_min) { if (last_min >= 0 && !drag) { tx_render(); if (!rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg && !audio_menu && !scan_menu && !mode_menu && !gal_menu) { if (edit_mode) draw_editor_canvas(); else draw_tx_panel(); } } last_min = mn; }
+            if (mn != last_min) { if (last_min >= 0 && !drag) { tx_render(); if (!rig_dlg && !log_dlg && !ftp_dlg && !wl_dlg && !lvl_dlg && !quit_dlg && !audio_menu && !scan_menu && !mode_menu && !gal_menu && !rx_menu) { if (edit_mode) draw_editor_canvas(); else draw_tx_panel(); } } last_min = mn; }
         }
         if (cam_poll() && !covered && !edit_mode) { draw_tx_panel(); flush_ui(); }   /* webcam picture */
         if (lvl_tick() || (lvl_dlg && lvl_mode && ticks % 5 == 0)) redraw_dialog();   /* TX level wizard */
@@ -4286,15 +4558,15 @@ int main(int argc, char **argv)
         {   /* the tuning panel and waterfall: one step per waterfall row (40, 80 or 160 ms),
                so the speed setting takes effect (the rest of the screen every 200 ms) */
             static const int every[3] = { 4, 2, 1 };
-            if (ticks % every[cfg.wf_speed] == 0 && !audio_menu && !scan_menu && !mode_menu && !gal_menu && !rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg) {
+            if (ticks % every[cfg.wf_speed] == 0 && !audio_menu && !scan_menu && !mode_menu && !gal_menu && !rx_menu && !rig_dlg && !log_dlg && !ftp_dlg && !wl_dlg && !lvl_dlg && !quit_dlg) {
                 update_spectrum(); draw_tuning();
                 flush_ui();
             }
         }
         if (ticks % 5 == 0) {
-            if (!audio_menu && !scan_menu && !mode_menu && !gal_menu && !rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg) { draw_log_bar(); draw_status_bar(); }
+            if (!audio_menu && !scan_menu && !mode_menu && !gal_menu && !rx_menu && !rig_dlg && !log_dlg && !ftp_dlg && !wl_dlg && !lvl_dlg && !quit_dlg) { draw_log_bar(); draw_status_bar(); }
             int txnow = tx_active();
-            if ((txnow || was_tx) && !audio_menu && !scan_menu && !mode_menu && !gal_menu && !rig_dlg && !log_dlg && !ftp_dlg && !lvl_dlg && !edit_mode) { draw_tx_panel(); if (txnow != was_tx) draw_rx_msg(); }
+            if ((txnow || was_tx) && !audio_menu && !scan_menu && !mode_menu && !gal_menu && !rx_menu && !rig_dlg && !log_dlg && !ftp_dlg && !wl_dlg && !lvl_dlg && !quit_dlg && !edit_mode) { draw_tx_panel(); if (txnow != was_tx) { draw_rx_status(); draw_rx_msg(); } }
             was_tx = txnow;
             flush_ui();
         }
