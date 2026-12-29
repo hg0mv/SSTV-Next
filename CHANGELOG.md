@@ -7,7 +7,8 @@
   (for example while the radio is switched off and the sound card delivers noise). Sending
   still works. It ends the scan; starting the scan switches the receiver on again. The program
   always starts with the receiver on.
-- **Scanner: 27.700 MHz** (USB) in the frequency list; not ticked by default.
+- **Scanner: 10.132 MHz** (USB, 30 m, narrow mode MP73-N only) and **27.700 MHz** (USB) in the
+  frequency list. In a new installation 27.700 is ticked, 10.132 is not; saved ticks are kept.
 
 ### Fixed
 - **Scanner: no visible way to stop it.** While scanning, the button now reads *Stop* and the

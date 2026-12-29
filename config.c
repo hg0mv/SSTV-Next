@@ -121,7 +121,7 @@ void config_load(void)
     cfg.tx_follow = 1;
     cfg.wf_speed = 1; cfg.wf_range = 1;
     cfg.fskid = 1;
-    cfg.scan_on = 0x2B6;      /* 3.735 7.165 14.230 14.233 21.340 28.680 */
+    cfg.scan_on = 0x6B6;      /* 3.735 7.165 14.230 14.233 21.340 27.700 28.680 */
     cfg.ftp_port = 21; cfg.ftp_latest = 1; cfg.ftp_verify = 1;
     cfg.update_check = 1;
     snprintf(cfg.contests_url, sizeof cfg.contests_url, "https://hg0mv.hu/sstv/contests.txt");

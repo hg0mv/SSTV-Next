@@ -274,11 +274,12 @@ Windows release, OpenJPEG `openjp2.dll` with `vcruntime140.dll`) are copied from
     for example while the radio is switched off. Sending still works. The program starts
     with the receiver on.
   - **Scan** (needs CAT): the radio goes round the selected frequencies (right click on
-    the button: 3.730 3.735 7.165 7.171 14.230 14.233 18.160 21.340 24.975 27.700 28.680 MHz),
+    the button: 3.730 3.735 7.165 7.171 10.132 14.230 14.233 18.160 21.340 24.975 27.700 28.680 MHz),
     in DATA mode (Hamlib PKTLSB below 10 MHz, PKTUSB above; on the FT-891 D-L / D-U),
-    12 s on each. Where an analog or digital picture is found it stays; 6 s after a whole
-    picture (or a digital signal), if nothing else comes, it shows *quiet now - F1: send*
-    for 45 s, then goes on. After a fragment or a false start it goes on after those 6 s.
+    12 s on each. On 10.132 (30 m) use only MP73-N. Where an analog or digital picture is found
+    it stays; 6 s after a whole picture (or a digital signal), if nothing else comes, it shows
+    *quiet now - F1: send* for 45 s, then goes on. After a fragment or a false start it goes on
+    after those 6 s.
     A false reception can be stopped with a right click on the picture, *Stop and
     discard*; the scanner then moves on at once. Sending pauses the scanner on that frequency (a QSO).
     While it runs the button reads *Stop*: a click ends the scan. Stopped while still

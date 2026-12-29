@@ -2950,8 +2950,8 @@ static void draw_audio_menu_overlay(void)
    frequency takes the next free one, so that saved ticks keep their meaning) */
 typedef struct { double mhz; int usb, bit; } ScanFreq;
 static const ScanFreq scan_list[] = {
-    {3.730, 0, 0}, {3.735, 0, 1}, {7.165, 0, 2}, {7.171, 0, 3}, {14.230, 1, 4},
-    {14.233, 1, 5}, {18.160, 1, 6}, {21.340, 1, 7}, {24.975, 1, 8}, {27.700, 1, 10}, {28.680, 1, 9},
+    {3.730, 0, 0}, {3.735, 0, 1}, {7.165, 0, 2}, {7.171, 0, 3}, {10.132, 1, 11},
+    {14.230, 1, 4},    {14.233, 1, 5}, {18.160, 1, 6}, {21.340, 1, 7}, {24.975, 1, 8}, {27.700, 1, 10}, {28.680, 1, 9},
 };
 #define NSCAN ((int)(sizeof scan_list / sizeof scan_list[0]))
 #define SCAN_MODE_H 30       /* the DATA / SSB row under the frequency list */
