@@ -250,6 +250,41 @@ int rig_cmd(const char *cmd)
     return strstr(buf, "RPRT 0") ? 0 : -2;
 }
 
+int rig_get_mode(char *mode, size_t n, int *width)
+{
+    char buf[128] = "";
+    int r = -1;
+    *width = 0;
+    pthread_mutex_lock(&rig_mutex);
+    if (rig_flrig) {
+        if (flrig_call("rig.get_mode", NULL, NULL, buf, sizeof buf) == 0 && buf[0]) {
+            snprintf(mode, n, "%s", buf); r = 0;
+        }
+    } else if (rig_xfer("m\n", buf, sizeof buf) > 0 && strncmp(buf, "RPRT", 4)) {
+        char *nl = strchr(buf, '\n');               /* "PKTUSB\n2400\n" */
+        if (nl && nl > buf) {
+            *nl = 0; *width = atoi(nl + 1);
+            snprintf(mode, n, "%s", buf); r = 0;
+        }
+    }
+    pthread_mutex_unlock(&rig_mutex);
+    return r;
+}
+
+int rig_set_mode(const char *mode, int width)
+{
+    if (rig_flrig) {
+        char v[64];
+        pthread_mutex_lock(&rig_mutex);
+        int r = flrig_call("rig.set_mode", "string", mode, v, sizeof v);
+        pthread_mutex_unlock(&rig_mutex);
+        return r;
+    }
+    char cmd[64];
+    snprintf(cmd, sizeof cmd, "M %.31s %d\n", mode, width);
+    return rig_cmd(cmd);
+}
+
 /* rigctld -C for the lines kept high ("dtr_state=ON,rts_state=ON"); Hamlib refuses one
    that is also the PTT line, so that one is left out */
 static void force_conf(char *o, size_t n)

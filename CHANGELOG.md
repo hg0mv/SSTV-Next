@@ -3,6 +3,13 @@
 ## 1.2 (not released yet)
 
 ### Added
+- **RX on / RX off button** next to the audio input: off, nothing is received, decoded or saved
+  (for example while the radio is switched off and the sound card delivers noise). Sending
+  still works. It ends the scan; starting the scan switches the receiver on again, and a scan
+  ended while still searching switches it off again if it was off before. The program
+  always starts with the receiver on.
+- **Scanner: 10.132 MHz** (USB, 30 m, narrow mode MP73-N only) and **27.700 MHz** (USB) in the
+  frequency list. In a new installation 27.700 is ticked, 10.132 is not; saved ticks are kept.
 - **Better pictures from weak signals**: the picture is taken through a narrower filter
   (+-750 Hz) where the measured SNR of the lines is low, and through the normal one (+-1100 Hz)
   where it is good, with a smooth change between 14 and 22 dB, so that a fade (QSB) is handled
@@ -34,6 +41,12 @@
   the Mode list (on by default). (Asked by David KI6ZHD.)
 
 ### Fixed
+- **Scanner: no visible way to stop it.** While scanning, the button now reads *Stop* and the
+  frequency. A click also ends the scan from the pause after a transmission (before, it
+  started the scan again).
+- **Scanner: the radio stayed in DATA mode.** Stop (or quitting) while the scanner is still
+  searching gives the radio the mode it had before. On a station (being received, just
+  received, or after your transmission) the mode stays, so that you can answer.
 - **Ask repeat of a digital (HamDRM) picture opened a reply** when RECEIVED had pictures: the
   hidden *Reply* button in the same place took the click.
 - **The scanner could stay on one frequency for ever** when short false receptions came

@@ -33,7 +33,7 @@ typedef struct {
     double clk[16]; int nclk;
     int  tx3d;                                 /* 3D anaglyph from the TX photo: 0 off, 1..3 depth */
     int  txclk;                                /* correct our transmission by it */
-    unsigned scan_on;                          /* scanner: bit i = frequency i of the list in use */
+    unsigned scan_on;                          /* scanner: the frequencies in use, by their bit in scan_list */
     int  tune_ssb;                             /* scanner / spot click: plain USB/LSB instead of the DATA modes (PKTUSB/PKTLSB) */
     /* FTP upload of every received picture (the password is in this file: it is made 0600) */
     int  ftp_on, ftp_port, ftp_latest;
