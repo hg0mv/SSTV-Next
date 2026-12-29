@@ -3410,7 +3410,7 @@ static void draw(void)
         char o[160]; snprintf(o, sizeof o, "TX out: %s", cfg.audio_out);
         ui_text_fit(F_SMALL, 110, 89, o, c.muted, 250);
     }
-    if (!audio_ok() && !audio_menu) ui_rrect_line(102, 41, 264, 36, 8, c.yellow, 0.9);
+    if (!audio_ok() && !audio_menu) ui_rrect_line(102, 41, 184, 36, 8, c.yellow, 0.9);
     ui_text(F_SMALL, 378, 63, "RX mode", c.muted);
     button(440, 43, 140, 32, rx_force < 0 ? "Auto (all modes)" : sstv_mode_at(rx_force)->name, rx_force >= 0); menu_mark(440, 43, 140, 32, rx_force >= 0);
     button(292, 43, 76, 32, atomic_load(&rx_on) ? "RX on" : "RX off", atomic_load(&rx_on));
