@@ -2995,6 +2995,18 @@ static int scan_next(void)
 
 static void scan_stop(void) { scan_state = SC_OFF; scan_err[0] = 0; }
 
+/* the receiver was off when the scan was started: a scan that ends while still searching
+   switches it off again (kept over a stop on a station, until the RX button is used) */
+static int rx_was_off;
+
+static void scan_rx_back(void)
+{
+    if (!rx_was_off) return;
+    rx_was_off = 0;
+    atomic_store(&rx_on, 0);
+    rx_mute(lv, tx_active());
+}
+
 /* the radio's mode from before the scan, and the one the scanner left it in when it was
    stopped on a station (so a new start does not take that one for the operator's own) */
 static char mode_before[32], mode_left[32];
@@ -3012,6 +3024,7 @@ static void scan_keep_mode(void)
    received, just received, or a QSO) it stays as it is, so an answer can go out */
 static void scan_end(void)
 {
+    if (scan_state == SC_LISTEN) scan_rx_back();
     if (scan_state == SC_LISTEN && mode_before[0]) {
         rig_set_mode(mode_before, width_before);
         mode_before[0] = 0;
@@ -3027,10 +3040,11 @@ static int scan_was_rx, scan_skip;   /* skip: the user discarded the reception *
 
 static void scan_go_next(void)
 {
+    int running = scan_state != SC_OFF;          /* a scan that dies also gives RX off back */
     scan_whole_t = 0; scan_skip = 0;
     int i = scan_next();
-    if (i < 0) { scan_stop(); snprintf(scan_err, sizeof scan_err, "Scan: no frequency selected (right click on Scan)"); return; }
-    if (scan_tune(i) != 0) { scan_stop(); snprintf(scan_err, sizeof scan_err, "Scan: the radio does not answer (CAT)"); return; }
+    if (i < 0) { if (running) scan_rx_back(); scan_stop(); snprintf(scan_err, sizeof scan_err, "Scan: no frequency selected (right click on Scan)"); return; }
+    if (scan_tune(i) != 0) { if (running) scan_rx_back(); scan_stop(); snprintf(scan_err, sizeof scan_err, "Scan: the radio does not answer (CAT)"); return; }
     scan_i = i; scan_state = SC_LISTEN; scan_t0 = now_s();
 }
 
@@ -3040,6 +3054,7 @@ static void scan_start(void)
     scan_err[0] = 0;
     scan_keep_mode();
     scan_go_next();
+    if (scan_state != SC_OFF && !atomic_load(&rx_on)) rx_was_off = 1;
 }
 
 /* the RX button: off ends the scan; nothing is decoded or saved until it is on again */
@@ -3125,6 +3140,7 @@ static void spot_tune(const spot *sp)
     }
     if (tx_active()) { log_say("Spot: not while transmitting", 0); return; }
     scan_stop();
+    rx_was_off = 0;                              /* a spot was picked to be listened to */
     char cmd[64]; snprintf(cmd, sizeof cmd, "F %.0f\n", sp->khz * 1000.0);
     if (rig_cmd(cmd) != 0) { log_say("Spot: the radio does not answer (CAT)", 0); return; }
     rig_set_sstv_mode(mhz >= 10.0);
@@ -4371,7 +4387,9 @@ int main(int argc, char **argv)
                 if (hit(bx, by, 900, 43, 94, 32) && (btn == 1 || btn == 3)) {
                     if (btn == 3) { if (!tx_active()) { scan_menu = 1; draw_scan_menu(); flush_ui(); } continue; }
                     if (tx_active()) continue;
-                    if (scan_state == SC_OFF) { scan_start(); if (scan_state != SC_OFF && !atomic_load(&rx_on)) { set_rx(1); draw(); } } else scan_end();
+                    int was_on = atomic_load(&rx_on);
+                    if (scan_state == SC_OFF) { scan_start(); if (scan_state != SC_OFF && !atomic_load(&rx_on)) set_rx(1); } else scan_end();
+                    if (atomic_load(&rx_on) != was_on) draw();
                     draw_scan_button(); draw_rx_msg(); flush_ui(); continue;
                 }
                 if (audio_menu) {
@@ -4433,7 +4451,7 @@ int main(int argc, char **argv)
                     apply_rx_force(); config_save(); draw(); continue;
                 }
                 if (btn != 1) continue;
-                if (hit(bx, by, 292, 43, 76, 32)) { set_rx(!atomic_load(&rx_on)); draw(); }
+                if (hit(bx, by, 292, 43, 76, 32)) { set_rx(!atomic_load(&rx_on)); rx_was_off = 0; draw(); }
                 else if (hit(bx, by, 104, 43, 180, 32)) {
                     if (tx_active()) continue;
                     list_inputs();
@@ -4479,7 +4497,10 @@ int main(int argc, char **argv)
         int tx_was = tx_mode_i;
         tx_follow(&was, &st);
         int covered = rig_dlg || log_dlg || ftp_dlg || wl_dlg || lvl_dlg || quit_dlg || audio_menu || scan_menu || mode_menu || gal_menu || rx_menu;     /* a dialog or menu lies over the panels */
-        if (scan_tick(&st) && !rig_dlg && !log_dlg && !ftp_dlg && !wl_dlg && !lvl_dlg && !quit_dlg) { draw_scan_button(); draw_rx_msg(); if (scan_menu) draw_scan_menu(); if (mode_menu) { draw_mode_menu(); flush_ui(); } if (gal_menu) { draw_gal_menu(); flush_ui(); } }
+        int rx_shown = atomic_load(&rx_on);
+        int scan_news = scan_tick(&st);
+        if (atomic_load(&rx_on) != rx_shown && !covered) draw();   /* the scan gave RX off back */
+        if (scan_news && !rig_dlg && !log_dlg && !ftp_dlg && !wl_dlg && !lvl_dlg && !quit_dlg) { draw_scan_button(); draw_rx_msg(); if (scan_menu) draw_scan_menu(); if (mode_menu) { draw_mode_menu(); flush_ui(); } if (gal_menu) { draw_gal_menu(); flush_ui(); } }
         if (tx_mode_i != tx_was && !covered && !edit_mode) draw_tx_panel();
         if (started && view_img) { close_view(); if (!covered) draw(); }
         else if (!covered) {

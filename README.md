@@ -284,7 +284,8 @@ Windows release, OpenJPEG `openjp2.dll` with `vcruntime140.dll`) are copied from
     discard*; the scanner then moves on at once. Sending pauses the scanner on that frequency (a QSO).
     While it runs the button reads *Stop*: a click ends the scan. Stopped while still
     searching, the radio gets back the mode it had before; on a station it stays in the
-    scanner's mode, so that you can answer. For a radio wired to the mic input choose *SSB*
+    scanner's mode, so that you can answer. The same for the receiver: if it was *RX off* before
+    the scan, a stop while searching switches it off again. For a radio wired to the mic input choose *SSB*
     instead of *DATA* at the bottom of the list (right click on the button).
     The scanner never transmits by itself: is the frequency really free, is the antenna
     right for that band - that is the operator's decision.
