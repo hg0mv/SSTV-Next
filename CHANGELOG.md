@@ -3,6 +3,10 @@
 ## 1.1.3 (not released yet)
 
 ### Added
+- **RX on / RX off button** next to the audio input: off, nothing is received, decoded or saved
+  (for example while the radio is switched off and the sound card delivers noise). Sending
+  still works. It ends the scan; starting the scan switches the receiver on again. The program
+  always starts with the receiver on.
 - **Scanner: 27.700 MHz** (USB) in the frequency list; not ticked by default.
 
 ### Fixed

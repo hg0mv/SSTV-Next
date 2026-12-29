@@ -186,6 +186,9 @@ static image *tx_bg = NULL;           /* background at mode size */
 static image *tx_img = NULL;          /* background + template: what goes out */
 static pthread_mutex_t tx_img_mutex = PTHREAD_MUTEX_INITIALIZER;
 static atomic_int tx_req = 0, tx_abort = 0, tx_state = 0, tx_running = 0;
+/* the RX on / RX off button (not saved: the program always starts listening) */
+static atomic_int rx_on = 1;
+static void rx_mute(live *l, int tx) { live_mute(l, tx || !atomic_load(&rx_on)); }
 static atomic_long tx_done = 0, tx_total = 1;
 static pthread_t tx_thread;
 static pthread_mutex_t tx_msg_mutex = PTHREAD_MUTEX_INITIALIZER;
@@ -793,13 +796,13 @@ static void tx_session(void)
     char err[128] = "";
     audio_out *ao = audio_out_open(tx_device(), tx_wav, AUDIO_RATE, err, sizeof err);
     if (!ao) { tx_set_msg(err); free(x); atomic_store(&tx_req, 0); atomic_store(&tx_state, 0); return; }
-    live_mute(lv, 1);
+    rx_mute(lv, 1);
     tx_set_msg("TX: PTT on");
     if (rig_ptt(1) != 0) {
         tx_set_msg("TX: PTT FAILED - check the Radio setup (CAT / serial port)");
         rig_ptt(0);
         audio_out_close(ao, 0); free(x);
-        live_mute(lv, 0);
+        rx_mute(lv, 0);
         atomic_store(&tx_req, 0); atomic_store(&tx_state, 0);
         return;
     }
@@ -833,7 +836,7 @@ static void tx_session(void)
         snprintf(last_mode_name, sizeof last_mode_name, "%.31s", mname);
     }
     msleep_ms(300);                               /* receiver recovery before decoding again */
-    live_mute(lv, 0);
+    rx_mute(lv, 0);
     atomic_store(&tx_req, 0);
     atomic_store(&tx_state, 0);
 }
@@ -1053,10 +1056,12 @@ static void draw_picture(void)
             for (int i = 0; i < 3; i++) ui_rrect(cx - 30, cy - 18 + i * 13, 60, 7, 3, bars[i], 0.85);
         }
         int na = !audio_ok();
-        const char *m1 = na ? "No audio input selected" : "Waiting for an SSTV picture";
+        int off = !na && !atomic_load(&rx_on);
+        const char *m1 = na ? "No audio input selected" : off ? "Receiver off" : "Waiting for an SSTV picture";
         ui_text(F_TITLE, cx - ui_text_w(F_TITLE, m1) / 2, cy + 66, m1, na ? c.yellow : c.text);
         char m2[96];
         if (na) snprintf(m2, sizeof m2, "Click \"Choose audio input\" above and pick the sound card of your radio");
+        else if (off) snprintf(m2, sizeof m2, "Nothing is received or saved - click \"RX off\" above to listen again");
         else snprintf(m2, sizeof m2, "Automatic detection - all %d analog modes and digital SSTV (HamDRM)", sstv_mode_count());
         ui_text(F_SMALL, cx - ui_text_w(F_SMALL, m2) / 2, cy + 88, m2, c.muted);
     }
@@ -1178,7 +1183,7 @@ static void draw_rx_status(void)
         } else {
             int na = !audio_ok();
             ui_circle(x + 5, ty - 4, 4, na ? c.yellow : c.accent2, 0.9);
-            ui_text(F_SMALL, x + 16, ty, na ? "Idle - no audio input" : "Idle - listening on all modes", c.muted);
+            ui_text(F_SMALL, x + 16, ty, na ? "Idle - no audio input" : !atomic_load(&rx_on) ? "Receiver off" : "Idle - listening on all modes", c.muted);
         }
     }
     end_buf();
@@ -3037,6 +3042,14 @@ static void scan_start(void)
     scan_go_next();
 }
 
+/* the RX button: off ends the scan; nothing is decoded or saved until it is on again */
+static void set_rx(int on)
+{
+    if (!on) scan_end();
+    atomic_store(&rx_on, on);
+    rx_mute(lv, tx_active());
+}
+
 /* once in a while from the main loop; returns 1 if the display has to change */
 static int scan_tick(const live_status *st)
 {
@@ -3324,6 +3337,7 @@ static void draw_status_bar(void)
     const char *sm = txon ? NULL : scan_msg();
     if (!txon && !audio_ok()) { ui_rrect_line(x, 43, w, 33, 16, RGB(120, 100, 40), 1); ui_circle(x + 17, 59.5, 4.5, c.yellow, 1);
         ui_text_fit(F_REG, x + 31, 64, "No audio input - not listening", c.yellow, w - 44); end_buf(); return; }
+    if (!txon && !atomic_load(&rx_on)) { ui_text_fit(F_REG, x + 31, 64, "Receiver off - click RX off to listen", c.yellow, w - 44); end_buf(); return; }
     ui_text_fit(F_REG, x + 31, 64, txon ? "Transmitting - receiver muted" : sm ? sm : rx_st.msg,
                 txon ? c.tx : sm ? (scan_err[0] ? c.yellow : c.accent) : qrm ? c.yellow : c.text, w - 44);
     end_buf();
@@ -3391,7 +3405,7 @@ static void draw(void)
     ui_fill(0, 36, width, 1, c.border);
     ui_fill(0, 93, width, 1, c.border);
     ui_text(F_SMALL, 16, 63, "Audio input", c.muted);
-    button(104, 43, 260, 32, test_wav[0] ? wav_label() : audio_menu ? "Select audio input / output" : (audio_device_selected >= 0 ? audio_devices[audio_device_selected] : "Choose audio input"), audio_menu);
+    button(104, 43, 180, 32, test_wav[0] ? wav_label() : audio_menu ? "Select audio input / output" : (audio_device_selected >= 0 ? audio_devices[audio_device_selected] : "Choose audio input"), audio_menu);
     if (cfg.audio_out[0] && !audio_menu) {           /* a separate TX sound card: show it under the button */
         char o[160]; snprintf(o, sizeof o, "TX out: %s", cfg.audio_out);
         ui_text_fit(F_SMALL, 110, 89, o, c.muted, 250);
@@ -3399,6 +3413,7 @@ static void draw(void)
     if (!audio_ok() && !audio_menu) ui_rrect_line(102, 41, 264, 36, 8, c.yellow, 0.9);
     ui_text(F_SMALL, 378, 63, "RX mode", c.muted);
     button(440, 43, 140, 32, rx_force < 0 ? "Auto (all modes)" : sstv_mode_at(rx_force)->name, rx_force >= 0); menu_mark(440, 43, 140, 32, rx_force >= 0);
+    button(292, 43, 76, 32, atomic_load(&rx_on) ? "RX on" : "RX off", atomic_load(&rx_on));
     button(590, 43, 100, 32, "Save now", 0);
     button(700, 43, 90, 32, cfg_cat == CAT_FLRIG ? "Radio: flrig" : cfg_cat ? "Radio" : cfg_ptt == PTT_RTS ? "Radio: RTS" : cfg_ptt == PTT_DTR ? "Radio: DTR" : cfg_ptt == PTT_CM108 ? "Radio: CM108" : cfg_ptt == PTT_GPIO ? "Radio: GPIO" : "Radio: VOX", rig_enabled || rig_serial_ok());
     button(800, 43, 90, 32, cfg.nr ? "QRM filter" : "QRM filt off", cfg.nr);
@@ -4356,7 +4371,7 @@ int main(int argc, char **argv)
                 if (hit(bx, by, 900, 43, 94, 32) && (btn == 1 || btn == 3)) {
                     if (btn == 3) { if (!tx_active()) { scan_menu = 1; draw_scan_menu(); flush_ui(); } continue; }
                     if (tx_active()) continue;
-                    if (scan_state == SC_OFF) scan_start(); else scan_end();
+                    if (scan_state == SC_OFF) { scan_start(); if (scan_state != SC_OFF && !atomic_load(&rx_on)) { set_rx(1); draw(); } } else scan_end();
                     draw_scan_button(); draw_rx_msg(); flush_ui(); continue;
                 }
                 if (audio_menu) {
@@ -4418,7 +4433,8 @@ int main(int argc, char **argv)
                     apply_rx_force(); config_save(); draw(); continue;
                 }
                 if (btn != 1) continue;
-                if (hit(bx, by, 104, 43, 260, 32)) {
+                if (hit(bx, by, 292, 43, 76, 32)) { set_rx(!atomic_load(&rx_on)); draw(); }
+                else if (hit(bx, by, 104, 43, 180, 32)) {
                     if (tx_active()) continue;
                     list_inputs();
                     out_device_count = audio_out_list(out_devices, 30);
