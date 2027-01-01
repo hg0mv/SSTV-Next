@@ -1047,16 +1047,25 @@ int sstv_auto_find(const sstv_fbuf *b, long from, double off, const sstv_mode **
 
 /* ---------------------------------------------------------- line fit --- */
 
-static int cmp_dbl(const void *a, const void *b)
-{
-    double x = *(const double *)a, y = *(const double *)b;
-    return (x > y) - (x < y);
-}
-
+/* median by selection (as select_k): the line fit takes it of up to H^2 / 2 slopes in every
+ * pass, where sorting was slow. Reorders v. */
 static double median(double *v, int n)
 {
-    qsort(v, (size_t)n, sizeof(double), cmp_dbl);
-    return n & 1 ? v[n / 2] : 0.5 * (v[n / 2 - 1] + v[n / 2]);
+    int k = n / 2, lo = 0, hi = n - 1;
+    while (lo < hi) {
+        double piv = v[lo + (hi - lo) / 2];
+        int i = lo, j = hi;
+        while (i <= j) {
+            while (v[i] < piv) i++;
+            while (v[j] > piv) j--;
+            if (i <= j) { double t = v[i]; v[i] = v[j]; v[j] = t; i++; j--; }
+        }
+        if (k <= j) hi = j; else if (k >= i) lo = i; else break;
+    }
+    if (n & 1) return v[k];
+    double m = v[0];                                 /* the one before it: the largest of the lower half */
+    for (int i = 1; i < k; i++) if (v[i] > m) m = v[i];
+    return 0.5 * (m + v[k]);
 }
 
 /* Robust fit T = a + b*K: Theil-Sen start, then least squares on inliers.
