@@ -50,10 +50,10 @@ struct live {
     fmdemod *dm;
     fmdemod *dmn;        /* narrow-mode discriminator (MP73-N ...) */
     float  *nf, *nY;     /* its output and baseband, delayed ndel samples more than f */
-    double *nP, *nQ;
+    double *nP;
     fmdemod *dms;        /* the weak-signal discriminator (same delay as dm) */
     float  *sf;
-    double *sP, *sQ;
+    double *sP;
     long    ndel;
     tonespec *ts;        /* tone powers for weak VIS headers */
     float  *Y;           /* complex baseband of f (re, im) */
@@ -71,7 +71,8 @@ struct live {
     double  drm_clk;     /* the value the digital receiver was given */
     int     drm_clk_set;
     float  *f;
-    double *P, *Q;
+    double *P;               /* prefix sums of f, as in sstv_fbuf (nP, sP: of nf, sf) */
+    double  ps, nps, sps;    /* the sums of all n samples */
     long    n, cap;
     long    search_from;
     long    sync_from;       /* syncs before this belong to an old image */
@@ -130,49 +131,44 @@ static void buf_append(live *l, float y, float yn, float ys)
     if (l->n + 1 >= l->cap) {
         long nc = l->cap ? l->cap * 2 : (long)(l->fs * 60);
         l->f = realloc(l->f, (size_t)nc * sizeof(float));
-        l->P = realloc(l->P, (size_t)(nc + 1) * sizeof(double));
-        l->Q = realloc(l->Q, (size_t)(nc + 1) * sizeof(double));
+        l->P = realloc(l->P, ((size_t)nc / SSTV_PSTEP + 1) * sizeof(double));
         l->Y = realloc(l->Y, (size_t)nc * 2 * sizeof(float));
         l->nf = realloc(l->nf, (size_t)nc * sizeof(float));
-        l->nP = realloc(l->nP, (size_t)(nc + 1) * sizeof(double));
-        l->nQ = realloc(l->nQ, (size_t)(nc + 1) * sizeof(double));
+        l->nP = realloc(l->nP, ((size_t)nc / SSTV_PSTEP + 1) * sizeof(double));
         l->nY = realloc(l->nY, (size_t)nc * 2 * sizeof(float));
         l->sf = realloc(l->sf, (size_t)nc * sizeof(float));
-        l->sP = realloc(l->sP, (size_t)(nc + 1) * sizeof(double));
-        l->sQ = realloc(l->sQ, (size_t)(nc + 1) * sizeof(double));
-        if (!l->cap) l->P[0] = l->Q[0] = l->nP[0] = l->nQ[0] = l->sP[0] = l->sQ[0] = 0;
+        l->sP = realloc(l->sP, ((size_t)nc / SSTV_PSTEP + 1) * sizeof(double));
+        if (!l->cap) l->P[0] = l->nP[0] = l->sP[0] = 0;
         l->cap = nc;
     }
     l->f[l->n] = y;
     fmdemod_baseband(l->dm, &l->Y[2 * l->n], &l->Y[2 * l->n + 1]);
-    l->P[l->n + 1] = l->P[l->n] + y;
-    l->Q[l->n + 1] = l->Q[l->n] + (double)y * y;
+    l->ps += y;
     l->nf[l->n] = yn;
     fmdemod_baseband(l->dmn, &l->nY[2 * l->n], &l->nY[2 * l->n + 1]);
-    l->nP[l->n + 1] = l->nP[l->n] + yn;
-    l->nQ[l->n + 1] = l->nQ[l->n] + (double)yn * yn;
+    l->nps += yn;
     l->sf[l->n] = ys;
-    l->sP[l->n + 1] = l->sP[l->n] + ys;
-    l->sQ[l->n + 1] = l->sQ[l->n] + (double)ys * ys;
+    l->sps += ys;
     l->n++;
+    if (l->n % SSTV_PSTEP == 0) {
+        long j = l->n / SSTV_PSTEP;
+        l->P[j] = l->ps; l->nP[j] = l->nps; l->sP[j] = l->sps;
+    }
 }
 
-/* drop the first k samples (prefix sums are renormalised to start at 0) */
+/* drop the first k samples (the prefix sums are made again from 0) */
 static void buf_trim(live *l, long k)
 {
     if (k <= 0) return;
     if (k > l->n) k = l->n;
-    double p0 = l->P[k], q0 = l->Q[k];
     memmove(l->f, l->f + k, (size_t)(l->n - k) * sizeof(float));
     memmove(l->Y, l->Y + 2 * k, (size_t)(l->n - k) * 2 * sizeof(float));
-    for (long i = 0; i <= l->n - k; i++) { l->P[i] = l->P[i + k] - p0; l->Q[i] = l->Q[i + k] - q0; }
-    p0 = l->nP[k]; q0 = l->nQ[k];
+    l->ps = sstv_psum_make(l->P, l->f, l->n - k);
     memmove(l->nf, l->nf + k, (size_t)(l->n - k) * sizeof(float));
     memmove(l->nY, l->nY + 2 * k, (size_t)(l->n - k) * 2 * sizeof(float));
-    for (long i = 0; i <= l->n - k; i++) { l->nP[i] = l->nP[i + k] - p0; l->nQ[i] = l->nQ[i + k] - q0; }
-    p0 = l->sP[k]; q0 = l->sQ[k];
+    l->nps = sstv_psum_make(l->nP, l->nf, l->n - k);
     memmove(l->sf, l->sf + k, (size_t)(l->n - k) * sizeof(float));
-    for (long i = 0; i <= l->n - k; i++) { l->sP[i] = l->sP[i + k] - p0; l->sQ[i] = l->sQ[i + k] - q0; }
+    l->sps = sstv_psum_make(l->sP, l->sf, l->n - k);
     l->n -= k;
     l->abs0 += k;
     {   /* tone rows older than the buffer (a few ms of margin) */
@@ -215,17 +211,17 @@ static void tone_row(live *l, float x)
 static void fbuf_of(const live *l, sstv_fbuf *b, sstv_fbuf *nb, sstv_fbuf *sb)
 {
     memset(b, 0, sizeof *b);
-    b->f = l->f; b->n = l->n; b->fs = l->fs; b->P = l->P; b->Q = l->Q;
+    b->f = l->f; b->n = l->n; b->fs = l->fs; b->P = l->P;
     b->T = l->T; b->tn = l->tn; b->y = l->Y; b->tstep = l->fs / 1000.0;
     b->t0f = l->tbase * b->tstep - (double)l->abs0;
     b->fc = FM_CENTER;
     memset(sb, 0, sizeof *sb);
-    sb->f = l->sf; sb->n = l->n; sb->fs = l->fs; sb->P = l->sP; sb->Q = l->sQ;
+    sb->f = l->sf; sb->n = l->n; sb->fs = l->fs; sb->P = l->sP;
     b->soft = l->sf ? sb : NULL;
     long k = l->ndel;
     if (l->n > k && l->nf) {
         memset(nb, 0, sizeof *nb);
-        nb->f = l->nf + k; nb->n = l->n - k; nb->fs = l->fs; nb->P = l->nP + k; nb->Q = l->nQ + k;
+        nb->f = l->nf + k; nb->n = l->n - k; nb->fs = l->fs; nb->P = l->nP; nb->p0 = k;
         nb->y = l->nY + 2 * k; nb->tstep = b->tstep; nb->fc = fmdemod_center(l->dmn);
         b->nb = nb;
     }
@@ -1149,9 +1145,9 @@ void live_free(live *l)
     drm_rx_free(&l->drm);
     nds_rx_free(&l->nds);
     fskid_free(&l->fid);
-    free(l->ring); free(l->f); free(l->Y); free(l->P); free(l->Q);
-    free(l->nf); free(l->nY); free(l->nP); free(l->nQ);
-    fmdemod_free(l->dms); free(l->sf); free(l->sP); free(l->sQ);
+    free(l->ring); free(l->f); free(l->Y); free(l->P);
+    free(l->nf); free(l->nY); free(l->nP);
+    fmdemod_free(l->dms); free(l->sf); free(l->sP);
     image_free(l->img);
     image_free(l->frz);
     free(l);

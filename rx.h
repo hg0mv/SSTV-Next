@@ -5,6 +5,8 @@
 #include "sstv.h"
 #include "image.h"
 
+#define SSTV_PSTEP 8   /* samples per stored prefix sum */
+
 /* Demodulated frequency stream + prefix sums for fast window averages */
 typedef struct sstv_fbuf {
     const float *f;
@@ -14,7 +16,9 @@ typedef struct sstv_fbuf {
     /* optional: the same audio through the narrow-mode discriminator, sample i at the same
        time as sample i here; the narrow modes are looked for and decoded on it (NULL: here) */
     const struct sstv_fbuf *nb;
-    double *P, *Q;     /* prefix sums of f and f^2, length n+1 */
+    double *P;         /* prefix sums of f, one per SSTV_PSTEP samples to save memory: P[j] is the
+                          sum before sample j * SSTV_PSTEP, counted from p0 samples before f[0] */
+    long   p0;         /* (not 0 only for nb, which starts inside a longer buffer) */
     /* optional tone powers (tones.h), NULL if not available: row r is centred on
        sample t0f + r * tstep of f; used to find weak VIS headers */
     const float *T;
@@ -26,6 +30,8 @@ typedef struct sstv_fbuf {
 
 int  sstv_fbuf_init(sstv_fbuf *b, const float *f, long n, double fs);
 void sstv_fbuf_free(sstv_fbuf *b);
+/* fills P (n / SSTV_PSTEP + 1 values) from f[0..n); returns the sum of all of f */
+double sstv_psum_make(double *P, const float *f, long n);
 
 typedef struct {
     int    code;        /* VIS code, -1: some bits unreadable (QRM); narrow: SSTV_NARROW_VIS | mode byte */

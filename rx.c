@@ -24,26 +24,42 @@ int sstv_fbuf_init(sstv_fbuf *b, const float *f, long n, double fs)
     b->tn = 0;
     b->t0f = 0;
     b->tstep = fs / 1000.0;
-    b->P = malloc((size_t)(n + 1) * sizeof(double));
-    b->Q = malloc((size_t)(n + 1) * sizeof(double));
-    if (!b->P || !b->Q) return -1;
-    b->P[0] = b->Q[0] = 0;
-    for (long i = 0; i < n; i++) {
-        b->P[i + 1] = b->P[i] + f[i];
-        b->Q[i + 1] = b->Q[i] + (double)f[i] * f[i];
-    }
+    b->p0 = 0;
+    b->P = malloc(((size_t)n / SSTV_PSTEP + 1) * sizeof(double));
+    if (!b->P) return -1;
+    sstv_psum_make(b->P, f, n);
     return 0;
+}
+
+double sstv_psum_make(double *P, const float *f, long n)
+{
+    double s = 0;
+    P[0] = 0;
+    for (long i = 0; i < n; i++) {
+        s += f[i];
+        if ((i + 1) % SSTV_PSTEP == 0) P[(i + 1) / SSTV_PSTEP] = s;
+    }
+    return s;
 }
 
 void sstv_fbuf_free(sstv_fbuf *b)
 {
     free(b->P);
-    free(b->Q);
-    b->P = b->Q = NULL;
+    b->P = NULL;
 }
 
 /* the buffer the modes of this kind are looked for in */
 static const sstv_fbuf *fb_for(const sstv_fbuf *b, int narrow) { return narrow && b->nb ? b->nb : b; }
+
+/* sum of f before sample i (up to a constant: only differences are used): the stored sum
+ * before it plus the few samples in between */
+static inline double psum(const sstv_fbuf *b, long i)
+{
+    long q = i + b->p0, j = q - q % SSTV_PSTEP;
+    double s = b->P[j / SSTV_PSTEP];
+    for (long k = j - b->p0; k < i; k++) s += b->f[k];
+    return s;
+}
 
 /* mean of f over sample range [a, c) */
 static double mean_rng(const sstv_fbuf *b, double a, double c)
@@ -52,7 +68,7 @@ static double mean_rng(const sstv_fbuf *b, double a, double c)
     if (i < 0) i = 0;
     if (j > b->n) j = b->n;
     if (j <= i) return NAN;
-    return (b->P[j] - b->P[i]) / (double)(j - i);
+    return (psum(b, j) - psum(b, i)) / (double)(j - i);
 }
 
 /* exact average of the piecewise-constant signal over [x0, x1) (fractional) */
@@ -62,8 +78,8 @@ static double avg_frac(const sstv_fbuf *b, double x0, double x1)
     if (x1 > b->n) x1 = (double)b->n;
     if (x1 <= x0) return NAN;
     long i0 = (long)x0, i1 = (long)x1;
-    double F0 = b->P[i0] + (i0 < b->n ? (x0 - i0) * b->f[i0] : 0);
-    double F1 = b->P[i1] + (i1 < b->n ? (x1 - i1) * b->f[i1] : 0);
+    double F0 = psum(b, i0) + (i0 < b->n ? (x0 - i0) * b->f[i0] : 0);
+    double F1 = psum(b, i1) + (i1 < b->n ? (x1 - i1) * b->f[i1] : 0);
     return (F1 - F0) / (x1 - x0);
 }
 
@@ -820,7 +836,7 @@ static int find_pulses(const sstv_fbuf *b, long from, double off, int narrow, pu
     long h = (long)(0.5 * ms) + 1, start = -1;
     int np = 0;
     for (long i = from + h; i < b->n - h && np < maxp; i++) {
-        double a = (b->P[i + h] - b->P[i - h]) / (2 * h);         /* 1 ms average */
+        double a = (psum(b, i + h) - psum(b, i - h)) / (2 * h);   /* 1 ms average */
         int in = a < thr && a > lo;
         if (in && start < 0) start = i;
         else if (!in && start >= 0) {
