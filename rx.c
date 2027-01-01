@@ -178,13 +178,39 @@ static unsigned long long vis_candidates(int code, unsigned known)
     return m;
 }
 
+/* vis_eval's leader test needs half of the 245 ms before the start bit within +-120 Hz of a
+ * tone at 1650..2150 Hz. Then 8 neighbouring 40 Hz steps of a histogram hold half of them too;
+ * when no 8 do, vis_eval would fail and its medians can be skipped. The histogram slides along
+ * with the search, so this costs next to nothing. In noise it refuses most positions. */
+enum { LBINS = 20 };                                  /* 1520..2320 Hz */
+static void leader_count(int *h, float f, int d)
+{
+    if (f >= 1520.0f && f < 2320.0f) h[(int)((f - 1520.0f) * (1 / 40.0f))] += d;
+}
+static int leader_possible(const int *h, long n)
+{
+    int sum = 0;
+    for (int i = 0; i < LBINS; i++) {
+        sum += h[i] - (i >= 8 ? h[i - 8] : 0);
+        if (sum * 2L >= n) return 1;
+    }
+    return 0;
+}
+
 static int vis_find_fm(const sstv_fbuf *b, long from, sstv_vis *v)
 {
     double ms = b->fs / 1000.0;
+    int h[LBINS] = {0};
+    long w0 = -1, w1 = -1;                            /* h counts the samples [w0, w1) */
     for (long s = from + (long)(312 * ms); s + (long)(300 * ms) < b->n; s++) {
         int code;
         unsigned known;
         double L;
+        long i0 = (long)(s - 250 * ms), i1 = (long)(s - 5 * ms);      /* as in vis_eval */
+        if (w0 < 0) w0 = w1 = i0;
+        for (; w1 < i1; w1++) leader_count(h, b->f[w1], 1);
+        for (; w0 < i0; w0++) leader_count(h, b->f[w0], -1);
+        if (!leader_possible(h, i1 - i0)) continue;
         if (vis_eval(b, s, &code, &known, &L) < 0) continue;
 
         /* exact position: slide the whole header pattern (end of the leader, start bit,
