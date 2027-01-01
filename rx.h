@@ -77,4 +77,16 @@ typedef struct {
 image *sstv_decode(const sstv_fbuf *b, const sstv_mode *m, double t0, double off, sstv_rxinfo *info);
 image *sstv_decode_ex(const sstv_fbuf *b, const sstv_mode *m, double t0, double off, int flags, sstv_rxinfo *info);
 
+/* The same for a picture that is still coming in, decoded again and again: a pass does not
+ * repeat what an earlier one has done, and gives the same result.
+ * track: one per picture, reset before the next one and when f moves (b->f[0] is another sample).
+ * The first 'kept' lines are only measured, not drawn (the caller has them from an earlier
+ * pass), if the clock found is within 'tol' of 'ppm'. Else everything is drawn. */
+typedef struct sstv_track sstv_track;
+sstv_track *sstv_track_new(void);
+void  sstv_track_reset(sstv_track *k);
+void  sstv_track_free(sstv_track *k);
+image *sstv_decode_next(const sstv_fbuf *b, const sstv_mode *m, double t0, double off, int flags, sstv_rxinfo *info,
+                        sstv_track *track, int kept, double ppm, double tol);
+
 #endif

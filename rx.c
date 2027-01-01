@@ -580,49 +580,105 @@ typedef struct {
 /* Matched 1200 Hz (+off) filter on the discriminator's baseband: for every window of
  * W samples starting at r0 + i, |sum of the baseband turned to 1200 Hz|^2 / (W * energy).
  * 1 for a clean sync pulse, ~1/(W * 2 kHz) for noise; keeps working far below the FM
- * threshold, where the discriminator only gives clicks. NULL if there is no baseband. */
+ * threshold, where the discriminator only gives clicks.
+ * It goes on where it stopped when more samples have come (see sstv_track). */
+typedef struct {
+    int     W, Wc, L;
+    double  cr, ci, pr, pi;         /* oscillator: step, phase */
+    double  Cr, Ci, E, acc;
+    long    n;                      /* samples taken */
+    float  *z;                      /* the last Wc turned samples (re, im) */
+    float  *c;                      /* the last L coherent values */
+} tonefilt;
+
+static int tf_init(tonefilt *t, const sstv_fbuf *b, int W, double off, double fsync)
+{
+    memset(t, 0, sizeof *t);
+    double w = -2 * M_PI * (fsync + off - b->fc) / b->fs;
+    t->cr = cos(w); t->ci = sin(w);
+    t->pr = 1;
+    t->W = W;
+    /* coherent over at most 5 ms (a mistuning of 50 Hz then costs < 20 %), the rest of
+     * the window is summed in power */
+    t->Wc = (int)lround(0.005 * b->fs);
+    if (t->Wc > W) t->Wc = W;
+    t->L = W - t->Wc + 1;
+    t->z = calloc((size_t)t->Wc * 2, sizeof(float));
+    t->c = calloc((size_t)t->L, sizeof(float));
+    return t->z && t->c ? 0 : -1;
+}
+
+static void tf_free(tonefilt *t) { free(t->z); free(t->c); t->z = t->c = NULL; }
+
+/* takes the samples up to nr of y (re, im), V[0..nr): the result, 0 where a window is not complete */
+static void tf_run(tonefilt *t, const float *y, long nr, float *V)
+{
+    int Wc = t->Wc, L = t->L;
+    for (long i = t->n; i < nr; i++) {
+        double yr = y[2 * i], yi = y[2 * i + 1];
+        float *z = t->z + 2 * (i % Wc), zr = (float)(yr * t->pr - yi * t->pi), zi = (float)(yr * t->pi + yi * t->pr);
+        double q = t->pr * t->cr - t->pi * t->ci; t->pi = t->pr * t->ci + t->pi * t->cr; t->pr = q;
+        if ((i & 1023) == 0) { double m = 1.0 / hypot(t->pr, t->pi); t->pr *= m; t->pi *= m; }
+        t->Cr += zr; t->Ci += zi; t->E += (double)zr * zr + (double)zi * zi;
+        if (i >= Wc) { t->Cr -= z[0]; t->Ci -= z[1]; t->E -= (double)z[0] * z[0] + (double)z[1] * z[1]; }
+        z[0] = zr; z[1] = zi;
+        long p = i - Wc + 1;                       /* the coherent value of the window that starts at p */
+        if (p < 0) continue;
+        float v = 0;
+        if (t->E > 1e-20) {
+            double x = (t->Cr * t->Cr + t->Ci * t->Ci) / (Wc * t->E);
+            v = (float)(x > 1 ? 1 : x);
+        }
+        if (L == 1) { V[p] = v; continue; }
+        t->acc += v;                               /* V[p] = mean of the coherent values over [p, p + W - Wc] */
+        if (p >= L) t->acc -= t->c[p % L];
+        t->c[p % L] = v;
+        if (p >= L - 1) V[p - L + 1] = (float)(t->acc / L);
+    }
+    t->n = nr;
+    /* the last windows are not complete yet: the coherent values there are count as 0 */
+    double acc = t->acc;
+    for (long p = nr - Wc + 1 > 0 ? nr - Wc + 1 : 0; p < nr; p++) {
+        if (L == 1) { V[p] = 0; continue; }
+        if (p >= L && p - L < nr - Wc + 1) acc -= t->c[p % L];
+        if (p >= L - 1) V[p - L + 1] = (float)(acc / L);
+    }
+    for (long p = nr - L + 1 > 0 ? nr - L + 1 : 0; p < nr; p++) V[p] = 0;
+}
+
+/* the filter over [r0, r1) at once; NULL if there is no baseband */
 static float *tone_sync(const sstv_fbuf *b, long r0, long r1, int W, double off, double fsync)
 {
     long nr = r1 - r0;
     if (!b->y || nr <= W || W < 1) return NULL;
-    float *zr = malloc((size_t)nr * sizeof(float)), *zi = malloc((size_t)nr * sizeof(float));
-    double w = -2 * M_PI * (fsync + off - b->fc) / b->fs;
-    double pr = 1, pi = 0, cr = cos(w), ci = sin(w);
-    for (long i = 0; i < nr; i++) {
-        double yr = b->y[2 * (r0 + i)], yi = b->y[2 * (r0 + i) + 1];
-        zr[i] = (float)(yr * pr - yi * pi);
-        zi[i] = (float)(yr * pi + yi * pr);
-        double t = pr * cr - pi * ci; pi = pr * ci + pi * cr; pr = t;
-        if ((i & 1023) == 0) { double m = 1.0 / hypot(pr, pi); pr *= m; pi *= m; }
-    }
-    /* coherent over at most 5 ms (a mistuning of 50 Hz then costs < 20 %), the rest of
-     * the window is summed in power */
-    int Wc = (int)lround(0.005 * b->fs);
-    if (Wc > W) Wc = W;
-    float *V = calloc((size_t)nr, sizeof(float));
-    double Cr = 0, Ci = 0, E = 0;
-    for (long i = 0; i < nr; i++) {
-        Cr += zr[i]; Ci += zi[i]; E += (double)zr[i] * zr[i] + (double)zi[i] * zi[i];
-        if (i >= Wc) { long j = i - Wc; Cr -= zr[j]; Ci -= zi[j]; E -= (double)zr[j] * zr[j] + (double)zi[j] * zi[j]; }
-        if (i >= Wc - 1 && E > 1e-20) {
-            double v = (Cr * Cr + Ci * Ci) / (Wc * E);
-            V[i - Wc + 1] = (float)(v > 1 ? 1 : v);
-        }
-    }
-    if (W > Wc) {                     /* V[p] = mean of the coherent values over [p, p + W - Wc] */
-        int L = W - Wc + 1;
-        double acc = 0;
-        for (long i = 0; i < nr; i++) {
-            acc += V[i];
-            if (i >= L) acc -= zr[i - L];          /* zr reused: the coherent values that left */
-            zr[i] = V[i];
-            if (i >= L - 1) V[i - L + 1] = (float)(acc / L);
-        }
-        for (long i = nr - L + 1; i < nr; i++) if (i >= 0) V[i] = 0;
-    }
-    free(zr); free(zi);
+    tonefilt t;
+    float *V = malloc((size_t)nr * sizeof(float));
+    if (V && tf_init(&t, b, W, off, fsync) == 0) tf_run(&t, b->y + 2 * r0, nr, V);
+    tf_free(&t);
     return V;
 }
+
+/* What the passes over a growing picture share: the sync indicator and the filter above for
+ * the samples already seen */
+struct sstv_track {
+    long     r0, n, cap;            /* for the samples r0 .. r0 + n */
+    int      W;
+    double   off, fsync;
+    double  *S;
+    float   *V;
+    tonefilt t;
+};
+
+sstv_track *sstv_track_new(void) { return calloc(1, sizeof(sstv_track)); }
+
+void sstv_track_reset(sstv_track *k)
+{
+    free(k->S); free(k->V);
+    tf_free(&k->t);
+    memset(k, 0, sizeof *k);
+}
+
+void sstv_track_free(sstv_track *k) { if (k) { sstv_track_reset(k); free(k); } }
 
 /* |sum of the baseband turned to 1200 Hz + off|^2 / (len * energy) over [p, p+len): 1 for a
  * clean tone, -1 if outside the buffer */
@@ -693,9 +749,10 @@ static double purity_snr(double v, int len, double fs)
     return 10 * log10(x / (1 - x) * PURITY_B / 2500.0) - 2.0;     /* -2 dB: calibration */
 }
 
-/* fsync, fblack: the sync and black frequencies of the mode (wide 1200/1500, narrow 1900/2044) */
+/* fsync, fblack: the sync and black frequencies of the mode (wide 1200/1500, narrow 1900/2044).
+ * k: the same picture's track, goes on from its last pass and owns S and V; or NULL */
 static void syncbox_init(syncbox *sb, const sstv_fbuf *b, long r0, long r1, int W, double off,
-                         double fsync, double fblack)
+                         double fsync, double fblack, sstv_track *k)
 {
     if (r0 < 0) r0 = 0;
     if (r1 > b->n) r1 = b->n;
@@ -703,15 +760,34 @@ static void syncbox_init(syncbox *sb, const sstv_fbuf *b, long r0, long r1, int 
     sb->r0 = r0;
     sb->r1 = r1;
     sb->W = W;
-    sb->S = malloc((size_t)(r1 - r0 + 1) * sizeof(double));
-    sb->S[0] = 0;
-    for (long i = r0; i < r1; i++) {
-        double x = (fblack + off - b->f[i]) / (fblack - fsync);
+    long nr = r1 - r0, i0 = 0;
+    if (k) {
+        if (k->r0 != r0 || k->W != W || k->off != off || k->fsync != fsync || k->n > nr) {
+            sstv_track_reset(k);
+            k->r0 = r0; k->W = W; k->off = off; k->fsync = fsync;
+            tf_init(&k->t, b, W, off, fsync);
+        }
+        if (nr + 1 > k->cap) {
+            k->cap = nr + 1 + nr / 4 + (long)(10 * b->fs);
+            k->S = realloc(k->S, (size_t)k->cap * sizeof(double));
+            k->V = realloc(k->V, (size_t)k->cap * sizeof(float));
+        }
+        i0 = k->n;
+        k->n = nr;
+        sb->S = k->S;
+        sb->V = b->y && nr > W ? k->V : NULL;
+        if (sb->V) tf_run(&k->t, b->y + 2 * r0, nr, sb->V);
+    } else {
+        sb->S = malloc((size_t)(nr + 1) * sizeof(double));
+        sb->V = tone_sync(b, r0, r1, W, off, fsync);
+    }
+    if (i0 == 0) sb->S[0] = 0;
+    for (long i = i0; i < nr; i++) {
+        double x = (fblack + off - b->f[r0 + i]) / (fblack - fsync);
         if (x < 0) x = 0;
         if (x > 1) x = 1;
-        sb->S[i - r0 + 1] = sb->S[i - r0] + x;
+        sb->S[i + 1] = sb->S[i] + x;
     }
-    sb->V = tone_sync(b, r0, r1, W, off, fsync);
 }
 
 static void syncbox_free(syncbox *sb) { free(sb->S); free(sb->V); sb->S = NULL; sb->V = NULL; }
@@ -754,7 +830,7 @@ int sstv_sync_find(const sstv_fbuf *b, const sstv_mode *m, long from, double off
     int W = (int)lround(m->seg[si].ms * ms);
     if (W < 1) W = 1;
     syncbox sb;
-    syncbox_init(&sb, b, from, b->n, W, off, sstv_f_sync(m), sstv_f_black(m));
+    syncbox_init(&sb, b, from, b->n, W, off, sstv_f_sync(m), sstv_f_black(m), NULL);
 
     int found = 0;
     for (long p = from; p + (long)(3 * Ln) < b->n; p++) {
@@ -823,7 +899,7 @@ int sstv_vis_resolve(const sstv_fbuf *b, const sstv_vis *v, int final, const sst
     /* shortest sync: Martin 4.86 ms; narrow: MC-N 8 ms */
     int W = (int)lround((v->narrow ? 7.5 : 4.5) * ms);
     syncbox_init(&sb, b, (long)(t0 - 20 * ms), (long)(t0 + need + 20 * ms), W, v->offset,
-                 v->narrow ? SSTV_N_SYNC : SSTV_F_SYNC, v->narrow ? SSTV_N_BLACK : SSTV_F_BLACK);
+                 v->narrow ? SSTV_N_SYNC : SSTV_F_SYNC, v->narrow ? SSTV_N_BLACK : SSTV_F_BLACK, NULL);
     const sstv_mode *best = NULL;
     double bs = -1e9, bfit = -1;
     for (int i = 0; i < nm; i++) {
@@ -1173,6 +1249,12 @@ static float *soft_weights(const sstv_fbuf *b, double a, double bb, int W, int H
 
 image *sstv_decode_ex(const sstv_fbuf *b, const sstv_mode *m, double t0, double off, int flags, sstv_rxinfo *info)
 {
+    return sstv_decode_next(b, m, t0, off, flags, info, NULL, 0, 0, 0);
+}
+
+image *sstv_decode_next(const sstv_fbuf *b, const sstv_mode *m, double t0, double off, int flags, sstv_rxinfo *info,
+                        sstv_track *track, int kept, double ppm, double tol)
+{
     b = fb_for(b, sstv_is_narrow(m));
     double ms = b->fs / 1000.0;
     double Ln = sstv_line_ms(m) * ms;              /* nominal line, samples */
@@ -1187,7 +1269,7 @@ image *sstv_decode_ex(const sstv_fbuf *b, const sstv_mode *m, double t0, double 
     int vis_off = !isnan(off), measure_off = !vis_off || sstv_is_narrow(m);
     if (!vis_off) off = 0;
     double fsync = sstv_f_sync(m), fblack = sstv_f_black(m), fwhite = sstv_f_white(m);
-    syncbox_init(&sb, b, (long)(t0 - 50 * ms), (long)(t0 + (H + 2) * Ln * 1.02), W, off, fsync, fblack);
+    syncbox_init(&sb, b, (long)(t0 - 50 * ms), (long)(t0 + (H + 2) * Ln * 1.02), W, off, fsync, fblack, track);
 
     /* model: sync of line k starts at a + bb*k */
     double a = t0 + (m->pre_sync_ms + sync_in_line) * ms, bb = Ln;
@@ -1295,16 +1377,20 @@ image *sstv_decode_ex(const sstv_fbuf *b, const sstv_mode *m, double t0, double 
     float *soft = b->soft && b->y && np >= 8 ? soft_weights(b, a, bb, W, H, off, fsync) : NULL;
     free(K);
     free(T);
-    syncbox_free(&sb);
+    if (!track) syncbox_free(&sb);
 
     /* pass 3: render, every segment scaled with the measured line period.
      * Values go into per-channel planes (RGB, or Y/Cr/Cb for PD) first. */
     double r = bb / Ln;
+    double clock_ppm = (Ln / bb - 1) * 1e6;
+    /* kept lines are left out, except the last two: despeckle looks two rows up */
+    int k0 = kept > 2 && !(fabs(clock_ppm - ppm) > tol) ? kept - 2 : 0;
+    if (k0 > H) k0 = H;
     int ycc = sstv_is_ycc(m);
     size_t plane = (size_t)Wd * m->height;
     unsigned char *pl = calloc(3 * plane, 1);      /* [ch][row][x], ch: R/G/B or Y/Cr/Cb */
     if (ycc) memset(pl + plane, 128, 2 * plane);    /* neutral chroma: lines not received yet stay black */
-    for (int k = 0; k < H; k++) {
+    for (int k = k0; k < H; k++) {
         double s = a + bb * k;
         for (int j = 0; j < m->nseg; j++) {
             const sstv_seg *g = &m->seg[j];
@@ -1343,7 +1429,7 @@ image *sstv_decode_ex(const sstv_fbuf *b, const sstv_mode *m, double t0, double 
     if (flags & SSTV_NR) {
         /* only rows that have been received (an unreceived row reads as all 0) */
         unsigned char *ok = calloc((size_t)m->height, 1);
-        for (int k = 0; k < H; k++) {
+        for (int k = k0; k < H; k++) {
             double s = a + bb * k + (sstv_line_ms(m) - sstv_seg_start_ms(m, si)) * ms * r;   /* line end */
             if (s <= b->n) for (int rr = 0; rr < m->rows; rr++) ok[k * m->rows + rr] = 1;
         }
@@ -1351,7 +1437,7 @@ image *sstv_decode_ex(const sstv_fbuf *b, const sstv_mode *m, double t0, double 
         free(ok);
     }
     image *img = image_new(Wd, m->height);
-    for (size_t i = 0; i < plane; i++) {
+    for (size_t i = (size_t)(k0 * m->rows) * Wd; i < plane; i++) {
         unsigned char *px = img->px + i * 3;
         if (ycc) sstv_mode_ycc_to_rgb(m, pl[i], pl[plane + i], pl[2 * plane + i], px);
         else { px[0] = pl[i]; px[1] = pl[plane + i]; px[2] = pl[2 * plane + i]; }
@@ -1361,7 +1447,7 @@ image *sstv_decode_ex(const sstv_fbuf *b, const sstv_mode *m, double t0, double 
     if (info) {
         info->syncs = used;
         info->line_ms = bb / ms;
-        info->clock_ppm = (Ln / bb - 1) * 1e6;
+        info->clock_ppm = clock_ppm;
         info->end = a - sync_in_line * ms * r + bb * H;
         info->last_sync = last_sync;
         info->offset = off;

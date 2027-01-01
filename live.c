@@ -88,6 +88,7 @@ struct live {
     image  *frz;             /* lines already shown stay as they were (see keep_lines) */
     int     frz_lines;
     double  frz_ppm;
+    sstv_track *track;       /* what the passes over this picture share */
     sstv_vis vis;            /* that VIS */
     long    last_work;
     long    forgot;          /* rx_forget has given back the samples before this */
@@ -475,7 +476,7 @@ static void save_image(live *l, const image *img, const sstv_mode *m, int partia
 
 /* ------------------------------------------------------------- engine --- */
 
-/* Every pass decodes the whole picture again with the newest slant fit. Lines a few
+/* Every pass measures the whole picture again with the newest slant fit. Lines a few
  * behind the newest are kept as first shown, so they do not keep changing (their noise
  * pattern moved with every refit); a line's own timing barely changes with the fit.
  * Only a really different fit (another clock, e.g. the first estimate was off) redraws
@@ -500,9 +501,17 @@ static void keep_lines(live *l, image *img, const sstv_mode *m, int got, const s
     }
 }
 
+/* a pass over the picture being received; the lines that keep_lines puts back are not drawn */
+static image *decode_pass(live *l, const sstv_fbuf *b, const sstv_mode *m, sstv_rxinfo *info)
+{
+    int kept = l->frz && l->frz->w == m->width && l->frz->h == m->height ? l->frz_lines : 0;
+    return sstv_decode_next(b, m, l->t0, l->off, atomic_load(&l->nr) ? SSTV_NR : 0, info, l->track, kept, l->frz_ppm, FRZ_PPM);
+}
+
 static void start_rx(live *l, const sstv_mode *m, double t0, double off, int vis)
 {
     l->frz_lines = 0;
+    sstv_track_reset(l->track);
     l->t0 = t0;
     l->off = off;
     l->search_from = (long)t0;
@@ -546,13 +555,14 @@ static void finish_rx(live *l, int reason)    /* 0 complete, 1 signal lost, 2 Sa
     const sstv_mode *m = st.mode;
     sstv_fbuf b, nb, sb; fbuf_of(l, &b, &nb, &sb);
     sstv_rxinfo info;
-    image *img = sstv_decode_ex(&b, m, l->t0, l->off, atomic_load(&l->nr) ? SSTV_NR : 0, &info);
+    image *img = decode_pass(l, &b, m, &info);
     double bb = info.line_ms * l->fs / 1000.0, start = info.end - sstv_nlines(m) * bb;
     int got = reason == 1 ? info.last_sync + 1 : (int)((l->n - start) / bb);
     if (got > sstv_nlines(m)) got = sstv_nlines(m);
     if (got < 0) got = 0;
     keep_lines(l, img, m, got + FRZ_BEHIND, &info);    /* (the saved picture is what was shown) */
     l->frz_lines = 0;
+    sstv_track_reset(l->track);
     st.state = LIVE_IDLE; st.lines = got; st.syncs = info.syncs; st.clock_ppm = info.clock_ppm; st.offset = info.offset;
     st.snr = info.snr;
     int partial = got < sstv_nlines(m);
@@ -726,7 +736,7 @@ static void work_rx(live *l)
     const sstv_mode *m = st.mode;
     sstv_fbuf b, nb, sb; fbuf_of(l, &b, &nb, &sb);
     sstv_rxinfo info;
-    image *img = sstv_decode_ex(&b, m, l->t0, l->off, atomic_load(&l->nr) ? SSTV_NR : 0, &info);
+    image *img = decode_pass(l, &b, m, &info);
     int H = sstv_nlines(m);
     double bb = info.line_ms * l->fs / 1000.0, start = info.end - H * bb;
     int got = (int)((l->n - start) / bb);
@@ -774,6 +784,7 @@ static void discard_rx(live *l)
     pthread_mutex_unlock(&l->omx);
     st.state = LIVE_IDLE; st.mode = NULL; st.lines = 0;
     publish(l, NULL, &st);
+    sstv_track_reset(l->track);
     l->frz_lines = 0; l->pending = 0; l->vchk = 0;
     l->search_from = l->sync_from = l->n;
     set_msg(l, "Reception stopped - not saved");
@@ -1178,6 +1189,7 @@ live *live_new(double fs, const char *save_dir)
     l->st.snr = NAN;
     l->own_ppm = NAN;
     l->ts = ts_new(fs, fmdemod_delay(l->dm));
+    l->track = sstv_track_new();
     pthread_mutex_init(&l->rmx, NULL);
     pthread_mutex_init(&l->omx, NULL);
     snprintf(l->dir, sizeof l->dir, "%s", save_dir);
@@ -1212,6 +1224,7 @@ void live_free(live *l)
     fmdemod_free(l->dms); free(l->sf); free(l->sP);
     image_free(l->img);
     image_free(l->frz);
+    sstv_track_free(l->track);
     free(l);
 }
 
