@@ -90,6 +90,7 @@ struct live {
     double  frz_ppm;
     sstv_vis vis;            /* that VIS */
     long    last_work;
+    double  work_s;          /* how long the last pass over the picture took, s */
     long    forgot;          /* rx_forget has given back the samples before this */
     int     muted_now;
     drm_rx  drm;
@@ -1152,7 +1153,18 @@ static void *engine(void *arg)
         if (stop == 3) discard_rx(l);
         else if (stop) finish_rx(l, stop == 1 ? 2 : 3);  /* Save now / end of the recording */
         else if (st.state == LIVE_RX) {
-            if (l->n - l->last_work >= (long)(0.5 * l->fs)) { l->last_work = l->n; rx_forget(l, st.mode); work_rx(l); }
+            /* every pass decodes the whole picture so far: a slow CPU makes fewer passes
+               (at most a quarter of the time goes into them) instead of falling behind */
+            double gap = fmin(fmax(0.5, 3 * l->work_s), 10);
+            if (l->n - l->last_work >= (long)(gap * l->fs)) {
+                struct timespec a, b;
+                l->last_work = l->n;
+                rx_forget(l, st.mode);
+                clock_gettime(CLOCK_MONOTONIC, &a);
+                work_rx(l);
+                clock_gettime(CLOCK_MONOTONIC, &b);
+                l->work_s = (double)(b.tv_sec - a.tv_sec) + (b.tv_nsec - a.tv_nsec) * 1e-9;
+            }
         } else {
             if (atomic_exchange(&l->stop_req, 0) == 1 && l->rs.on) rs_save(l);   /* Save now: the cut picture */
             if (l->n - l->last_work >= (long)(0.1 * l->fs)) { l->last_work = l->n; work_idle(l); }
